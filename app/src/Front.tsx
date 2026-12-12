@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -173,20 +173,29 @@ function Artwork({ style }: { style: string }) {
 
 export function Front({ preview = false }: { preview?: boolean }) {
   const [version, choose] = useState(0)
+  useEffect(() => {
+    if (!preview) return
+    const brand = new URLSearchParams(location.search).get('brand')
+    choose(
+      Math.max(
+        0,
+        brands.findIndex((item) => item.name.toLowerCase() === brand),
+      ),
+    )
+  }, [preview])
   const { name, icon: Mark, style, line, sub } = brands[version]!
   return (
     <div className={'front ' + style}>
       {preview && (
         <div className="concept" role="group" aria-label="Brand preview">
           {brands.map((item, i) => (
-            <button
-              type="button"
+            <a
+              href={'?brand=' + item.name.toLowerCase()}
               key={item.style}
-              onClick={() => choose(i)}
-              aria-pressed={i === version}
+              aria-current={i === version ? 'page' : undefined}
             >
               {item.name}
-            </button>
+            </a>
           ))}
         </div>
       )}

@@ -469,18 +469,20 @@
   justify-content: center;
   background: var(--fg);
 }
-.front .concept button {
+.front .concept a {
+  border-radius: 8px;
+  font-size: 14px;
   color: var(--bg);
   padding: 7px 13px;
   background: none;
   border: 0;
 }
-.front .concept button:hover {
+.front .concept a:hover {
   text-decoration: underline;
   background: transparent;
   color: var(--bg);
 }
-.front .concept button[aria-pressed='true'] {
+.front .concept a[aria-current='page'] {
   color: var(--fg);
   background: var(--bg);
 }
@@ -578,7 +580,7 @@
   .front .mast {
     gap: 4px;
   }
-  .front .concept button {
+  .front .concept a {
     font-size: 13px;
     padding: 7px;
   }
