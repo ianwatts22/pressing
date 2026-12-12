@@ -1,0 +1,1237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'">
+<title>Pressing · Playlist review</title>
+<style>:root {
+  font:
+    15px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+  color: #211f24;
+  background: #faf9f6;
+  --line: #deddd8;
+  --ink: #211f24;
+  --gray: #68666c;
+  --accent: #c23b29;
+  --green: #146048;
+  --amber: #955000;
+  scrollbar-color: #aaa8a4 transparent;
+  caret-color: var(--accent);
+}
+* {
+  box-sizing: border-box;
+}
+::selection {
+  background: #ffcbc1;
+  color: #251d1d;
+}
+[hidden] {
+  display: none !important;
+}
+body,
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+.wrap {
+  width: min(1100px, 92%);
+  margin: auto;
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+header .wrap,
+.line,
+.brand,
+.hero,
+.actions,
+.source,
+nav,
+#route,
+.status,
+button,
+.check {
+  display: flex;
+  align-items: center;
+}
+header .wrap {
+  height: 75px;
+  gap: 12px;
+}
+.brand {
+  font-size: 24px;
+  font-weight: 740;
+  letter-spacing: -0.04em;
+  gap: 9px;
+  margin-right: auto;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+  accent-color: var(--accent);
+}
+button {
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  padding: 9px 15px;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 560;
+  justify-content: center;
+  transition: background 0.15s;
+}
+button:hover {
+  background: #efeee9;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+:focus-visible {
+  outline: 3px solid #aa4537;
+  outline-offset: 1px;
+}
+.icon {
+  height: 18px;
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.hero {
+  gap: 26px;
+  margin: 39px 0 35px;
+}
+.sleeve {
+  width: 142px;
+  flex: none;
+  border-radius: 9px;
+  box-shadow: 0 5px 13px #37201518;
+}
+.overview {
+  min-width: 0;
+}
+h1 {
+  font-size: 46px;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+#route {
+  gap: 10px;
+  margin: 12px 0 5px;
+  color: var(--gray);
+  flex-wrap: wrap;
+}
+#route strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+p,
+small,
+.actions span,
+details,
+.index,
+nav button {
+  color: var(--gray);
+}
+.actions {
+  margin-left: auto;
+  flex-direction: column;
+  align-items: end;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.actions span {
+  font-size: 13px;
+}
+.primary {
+  background: var(--ink);
+  color: white;
+  border: 0;
+  font-size: 15px;
+  padding: 13px 21px;
+  gap: 16px;
+}
+.primary:hover {
+  background: #423e46;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(355px, 1fr);
+  gap: 44px;
+  padding-bottom: 70px;
+  align-items: start;
+}
+nav {
+  gap: 22px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+nav button {
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
+  white-space: nowrap;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  gap: 6px;
+}
+nav button[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+nav button:hover {
+  background: transparent;
+  color: var(--accent);
+}
+nav span {
+  font-size: 12px;
+  border-radius: 6px;
+  background: #eae9e5;
+  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+}
+nav [data-filter='review'] span,
+.status.review {
+  background: #ffecca;
+  color: var(--amber);
+}
+.track {
+  display: flex;
+  gap: 14px;
+  background: transparent;
+  width: 100%;
+  border: 0;
+  padding: 12px;
+  justify-content: start;
+  text-align: left;
+  min-height: 70px;
+}
+.track[aria-pressed='true'] {
+  background: #edece6;
+}
+.track .icon {
+  color: #88878a;
+  width: 16px;
+}
+.index {
+  font-size: 12px;
+  width: 22px;
+  text-align: center;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.index:has(+ svg) {
+  min-width: max-content;
+}
+.cover {
+  flex-shrink: 0;
+  border-radius: 5px;
+}
+.info {
+  min-width: 0;
+  margin-right: auto;
+}
+b {
+  font-size: 15px;
+  font-weight: 600;
+  display: block;
+}
+small {
+  font-size: 13px;
+  display: block;
+  font-weight: 420;
+  margin-top: 2px;
+}
+.info > * {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.status {
+  flex: none;
+  font-weight: 550;
+  gap: 6px;
+  font-size: 12px;
+  color: #595861;
+  background: #edecf0;
+  padding: 4px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.reuse {
+  background: #daeee4;
+  color: var(--green);
+}
+.add {
+  background: #e4e9fa;
+  color: #314987;
+}
+aside,
+dialog {
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 24px;
+  background: white;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+aside {
+  position: sticky;
+  top: 18px;
+  max-height: calc(100vh - 36px);
+  overflow: auto;
+}
+.line {
+  justify-content: space-between;
+  gap: 10px;
+}
+h2 {
+  font-size: 21px;
+  letter-spacing: -0.025em;
+}
+.source {
+  gap: 14px;
+  margin-top: 20px;
+}
+.reason {
+  font-size: 14px;
+  margin: 15px 0 21px;
+  padding-bottom: 19px;
+  border-bottom: 1px solid var(--line);
+  color: #444147;
+}
+h3 {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.option {
+  align-items: start;
+  width: 100%;
+  gap: 12px;
+  text-align: left;
+  justify-content: start;
+  padding: 12px;
+  margin-bottom: 9px;
+}
+.option[aria-pressed='true'] {
+  border-color: #428069;
+  background: #f3faf6;
+}
+.option[aria-pressed='true'] .radio {
+  border: 5px solid #237557;
+}
+.radio {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid #aaa9a7;
+  flex: none;
+  border-radius: 50%;
+}
+.warn,
+#error {
+  color: var(--amber);
+}
+.ok {
+  color: var(--green);
+}
+.controls button:not(.primary),
+#close,
+#sample {
+  background: transparent;
+  border: 0;
+  color: #58545a;
+  padding: 7px 0;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.controls button:not(.primary):hover,
+#close:hover,
+#sample:hover {
+  color: var(--accent);
+}
+details {
+  font-size: 13px;
+  margin-top: 12px;
+  cursor: pointer;
+}
+details p {
+  margin: 9px 0;
+}
+#more {
+  margin: 12px auto;
+}
+dialog {
+  width: min(92vw, 500px);
+  max-height: 91svh;
+}
+dialog::backdrop {
+  background: #17161b75;
+}
+dialog p {
+  margin: 12px 0;
+  font-size: 14px;
+}
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: 550;
+  margin-top: 12px;
+}
+input:not([type='checkbox']),
+textarea,
+select {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+  width: 100%;
+  padding: 9px;
+  font-weight: 420;
+  margin-top: 4px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.check {
+  gap: 8px;
+}
+#notice:not(:empty) {
+  position: fixed;
+  z-index: 2;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 18px;
+  color: white;
+  background: var(--ink);
+  border-radius: 9px;
+  max-width: 92vw;
+  width: max-content;
+}
+@media (max-width: 1000px) {
+  .workspace {
+    gap: 22px;
+  }
+  .track {
+    gap: 9px;
+  }
+  nav {
+    gap: 14px;
+  }
+}
+@media (max-width: 800px) {
+  .workspace {
+    display: flex;
+    flex-direction: column;
+  }
+  .workspace > * {
+    width: 100%;
+  }
+  aside {
+    position: static;
+    max-height: none;
+    scroll-margin: 10px;
+  }
+  .hero {
+    display: grid;
+    grid-template-columns: 85px 1fr;
+    gap: 17px;
+    margin: 25px 0 17px;
+  }
+  .sleeve {
+    width: 85px;
+  }
+  h1 {
+    font-size: 31px;
+  }
+  #route,
+  #summary {
+    font-size: 13px;
+  }
+  #route {
+    gap: 6px;
+    margin: 6px 0 3px;
+  }
+  .actions {
+    flex-direction: row;
+    grid-column: 1/-1;
+    align-items: center;
+    width: 100%;
+    gap: 16px;
+  }
+  .primary {
+    padding: 11px 14px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  header .wrap {
+    height: 64px;
+    gap: 8px;
+  }
+  .brand {
+    font-size: 21px;
+    gap: 6px;
+  }
+  .brand svg {
+    width: 28px;
+  }
+  .track {
+    padding: 10px 6px;
+  }
+  .track .icon,
+  .index {
+    display: none;
+  }
+  .queue {
+    max-height: 44svh;
+    overflow: auto;
+  }
+  nav {
+    position: sticky;
+    top: 0;
+    background: #faf9f6;
+  }
+  .actions span {
+    font-size: 12px;
+  }
+  aside {
+    padding: 18px;
+  }
+  #import {
+    padding: 8px;
+    font-size: 13px;
+  }
+  #sample {
+    font-size: 12px;
+  }
+}
+@media (max-width: 420px) {
+  .brand {
+    font-size: 18px;
+  }
+  .brand svg {
+    width: 24px;
+  }
+  .hero {
+    grid-template-columns: 70px 1fr;
+    gap: 12px;
+  }
+  .sleeve {
+    width: 70px;
+  }
+  h1 {
+    font-size: 27px;
+  }
+  #summary {
+    font-size: 12px;
+  }
+  #import svg {
+    display: none;
+  }
+  nav {
+    gap: 13px;
+  }
+  nav button {
+    font-size: 13px;
+  }
+  .track b {
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    animation: rise 0.21s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @keyframes rise {
+    from {
+      opacity: 0.35;
+      transform: translateY(10px);
+    }
+  }
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="brand"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><circle cx="20" cy="20" r="19"/><path d="M6 21A14 14 0 0 1 20 6M10 21A10 10 0 0 1 20 10M34 19A14 14 0 0 1 20 34M30 19A10 10 0 0 1 20 30" stroke="white" fill="none" stroke-width="1.6"/><circle cx="20" cy="20" r="6" fill="#ff674e"/><circle cx="20" cy="20" r="1.7"/></svg>Pressing</div>
+<button id="sample" hidden>Load example</button><button id="import"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>New preview</button>
+</div></header>
+<main class="wrap">
+<div class="hero">
+<svg class="sleeve" viewBox="0 0 160 160" aria-hidden="true"><rect width="160" height="160" fill="#ff644d"/><g fill="none" stroke="#211b22" stroke-width="8" transform="rotate(-29 80 80)">
+<circle cx="80" cy="0" r="40"/><circle cx="80" cy="0" r="53"/><circle cx="80" cy="0" r="66"/><circle cx="80" cy="0" r="79"/><circle cx="80" cy="0" r="92"/><circle cx="80" cy="0" r="105"/>
+<path d="M-25 0v200M1 0v200M14 0v200M27 0v200M40 0v200M-12 0v200"/></g><circle cx="118" cy="119" r="29" fill="#fcecb9"/><circle cx="118" cy="119" r="6" fill="#211b22"/></svg>
+<div class="overview"><h1 id="name"></h1><div id="route"></div><p id="summary"></p></div>
+<div class="actions"><button class="primary" id="export">Export plan <svg viewBox="0 0 24 24" class="icon"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></button><span>Preview only · No account changes</span></div>
+</div>
+<div class="workspace">
+<section aria-label="Playlist" class="queue">
+<nav id="filters" aria-label="Filter playlist"></nav>
+<div id="tracks"></div><button hidden id="more">Show more</button>
+</section>
+<aside id="detail" aria-label="Release comparison"></aside>
+</div>
+</main>
+<dialog id="load">
+<form id="files">
+<div class="line"><h2>New preview</h2><button type="button" id="close" aria-label="Close">Close</button></div>
+<p>Compare two exports on this device. Files stay in this tab. This browser saves your choices and the track details used to verify them.</p>
+<label>Playlist name<input name="name" placeholder="My playlist" maxlength="90"></label>
+<div class="pair"><label>From<select name="from"><option>Spotify</option><option>Apple Music</option><option>SoundCloud</option><option>YouTube Music</option><option>DJ set</option></select></label>
+<label>To<select name="to"><option>Apple Music</option><option>Spotify</option><option>SoundCloud</option><option>YouTube Music</option></select></label></div>
+<label>Source playlist<input type="file" name="source"></label>
+<label>Or paste a tracklist<textarea name="set" rows="3" placeholder="00:00 Air - All I Need&#10;04:28 Solange - Losing You"></textarea></label>
+<label>Destination tracks<input type="file" name="destination" required></label>
+<label class="check"><input type="checkbox" name="library" checked>All destination tracks are in my library</label>
+<p>Use CSV, tab-separated text or JSON with title and artist. Include album, ISRC and ID for precise matching. Uncheck for a mixed catalog. For DJ set suggestions, include a playlists column with names separated by |.</p>
+<div class="pair"><label>Local profile<input name="profile" value="Personal" required maxlength="60"></label><label>Storefront<input name="market" value="US" required pattern="[a-zA-Z]{2}" maxlength="2"></label></div>
+<p role="alert" id="error"></p><div class="line controls"><button class="primary">Compare tracks</button><button type="button" id="clear">Forget saved choices</button></div>
+</form>
+</dialog>
+<div id="notice" role="status"></div>
+<script>const words = (value) =>
+  String(value ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+const title = (t) => words(t.title.replace(/\s*[(\[]feat(?:uring)?\.? [^\])]+[\])]/gi, ''))
+const artist = (t) => words(t.artist.split(/;|\s+feat(?:uring)?\.?\s+/i)[0])
+const variant =
+  /\b(live|remix|mix|version|dub|edit|acoustic|remaster(?:ed)?|karaoke|cover|instrumental|sped up|slowed|demo|extended|rework|bootleg|re recorded|radio edit|mono|stereo|clean|explicit)\b/g
+const qualifiers = (t) =>
+  [...new Set((title(t) + ' ' + words(t.album) + ' ' + words(t.version)).match(variant))].sort().join()
+const base = (t) => words(title(t).replace(variant, ''))
+const code = (t) => {
+  const value = String(t.isrc ?? '')
+    .toUpperCase()
+    .replace(/[ -]/g, '')
+  return /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(value) ? value : ''
+}
+const compilation = (t) =>
+  t.compilation === true ||
+  words(t.albumArtist) === 'various artists' ||
+  /\b(various artists|compilation|party hits|bar mitzvah|best of|greatest hits|now thats what i call)\b/.test(
+    words(t.album),
+  )
+const identity = (t) =>
+  JSON.stringify([
+    t.id,
+    words(t.title),
+    words(t.artist),
+    words(t.album),
+    t.version,
+    code(t),
+    t.explicit,
+    t.seconds,
+    t.compilation,
+    t.albumArtist,
+  ])
+
+function compare(source, track) {
+  const sameCode = !!code(source) && code(source) === code(track)
+  const sameAlbum = !!words(source.album) && words(source.album) === words(track.album)
+  const reasons = []
+  if (track.available === false) reasons.push('Unavailable in this storefront')
+  if (artist(source) !== artist(track)) reasons.push('Artist differs')
+  if (
+    title(source) !== title(track) ||
+    qualifiers(source) !== qualifiers(track) ||
+    words(source.version) !== words(track.version)
+  )
+    reasons.push('Title or version differs')
+  if (source.explicit != null && track.explicit != null && source.explicit !== track.explicit)
+    reasons.push('Explicit and clean versions differ')
+  if (source.seconds && track.seconds && Math.abs(source.seconds - track.seconds) > 3)
+    reasons.push('Length differs by more than 3 seconds')
+  if (code(source) && code(track) && !sameCode) reasons.push('Recording codes differ')
+  const blocked = !!reasons.length
+  if (compilation(track)) reasons.push('Compilation release')
+  if (!sameCode) reasons.push('No shared recording code')
+  if (!sameAlbum && !track.library) reasons.push('Album unconfirmed')
+  if (!track.album) reasons.push('Missing album')
+  if ((source.explicit == null) !== (track.explicit == null)) reasons.push('Content rating unknown')
+  const rank =
+    (blocked ? -100 : 0) +
+    (compilation(track) ? -30 : 0) +
+    (sameCode ? 12 : 0) +
+    (track.library ? 5 : 0) +
+    (sameAlbum ? 3 : 0)
+  return { track, reasons, rank, safe: !reasons.length, compatible: sameCode && !blocked }
+}
+
+function indexCatalog(tracks) {
+  const index = new Map()
+  for (const track of tracks) {
+    const keys = ['t:' + base(track), code(track) && 'i:' + code(track)]
+    for (const key of keys.filter(Boolean)) {
+      if (!index.has(key)) index.set(key, [])
+      index.get(key).push(track)
+    }
+  }
+  return (source) => {
+    const pool = new Set([
+      ...(index.get('t:' + base(source)) ?? []),
+      ...(index.get('i:' + code(source)) ?? []),
+    ])
+    return [...pool]
+      .filter((t) => artist(t) === artist(source) || (code(t) && code(t) === code(source)))
+      .map((t) => compare(source, t))
+      .sort((a, b) => b.rank - a.rank)
+  }
+}
+
+// A choice belongs to one local profile, direction and storefront. Revalidate both ends on replay.
+function plan({ source, destination, scope }, choices = {}) {
+  const find = indexCatalog(destination)
+  const seen = new Set()
+  const recordings = new Set()
+  return source.map((song) => {
+    const key = JSON.stringify([scope, identity(song)])
+    const candidates = find(song)
+    const choice = choices[key]
+    const saved = candidates.find((c) => identity(c.track) === choice && c.track.available !== false)
+    const [top, next] = candidates.filter((c) => c.safe)
+    const tied = next && top.rank === next.rank
+    const already = candidates.find((c) => c.compatible && c.track.inPlaylist)
+    const possibleDuplicate =
+      top &&
+      !top.track.library &&
+      candidates.some(
+        (c) => c.track.library && (c.compatible || (!code(c.track) && title(c.track) === title(song))),
+      )
+    const chosen = choice !== undefined ? saved : (already ?? (tied || possibleDuplicate ? null : top))
+    const row = { song, candidates, key, remembered: choice !== undefined }
+    if (choice === 'skip') return { ...row, state: 'skip', reason: 'Skipped by you' }
+    if (!chosen) {
+      const reason = choice
+        ? 'Saved release changed or disappeared'
+        : tied
+          ? 'Two equally good releases'
+          : possibleDuplicate
+            ? 'Check a possible library duplicate'
+            : (candidates[0]?.reasons[0] ?? 'No candidate in this snapshot')
+      return { ...row, state: 'review', reason }
+    }
+    const track = chosen.track
+    const recording = JSON.stringify([
+      code(track),
+      artist(track),
+      title(track),
+      qualifiers(track),
+      track.explicit,
+      words(track.version),
+    ])
+    const repeat = seen.has(track.id) || (code(track) && recordings.has(recording))
+    if (saved && already && !track.inPlaylist) {
+      return { ...row, state: 'review', reason: 'Saved choice conflicts with an existing playlist copy' }
+    }
+    if (code(track)) recordings.add(recording)
+    seen.add(track.id)
+    const state = repeat || track.inPlaylist ? 'present' : track.library ? 'reuse' : 'add'
+    const reason = repeat
+      ? 'Repeated in source'
+      : track.inPlaylist
+        ? 'Already in playlist'
+        : saved
+          ? 'Your saved choice'
+          : track.library
+            ? 'Same recording in library'
+            : 'Recording and album match'
+    return { ...row, state, reason, track }
+  })
+}
+
+function suggest(rows, index) {
+  const current = rows[index].track
+  if (!current) return null
+  const neighbors = new Map()
+  const seen = new Set([current.id])
+  for (const { track } of rows.slice(Math.max(0, index - 3), index + 4)) {
+    if (!track || seen.has(track.id)) continue
+    seen.add(track.id)
+    for (const name of track.playlists ?? []) {
+      if (current.playlists?.includes(name)) continue
+      if (!neighbors.has(name)) neighbors.set(name, [])
+      neighbors.get(name).push(track.title)
+    }
+  }
+  const [best, next] = [...neighbors.entries()].sort((a, b) => b[1].length - a[1].length)
+  if (!best || best[1].length < 2 || best[1].length === next?.[1].length) return null
+  return { playlist: best[0], neighbors: best[1] }
+}
+
+function manifest(rows, scope) {
+  return {
+    scope,
+    mode: 'preview',
+    complete: rows.every((r) => r.state !== 'review'),
+    append: rows.filter((r) => ['add', 'reuse'].includes(r.state)).map((r) => r.track.id),
+    audit: rows.map(({ song, track, state, reason }, i) => ({
+      source: song.id,
+      title: song.title,
+      artist: song.artist,
+      timestamp: song.time || undefined,
+      suggestion: scope[1] === 'DJ set' ? suggest(rows, i) : undefined,
+      target: track?.id,
+      album: track?.album,
+      state,
+      reason,
+    })),
+  }
+}
+const matcher = { plan, manifest, identity, words, code, suggest }
+if (typeof module !== 'undefined') module.exports = matcher
+
+function table(text) {
+  const sep = text.split(/[\r\n]/)[0].includes('\t') ? '\t' : ','
+  const rows = []
+  let row = [],
+    field = '',
+    quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '"') {
+      if (quoted && text[i + 1] === '"') {
+        field += '"'
+        i++
+      } else if (quoted || !field) quoted = !quoted
+      else field += ch
+    } else if (!quoted && (ch === sep || ch === '\n' || ch === '\r')) {
+      row.push(field)
+      field = ''
+      if (ch !== sep) {
+        if (row.some(Boolean)) rows.push(row)
+        row = []
+      }
+    } else field += ch
+  }
+  if (quoted) throw Error('An opening quote is missing its closing quote.')
+  if (field || row.length) rows.push([...row, field])
+  const headers = rows.shift()?.map((h) => h.trim()) ?? []
+  return rows.map((values) => Object.fromEntries(headers.map((key, i) => [key, values[i]])))
+}
+
+function parseTracks(raw, role = 'source') {
+  const text = raw.trim()
+  if (!text) throw Error('Choose a nonempty file or paste tracks.')
+  let data
+  if (/^(?:\{|\[\s*(?:\{|\]))/.test(text)) {
+    const body = JSON.parse(text)
+    data = body.tracks?.items ?? body.tracks ?? body.items ?? body.data ?? body
+  } else if (
+    /\t|(?:^|,)"?(?:name|track name|artist|artist name\(s\)|title|id)"?,/im.test(text.split(/[\r\n]/)[0])
+  ) {
+    data = table(text)
+  } else {
+    data = text
+      .split(/[\r\n]+/)
+      .filter((s) => s.trim())
+      .map((line) => {
+        const match = line
+          .trim()
+          .replace(/^\d+\.\s+(?=\[?\d+:)/, '')
+          .match(/^(?:\[?(\d{1,3}:\d\d(?::\d\d)?)\]?\s*[-–—]?\s*)?(.+?)\s+[-–—]\s+(.+)$/)
+        if (!match) throw Error('Use one “Artist - Title” per line. Timestamps are optional.')
+        return { artist: match[2], title: match[3], time: match[1] }
+      })
+  }
+  if (!Array.isArray(data) || !data.length) throw Error('Expected a list of tracks.')
+  const ids = new Set()
+  return data.map((item, index) => {
+    const t = item?.track ?? item?.item ?? item
+    const a = t?.attributes ?? t
+    if (!a || typeof a !== 'object') throw Error('Missing track at row ' + (index + 1))
+    const clean = (value) => String(value ?? '').trim()
+    const title = clean(a.title ?? a.name ?? a.Name ?? a['Track Name'] ?? a.trackName)
+    const artist = clean(
+      a.artist ??
+        a.artistName ??
+        a.ArtistName ??
+        a.Artist ??
+        a['Artist Name(s)'] ??
+        a.artists?.map((x) => x.name).join(';'),
+    )
+    if (!title || !artist) throw Error('Missing title or artist at row ' + (index + 1))
+    const album = clean(a.album?.name ?? a.album ?? a.albumName ?? a.Album ?? a['Album Name'])
+    const id =
+      clean(t.id ?? a.uri ?? a['Track URI'] ?? a.trackUri ?? a['Persistent ID']) ||
+      'local-row-' + (index + 1)
+    if (role !== 'source' && ids.has(id)) throw Error('Duplicate destination ID at row ' + (index + 1))
+    ids.add(id)
+    function flag(value) {
+      if (value == null || value === '') return null
+      if (/^(1|true|yes|explicit)$/i.test(value)) return true
+      if (/^(0|false|no|clean)$/i.test(value)) return false
+      throw Error('Expected true or false at row ' + (index + 1))
+    }
+    const seconds =
+      Number(
+        a.seconds || a.Time || (a.duration_ms ?? a.durationInMillis ?? a['Duration (ms)']) / 1000,
+      ) || null
+    const names = Array.isArray(a.playlists) ? a.playlists : clean(a.playlists).split('|')
+    const playlists = [...new Set(names.map(clean).filter(Boolean))]
+    return {
+      id,
+      title,
+      artist,
+      album,
+      playlists,
+      seconds,
+      time: clean(a.time ?? a.timestamp),
+      version: clean(a.version),
+      albumArtist: clean(a.albumArtist ?? a['Album Artist']),
+      isrc: clean(a.isrc ?? a.ISRC ?? a.external_ids?.isrc),
+      explicit: flag(a.explicit ?? a.Explicit ?? a.contentRating),
+      compilation: flag(a.compilation ?? a.Compilation ?? a.album?.album_type === 'compilation'),
+      available: flag(a.available ?? a.is_playable) ?? true,
+      library: role === 'library' || !!flag(a.library) || !!flag(a.inPlaylist),
+      inPlaylist: !!flag(a.inPlaylist),
+    }
+  })
+}
+
+async function decodeFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const encoding = bytes[0] === 255 ? 'utf-16le' : bytes[0] === 254 ? 'utf-16be' : 'utf-8'
+  return new TextDecoder(encoding, { fatal: true }).decode(bytes)
+}
+if (typeof module !== 'undefined') module.exports = { parseTracks, decodeFile }
+
+function demo() {
+  const source = [
+    ['Buy U a Drank (Shawty Snappin’)', 'T-Pain', 'Epiphany', 227],
+    ['Sweet Life', 'Frank Ocean', 'channel ORANGE', 262],
+    ['Lite Spots', 'KAYTRANADA', '99.9%', 231],
+    ['Doo Wop (That Thing)', 'Lauryn Hill', 'The Miseducation of Lauryn Hill', 320],
+    ['Nights', 'Frank Ocean', 'Blonde', 307],
+    ['All I Need', 'Air', 'Moon Safari', 268],
+    ['On & On', 'Erykah Badu', 'Baduizm', 226],
+    ['Time Moves Slow', 'BADBADNOTGOOD', 'IV', 273],
+    ['Waves', 'Miguel', 'Wildheart', 202],
+    ['Losing You', 'Solange', 'True', 260],
+    ['One More Time', 'Daft Punk', 'Discovery', 320],
+    ['Tadow', 'Masego', 'Lady Lady', 301],
+  ].map(([title, artist, album, seconds], i) => ({
+    id: 's' + i,
+    title,
+    artist,
+    album,
+    seconds,
+    isrc: 'ZZDEM26000' + String(i).padStart(2, '0'),
+    explicit: i === 0 || i === 4,
+  }))
+  const destination = source.map((s, i) => ({
+    ...s,
+    id: 'a' + i,
+    library: [0, 2, 3, 5, 6, 9, 10].includes(i),
+    inPlaylist: i === 3,
+  }))
+  destination.push(
+    {
+      ...destination[0],
+      id: 'party',
+      album: 'Bar Mitzvah Party Hits',
+      library: false,
+      compilation: true,
+    },
+    { ...destination[0], id: 'clean', explicit: false, library: false },
+    { ...destination[8], id: 'remix', title: 'Waves (Remix)', isrc: '' },
+  )
+  destination[4].explicit = false
+  destination[8].isrc = ''
+  return { source, destination, scope: ['sample', 'Spotify', 'Apple Music', 'US'], name: 'After hours' }
+}
+
+if (typeof module !== 'undefined') module.exports = demo
+
+const el = (id) => document.getElementById(id)
+const escapeText = (s) =>
+  String(s ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+const labels = { reuse: 'Reuse', add: 'New', review: 'Review', present: 'In list', skip: 'Skipped' }
+const colorways = [
+  ['#5c285b', '#f7973e', '#ffd470'],
+  ['#ff6818', '#ff9d39', '#fff4d7'],
+  ['#28407d', '#ed7554', '#9bd5da'],
+  ['#663920', '#bf875a', '#f6d4ac'],
+  ['#cadaaa', '#396146', '#8e9c82'],
+  ['#71b2b7', '#375571', '#f3f2b8'],
+  ['#692426', '#cf4938', '#ffc16f'],
+  ['#1d3561', '#557ac4', '#ecbfc4'],
+  ['#3c2e2b', '#cab2a7', '#ed6350'],
+]
+function cover(track, size = 40) {
+  const n = [...(track.album || track.title)].reduce((sum, c) => sum + c.charCodeAt(0), 0)
+  const [a, b, c] = colorways[n % colorways.length]
+  const pattern = [
+    '<circle cx="34" cy="28" r="36"/><circle cx="10" cy="33" r="24" fill="' + c + '"/>',
+    '<path d="M0 8L60 43V56L0 21ZM0 31L60 66V80L0 44Z"/><circle cx="44" cy="12" r="8" fill="' +
+      c +
+      '"/>',
+    '<circle cx="30" cy="30" r="23"/><path d="M0 27h60v6H0zM0 37h60v3H0z" fill="' + a + '"/>',
+    '<path d="M-10 60L31 -6L47 60Z"/><path d="M10 60L60 6L60 60Z" fill="' + c + '"/>',
+    '<path d="M0 31Q33 0 60 16V60H0Z"/><path d="M0 51Q22 30 60 43V60H0Z" fill="' + c + '"/>',
+  ][n % 5]
+  return `<svg class="cover" width="${size}" height="${size}" viewBox="0 0 60 60" aria-hidden="true"><rect width="60" height="60" fill="${a}"/><g fill="${b}">${pattern}</g></svg>`
+}
+let batch,
+  rows,
+  selected,
+  filter,
+  limit,
+  choices = {},
+  timer
+const memoryKey = 'pressing.choices.v1'
+function notify(message) {
+  el('notice').textContent = message
+  clearTimeout(timer)
+  timer = setTimeout(() => (el('notice').textContent = ''), 4000)
+}
+try {
+  choices = JSON.parse(localStorage.getItem(memoryKey)) || {}
+} catch {
+  notify('Storage unavailable. Choices will last for this tab.')
+}
+function start(data) {
+  batch = data
+  selected = 0
+  filter = 'all'
+  limit = 100
+  el('name').textContent = data.name
+  const [, from, to, market] = batch.scope
+  el('route').innerHTML =
+    `<strong>${escapeText(from)}</strong><svg viewBox="0 0 24 24" class="icon"><path d="M3 12h18m-6-6 6 6-6 6"/></svg><strong>${escapeText(to)}</strong> · ${escapeText(market)}`
+  el('sample').hidden = data.scope[0] === 'sample'
+  render()
+}
+function visible(row) {
+  return (
+    filter === 'all' ||
+    row.state === filter ||
+    (filter === 'ready' && ['reuse', 'add'].includes(row.state))
+  )
+}
+function render() {
+  rows = matcher.plan(batch, choices)
+  const counts = { all: rows.length, ready: 0, review: 0, present: 0, skip: 0, reuse: 0, add: 0 }
+  for (const r of rows) counts[r.state]++
+  counts.ready = counts.add + counts.reuse
+  el('summary').textContent =
+    (el('sample').hidden ? 'Sample data · ' : '') +
+    rows.length +
+    ' tracks · ' +
+    counts.reuse +
+    ' from library · ' +
+    counts.add +
+    ' new'
+  const tabs = {
+    all: 'All tracks',
+    review: 'Review',
+    ready: 'Ready',
+    present: 'In list',
+    skip: 'Skipped',
+  }
+  el('filters').innerHTML = Object.keys(tabs)
+    .filter((k) => counts[k] || k === filter || k === 'review')
+    .map(
+      (k) =>
+        `<button data-filter="${k}" aria-pressed="${filter === k}">${tabs[k]} <span>${counts[k]}</span></button>`,
+    )
+    .join('')
+  renderList()
+}
+function renderList() {
+  const list = rows.map((r, i) => i).filter((i) => visible(rows[i]))
+  if (!list.includes(selected)) selected = list[0]
+  el('tracks').innerHTML =
+    list
+      .slice(0, limit)
+      .map((i) => {
+        const { song, state } = rows[i]
+        return `<button class="track" data-index="${i}" aria-pressed="${i === selected}">
+      <span class="index">${escapeText(song.time || String(i + 1).padStart(2, '0'))}</span>${cover(song)}
+      <span class="info"><b>${escapeText(song.title)}</b><small>${escapeText(song.artist)}</small></span>
+      <span class="status ${state}">${labels[state]}</span>
+      <svg viewBox="0 0 24 24" class="icon"><path d="m9 6 6 6-6 6"/></svg></button>`
+      })
+      .join('') || '<p>No tracks here. Choose All tracks to see the full playlist.</p>'
+  el('more').hidden = list.length <= limit
+  detail()
+}
+function describe(t) {
+  const length = Math.round(t.seconds)
+  return [
+    t.album || 'Unknown album',
+    length && Math.floor(length / 60) + ':' + String(length % 60).padStart(2, '0'),
+    t.explicit === true ? 'Explicit' : t.explicit === false ? 'Non-explicit' : '',
+  ]
+    .filter(Boolean)
+    .map(escapeText)
+    .join(' · ')
+}
+function detail() {
+  const row = rows[selected]
+  el('detail').hidden = !row
+  if (!row) return
+  const { song, reason, candidates, track, state, remembered } = row
+  const suggestion = batch.scope[1] === 'DJ set' && matcher.suggest(rows, selected)
+  el('detail').innerHTML =
+    `<div class="line"><h2>Release match</h2><span class="status ${state}">${labels[state]}</span></div>
+  <div class="source">${cover(song, 60)}<div><b>${escapeText(song.title)}</b><small>${escapeText(song.artist)}</small><small>${describe(song)}</small></div></div>
+  <p class="reason">${escapeText(reason)}.</p>
+  ${suggestion ? `<p class="reason">Suggested playlist <b>${escapeText(suggestion.playlist)}</b>Nearby tracks already there include ${suggestion.neighbors.slice(0, 2).map(escapeText).join(' and ')}.</p>` : ''}
+  <h3>${escapeText(batch.scope[2])} releases</h3>
+  ${
+    candidates
+      .map(({ track: t, reasons }, i) => {
+        const active = track?.id === t.id
+        const different = song.title !== t.title || song.artist !== t.artist
+        return `<button class="option" aria-pressed="${active}" data-choice="${i}" ${t.available === false ? 'disabled' : ''}>
+    <span class="radio"></span><span><b>${escapeText(t.album || 'Unknown album')}</b>
+    ${different ? '<small>' + escapeText(t.artist + ' · ' + t.title) + '</small>' : ''}
+    <small>${describe(t).split(' · ').slice(1).join(' · ')}${t.library ? ' · In library' : ''}</small>
+    <small class="${reasons.length ? 'warn' : 'ok'}">${reasons.length ? reasons.join(' · ') : 'Same recording code'}</small>
+    </span></button>`
+      })
+      .join('') || '<p>Try an export with more destination tracks.</p>'
+  }
+  <div class="line controls">${remembered ? '<button data-choice="reset">Reset choice</button>' : ''}${state !== 'skip' ? '<button data-choice="skip">Skip track</button>' : ''}</div>
+  <details><summary>Track IDs and recording codes</summary>
+  ${[song, ...candidates.map((c) => c.track)].map((t) => `<p>${escapeText(t.album)}<br>${escapeText(t.id)} · ${escapeText(t.isrc || 'No ISRC')}</p>`).join('')}</details>`
+}
+el('filters').onclick = (event) => {
+  const button = event.target.closest('button')
+  if (!button) return
+  filter = button.dataset.filter
+  limit = 100
+  selected = undefined
+  render()
+  el('filters').querySelector('[aria-pressed=true]').focus({ preventScroll: true })
+}
+el('tracks').onclick = (event) => {
+  const button = event.target.closest('button')
+  if (!button) return
+  selected = Number(button.dataset.index)
+  el('tracks').querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false')
+  button.setAttribute('aria-pressed', 'true')
+  detail()
+  if (matchMedia('(max-width: 800px)').matches) el('detail').scrollIntoView({ block: 'start' })
+}
+el('more').onclick = () => {
+  limit += 100
+  renderList()
+}
+el('detail').onclick = (event) => {
+  const button = event.target.closest('button')
+  if (!button) return
+  const action = button.dataset.choice
+  const row = rows[selected]
+  if (action === 'reset') delete choices[row.key]
+  else if (action === 'skip') choices[row.key] = 'skip'
+  else {
+    const { track, reasons } = row.candidates[Number(action)]
+    if (
+      reasons.length &&
+      !confirm(reasons.join('. ') + '. Use “' + track.album + '” for this track anyway?')
+    )
+      return
+    choices[row.key] = matcher.identity(track)
+  }
+  try {
+    localStorage.setItem(memoryKey, JSON.stringify(choices))
+    notify(action === 'reset' ? 'Choice cleared' : 'Choice saved in this browser')
+  } catch {
+    notify('Choice applies only in this tab. Storage unavailable.')
+  }
+  render()
+}
+el('import').onclick = () => {
+  el('error').textContent = ''
+  el('load').showModal()
+}
+el('clear').onclick = () => {
+  if (!confirm('Forget all saved matches and skips in this browser, including all local profiles?'))
+    return
+  choices = {}
+  try {
+    localStorage.removeItem(memoryKey)
+  } catch {
+    notify('Browser storage unavailable.')
+  }
+  render()
+  el('load').close()
+}
+el('close').onclick = () => el('load').close()
+el('sample').onclick = () => start(demo())
+el('files').onsubmit = async (event) => {
+  event.preventDefault()
+  const f = new FormData(event.target)
+  el('error').textContent = ''
+  try {
+    if (f.get('from') === f.get('to')) throw Error('Choose two different services.')
+    if (f.get('source').size && f.get('set').trim())
+      throw Error('Choose either a source file or a pasted tracklist.')
+    const source = parseTracks(f.get('source').size ? await decodeFile(f.get('source')) : f.get('set'))
+    const destination = parseTracks(
+      await decodeFile(f.get('destination')),
+      f.has('library') ? 'library' : 'catalog',
+    )
+    start({
+      source,
+      destination,
+      name: f.get('name').trim() || 'My playlist',
+      scope: [
+        'local/' + f.get('profile').trim(),
+        f.get('from'),
+        f.get('to'),
+        f.get('market').toUpperCase(),
+      ],
+    })
+    el('load').close()
+    event.target.reset()
+  } catch (error) {
+    el('error').textContent = error.message
+  }
+}
+el('export').onclick = () => {
+  const plan = matcher.manifest(rows, batch.scope)
+  const link = document.createElement('a')
+  link.download = 'pressing-plan.json'
+  link.href = URL.createObjectURL(
+    new Blob([JSON.stringify({ name: batch.name, ...plan }, null, 2)], { type: 'application/json' }),
+  )
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+  notify(plan.append.length + ' playlist additions in plan. Unresolved tracks excluded.')
+}
+start(demo())
+</script>
+</body></html>

@@ -1,0 +1,110 @@
+[
+  {
+    "id": "s0",
+    "title": "Buy U a Drank (Shawty Snappin’)",
+    "artist": "T-Pain",
+    "album": "Epiphany",
+    "seconds": 227,
+    "isrc": "ZZDEM2600000",
+    "explicit": true
+  },
+  {
+    "id": "s1",
+    "title": "Sweet Life",
+    "artist": "Frank Ocean",
+    "album": "channel ORANGE",
+    "seconds": 262,
+    "isrc": "ZZDEM2600001",
+    "explicit": false
+  },
+  {
+    "id": "s2",
+    "title": "Lite Spots",
+    "artist": "KAYTRANADA",
+    "album": "99.9%",
+    "seconds": 231,
+    "isrc": "ZZDEM2600002",
+    "explicit": false
+  },
+  {
+    "id": "s3",
+    "title": "Doo Wop (That Thing)",
+    "artist": "Lauryn Hill",
+    "album": "The Miseducation of Lauryn Hill",
+    "seconds": 320,
+    "isrc": "ZZDEM2600003",
+    "explicit": false
+  },
+  {
+    "id": "s4",
+    "title": "Nights",
+    "artist": "Frank Ocean",
+    "album": "Blonde",
+    "seconds": 307,
+    "isrc": "ZZDEM2600004",
+    "explicit": true
+  },
+  {
+    "id": "s5",
+    "title": "All I Need",
+    "artist": "Air",
+    "album": "Moon Safari",
+    "seconds": 268,
+    "isrc": "ZZDEM2600005",
+    "explicit": false
+  },
+  {
+    "id": "s6",
+    "title": "On & On",
+    "artist": "Erykah Badu",
+    "album": "Baduizm",
+    "seconds": 226,
+    "isrc": "ZZDEM2600006",
+    "explicit": false
+  },
+  {
+    "id": "s7",
+    "title": "Time Moves Slow",
+    "artist": "BADBADNOTGOOD",
+    "album": "IV",
+    "seconds": 273,
+    "isrc": "ZZDEM2600007",
+    "explicit": false
+  },
+  {
+    "id": "s8",
+    "title": "Waves",
+    "artist": "Miguel",
+    "album": "Wildheart",
+    "seconds": 202,
+    "isrc": "ZZDEM2600008",
+    "explicit": false
+  },
+  {
+    "id": "s9",
+    "title": "Losing You",
+    "artist": "Solange",
+    "album": "True",
+    "seconds": 260,
+    "isrc": "ZZDEM2600009",
+    "explicit": false
+  },
+  {
+    "id": "s10",
+    "title": "One More Time",
+    "artist": "Daft Punk",
+    "album": "Discovery",
+    "seconds": 320,
+    "isrc": "ZZDEM2600010",
+    "explicit": false
+  },
+  {
+    "id": "s11",
+    "title": "Tadow",
+    "artist": "Masego",
+    "album": "Lady Lady",
+    "seconds": 301,
+    "isrc": "ZZDEM2600011",
+    "explicit": false
+  }
+]

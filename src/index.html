@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'">
+<title>Pressing · Playlist review</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="brand"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><circle cx="20" cy="20" r="19"/><path d="M6 21A14 14 0 0 1 20 6M10 21A10 10 0 0 1 20 10M34 19A14 14 0 0 1 20 34M30 19A10 10 0 0 1 20 30" stroke="white" fill="none" stroke-width="1.6"/><circle cx="20" cy="20" r="6" fill="#ff674e"/><circle cx="20" cy="20" r="1.7"/></svg>Pressing</div>
+<button id="sample" hidden>Load example</button><button id="import"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>New preview</button>
+</div></header>
+<main class="wrap">
+<div class="hero">
+<svg class="sleeve" viewBox="0 0 160 160" aria-hidden="true"><rect width="160" height="160" fill="#ff644d"/><g fill="none" stroke="#211b22" stroke-width="8" transform="rotate(-29 80 80)">
+<circle cx="80" cy="0" r="40"/><circle cx="80" cy="0" r="53"/><circle cx="80" cy="0" r="66"/><circle cx="80" cy="0" r="79"/><circle cx="80" cy="0" r="92"/><circle cx="80" cy="0" r="105"/>
+<path d="M-25 0v200M1 0v200M14 0v200M27 0v200M40 0v200M-12 0v200"/></g><circle cx="118" cy="119" r="29" fill="#fcecb9"/><circle cx="118" cy="119" r="6" fill="#211b22"/></svg>
+<div class="overview"><h1 id="name"></h1><div id="route"></div><p id="summary"></p></div>
+<div class="actions"><button class="primary" id="export">Export plan <svg viewBox="0 0 24 24" class="icon"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></button><span>Preview only · No account changes</span></div>
+</div>
+<div class="workspace">
+<section aria-label="Playlist" class="queue">
+<nav id="filters" aria-label="Filter playlist"></nav>
+<div id="tracks"></div><button hidden id="more">Show more</button>
+</section>
+<aside id="detail" aria-label="Release comparison"></aside>
+</div>
+</main>
+<dialog id="load">
+<form id="files">
+<div class="line"><h2>New preview</h2><button type="button" id="close" aria-label="Close">Close</button></div>
+<p>Compare two exports on this device. Files stay in this tab. This browser saves your choices and the track details used to verify them.</p>
+<label>Playlist name<input name="name" placeholder="My playlist" maxlength="90"></label>
+<div class="pair"><label>From<select name="from"><option>Spotify</option><option>Apple Music</option><option>SoundCloud</option><option>YouTube Music</option><option>DJ set</option></select></label>
+<label>To<select name="to"><option>Apple Music</option><option>Spotify</option><option>SoundCloud</option><option>YouTube Music</option></select></label></div>
+<label>Source playlist<input type="file" name="source"></label>
+<label>Or paste a tracklist<textarea name="set" rows="3" placeholder="00:00 Air - All I Need&#10;04:28 Solange - Losing You"></textarea></label>
+<label>Destination tracks<input type="file" name="destination" required></label>
+<label class="check"><input type="checkbox" name="library" checked>All destination tracks are in my library</label>
+<p>Use CSV, tab-separated text or JSON with title and artist. Include album, ISRC and ID for precise matching. Uncheck for a mixed catalog. For DJ set suggestions, include a playlists column with names separated by |.</p>
+<div class="pair"><label>Local profile<input name="profile" value="Personal" required maxlength="60"></label><label>Storefront<input name="market" value="US" required pattern="[a-zA-Z]{2}" maxlength="2"></label></div>
+<p role="alert" id="error"></p><div class="line controls"><button class="primary">Compare tracks</button><button type="button" id="clear">Forget saved choices</button></div>
+</form>
+</dialog>
+<div id="notice" role="status"></div>
+<script>/*JS*/</script>
+</body></html>

@@ -1,0 +1,168 @@
+[
+  {
+    "id": "a0",
+    "title": "Buy U a Drank (Shawty Snappin’)",
+    "artist": "T-Pain",
+    "album": "Epiphany",
+    "seconds": 227,
+    "isrc": "ZZDEM2600000",
+    "explicit": true,
+    "library": true,
+    "inPlaylist": false
+  },
+  {
+    "id": "a1",
+    "title": "Sweet Life",
+    "artist": "Frank Ocean",
+    "album": "channel ORANGE",
+    "seconds": 262,
+    "isrc": "ZZDEM2600001",
+    "explicit": false,
+    "library": false,
+    "inPlaylist": false
+  },
+  {
+    "id": "a2",
+    "title": "Lite Spots",
+    "artist": "KAYTRANADA",
+    "album": "99.9%",
+    "seconds": 231,
+    "isrc": "ZZDEM2600002",
+    "explicit": false,
+    "library": true,
+    "inPlaylist": false
+  },
+  {
+    "id": "a3",
+    "title": "Doo Wop (That Thing)",
+    "artist": "Lauryn Hill",
+    "album": "The Miseducation of Lauryn Hill",
+    "seconds": 320,
+    "isrc": "ZZDEM2600003",
+    "explicit": false,
+    "library": true,
+    "inPlaylist": true
+  },
+  {
+    "id": "a4",
+    "title": "Nights",
+    "artist": "Frank Ocean",
+    "album": "Blonde",
+    "seconds": 307,
+    "isrc": "ZZDEM2600004",
+    "explicit": false,
+    "library": false,
+    "inPlaylist": false
+  },
+  {
+    "id": "a5",
+    "title": "All I Need",
+    "artist": "Air",
+    "album": "Moon Safari",
+    "seconds": 268,
+    "isrc": "ZZDEM2600005",
+    "explicit": false,
+    "library": true,
+    "inPlaylist": false
+  },
+  {
+    "id": "a6",
+    "title": "On & On",
+    "artist": "Erykah Badu",
+    "album": "Baduizm",
+    "seconds": 226,
+    "isrc": "ZZDEM2600006",
+    "explicit": false,
+    "library": true,
+    "inPlaylist": false
+  },
+  {
+    "id": "a7",
+    "title": "Time Moves Slow",
+    "artist": "BADBADNOTGOOD",
+    "album": "IV",
+    "seconds": 273,
+    "isrc": "ZZDEM2600007",
+    "explicit": false,
+    "library": false,
+    "inPlaylist": false
+  },
+  {
+    "id": "a8",
+    "title": "Waves",
+    "artist": "Miguel",
+    "album": "Wildheart",
+    "seconds": 202,
+    "isrc": "",
+    "explicit": false,
+    "library": false,
+    "inPlaylist": false
+  },
+  {
+    "id": "a9",
+    "title": "Losing You",
+    "artist": "Solange",
+    "album": "True",
+    "seconds": 260,
+    "isrc": "ZZDEM2600009",
+    "explicit": false,
+    "library": true,
+    "inPlaylist": false
+  },
+  {
+    "id": "a10",
+    "title": "One More Time",
+    "artist": "Daft Punk",
+    "album": "Discovery",
+    "seconds": 320,
+    "isrc": "ZZDEM2600010",
+    "explicit": false,
+    "library": true,
+    "inPlaylist": false
+  },
+  {
+    "id": "a11",
+    "title": "Tadow",
+    "artist": "Masego",
+    "album": "Lady Lady",
+    "seconds": 301,
+    "isrc": "ZZDEM2600011",
+    "explicit": false,
+    "library": false,
+    "inPlaylist": false
+  },
+  {
+    "id": "party",
+    "title": "Buy U a Drank (Shawty Snappin’)",
+    "artist": "T-Pain",
+    "album": "Bar Mitzvah Party Hits",
+    "seconds": 227,
+    "isrc": "ZZDEM2600000",
+    "explicit": true,
+    "library": false,
+    "inPlaylist": false,
+    "compilation": true
+  },
+  {
+    "id": "clean",
+    "title": "Buy U a Drank (Shawty Snappin’)",
+    "artist": "T-Pain",
+    "album": "Epiphany",
+    "seconds": 227,
+    "isrc": "ZZDEM2600000",
+    "explicit": false,
+    "library": false,
+    "inPlaylist": false
+  },
+  {
+    "id": "remix",
+    "title": "Waves (Remix)",
+    "artist": "Miguel",
+    "album": "Wildheart",
+    "seconds": 202,
+    "isrc": "",
+    "explicit": false,
+    "library": false,
+    "inPlaylist": false
+  }
+]
