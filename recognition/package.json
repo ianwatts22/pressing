@@ -1,0 +1,22 @@
+{
+  "name": "pressing-recognition",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "scripts": {
+    "types": "cf workers types",
+    "check": "npm run types && tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "scan": "node scan.mjs",
+    "build": "cf build"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.1",
+    "cf": "1.0.0",
+    "miniflare": "5.20261207.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  }
+}
