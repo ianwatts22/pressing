@@ -10,5 +10,3 @@ fs.writeFileSync(
 const data = require('./src/sample')()
 for (const key of ['source', 'destination'])
   fs.writeFileSync('examples/' + key + '.json', JSON.stringify(data[key], null, 2) + '\n')
-
-fs.copyFileSync('Pressing.html', 'docs/index.html')

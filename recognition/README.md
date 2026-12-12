@@ -1,0 +1,55 @@
+# DJ set recognition
+
+The CLI samples a local recording, the Worker signs individual [ACRCloud Identify requests](https://docs.acrcloud.com/reference/identification-api/identification-api), and Pressing can import the resulting JSON. The full file stays on the listener’s device. Only run recognition on material you have permission to submit. No URL downloads, streaming-service audio access, account writes or provider calls from the browser.
+
+## Run locally
+
+Use Node 24.2+ with FFmpeg and ffprobe on your PATH. From this directory, install the development dependencies and test with a generated tone.
+
+```sh
+npm ci
+npm run check
+npm test
+```
+
+Tests compile the actual Worker with [Cloudflare CLI](https://developers.cloudflare.com/cf/projects/), run it in Miniflare with local R2, and replace all Worker outbound requests with fixture responses. No account, paid lookup or cloud resource is needed. Type generation and Workers tests require loopback sockets. The development dependency pins a December 7 runtime for tests. The Worker configuration targets December 12.
+
+To preview a local WAV, MP3, FLAC, AAC, Ogg, MP4/M4A, Matroska, or AIFF file, run the CLI directly. A preview just reads its duration with ffprobe and prints planned sample offsets. No npm packages, access tokens or network needed.
+
+```sh
+node scan.mjs ./private/set.wav --stride 45
+```
+
+Default stride is 45 seconds, giving at most 80 requests per hour at that cadence. Each window is ten seconds of mono 16-bit PCM at 16 kHz, with a fixed WAV header and no file metadata. A request may be billable even when ACRCloud finds nothing. The first sample starts at zero. The final partial window is omitted. Short drops between samples, heavily edited tracks and overlapping transitions can go undetected.
+
+[ACRCloud File Scanning](https://docs.acrcloud.com/reference/console-api/file-scanning) also supports traversing a file. We chose short windows to avoid uploading the entire recording, keep a predictable upper bound on requests and let artists rescan selected material without a long-running provider job.
+
+## Private setup for a real scan
+
+This project is **not deployed**. Public workers.dev and preview endpoints are disabled. Before a real scan, use a dedicated private Worker and R2 bucket for one trusted operator. A shared token does not isolate subscribers. Do not expose it in web bundles. The CLI budget limits its own requests only. Configure a provider-side spending limit and suitable request controls before granting other callers access.
+
+The Worker uses [R2 bindings](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) and a project-specific ACRCloud Audio & Video Recognition project. Supply secrets through secure environment injection. No credentials belong in the repository or command-line arguments.
+
+| Where | Setting | Purpose |
+|---|---|---|
+| Worker | RESULTS | Private R2 binding for recognition metadata |
+| Worker | ACR_HOST | Regional Identify hostname from the ACRCloud project, without scheme or path |
+| Worker | ACR_ACCESS_KEY and ACR_ACCESS_SECRET | Project signing credentials |
+| Worker and trusted CLI | PRESSING_SCAN_TOKEN | Private shared authorization token |
+| CLI | PRESSING_SCAN_URL | Full HTTPS Worker URL ending in /identify. HTTP is allowed only for loopback tests |
+
+A separate, explicit send command is necessary after previewing. Its request budget must cover the whole scan, even if some cached results are likely. For example, for an authorized one-hour set and a budget of 80 requests, redirect the JSON to a **new** private file.
+
+```sh
+node scan.mjs ./private/set.wav --stride 45 --send --budget 80 > ./private/set-result.json
+```
+
+The Worker accepts a POST with content type audio/wav, the canonical window as the raw body, and Bearer authorization. It responds with a cached flag and an array of candidates. The Worker uses SHA-256 of the window to reserve one lookup through a conditional R2 write. Both successful matches and [no-result code 1001](https://docs.acrcloud.com/sdk-reference/error-codes) are reusable for 24 hours. No raw audio is written to R2. Configure an R2 lifecycle rule for the v1/ prefix, for example deletion after two days. The cache freshness check alone does not delete expired objects.
+
+HTTP 409 means a clip is already claimed or its reservation changed. An unsuccessful lookup returns HTTP 502. An unfinished reservation can be reclaimed after one minute. Failures stop the scan without automatic retries. Earlier requests may already have been billed. Completed results will usually be cached when rerunning within a day, though a provider success followed by a storage failure may require another lookup.
+
+## Import and review
+
+Choose the result JSON as a DJ set source in Pressing. The `tracks` array includes ACRCloud ID, title, artist, album, ISRC when available, full song duration in seconds, time of the **first detected window**, score and number of detected windows. Times are estimates. Each hit uses the provider’s ID and duration, leaving exact destination releases to the matcher.
+
+The provisional rule accepts the highest [music metadata](https://docs.acrcloud.com/reference/console-api/file-scanning/metadata/music) score when at least 85 and at least five points ahead of another candidate. This is a heuristic, not a calibrated probability. Consecutive accepted windows for the same ACRCloud ID collapse until a different track appears. The `pending` array flags ambiguous, weak and empty windows. The `windows` array preserves up to five candidates per sample for inspection. If no candidates qualify, review the pending entries before attempting to import an empty list.

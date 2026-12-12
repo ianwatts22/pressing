@@ -1,0 +1,37 @@
+export type Track = {
+  id: string
+  title: string
+  artist: string
+  album: string
+  albumArtist: string
+  isrc: string
+  version: string
+  seconds: number | null
+  explicit: boolean | null
+  compilation: boolean
+  available: boolean
+  library: boolean
+  inPlaylist: boolean
+  playlists: string[]
+  time: string
+}
+
+export type Scope = [profile: string, from: string, to: string, storefront: string]
+export type Batch = { name: string; scope: Scope; source: Track[]; destination: Track[] }
+export type Candidate = {
+  track: Track
+  reasons: string[]
+  rank: number
+  safe: boolean
+  compatible: boolean
+}
+export type State = 'review' | 'skip' | 'add' | 'reuse' | 'present'
+export type Row = {
+  song: Track
+  candidates: Candidate[]
+  key: string
+  remembered: boolean
+  state: State
+  reason: string
+  track?: Track
+}
