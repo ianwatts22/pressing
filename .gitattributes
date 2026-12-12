@@ -1,0 +1,3 @@
+docs/assets/* linguist-generated=true -whitespace
+app/convex/_generated/* linguist-generated=true
+app/src/routeTree.gen.ts linguist-generated=true

@@ -1,0 +1,142 @@
+import { useState, type FormEvent } from 'react'
+import { parseTracks, decodeFile, type Batch } from '../engine'
+import { services } from './library'
+import { Modal } from './parts'
+
+export function Import({
+  current,
+  close,
+  open,
+  reset,
+}: {
+  current?: Batch
+  close: () => void
+  open: (b: Batch) => void
+  reset: () => void
+}) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    const data = new FormData(event.currentTarget)
+    const str = (k: string) => String(data.get(k) ?? '').trim()
+    const file = data.get('source') as File | null
+    const target = data.get('destination') as File
+    try {
+      if (file?.size && str('set')) throw Error('Choose a file or paste a tracklist, one at a time.')
+      const source = current?.source ?? parseTracks(file?.size ? await decodeFile(file) : str('set'))
+      if (source.length > 10000) throw Error('Use at most 10,000 tracks per playlist.')
+      const destination = target.size
+        ? parseTracks(await decodeFile(target), data.has('library') ? 'library' : 'catalog')
+        : []
+      const name =
+        current?.name ??
+        (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
+      open({
+        name,
+        source,
+        destination,
+        scope: [
+          current?.scope[0].startsWith('received/')
+            ? current.scope[0]
+            : 'local/' + (str('profile') || 'Personal'),
+          current?.scope[1] ?? str('from'),
+          str('to'),
+          str('market').toUpperCase(),
+        ],
+      })
+      close()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Import failed. Check the files.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={current ? 'Compare with my library' : 'New playlist'} close={close}>
+      <form onSubmit={submit}>
+        {current ? (
+          <p>
+            {current.name} · {current.source.length} tracks
+          </p>
+        ) : (
+          <>
+            <div className="pair">
+              <label>
+                Playlist name
+                <input name="name" placeholder="After hours" maxLength={90} />
+              </label>
+              <label>
+                From
+                <select name="from" defaultValue="DJ set">
+                  {['DJ set', 'Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music', 'Tracklist'].map(
+                    (s) => (
+                      <option key={s}>{s}</option>
+                    ),
+                  )}
+                </select>
+              </label>
+            </div>
+            <label>
+              Paste a tracklist
+              <textarea
+                name="set"
+                rows={4}
+                placeholder={'00:00 Air - All I Need\n04:11 Solange - Losing You\n08:20 Masego - Tadow'}
+              />
+            </label>
+            <label>
+              Or choose a playlist export
+              <input type="file" name="source" accept=".json,.csv,.tsv,.txt" />
+            </label>
+            <p>One artist and title per line, or a CSV, JSON or text export. Timestamps are optional.</p>
+          </>
+        )}
+        <label>
+          Destination library {current ? '' : '(optional)'}
+          <input type="file" name="destination" required={!!current} accept=".json,.csv,.tsv,.txt" />
+        </label>
+        <div className="pair">
+          <label>
+            Match to
+            <select name="to" defaultValue={current?.scope[2] ?? 'Apple Music'}>
+              {services.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Storefront
+            <input name="market" pattern="[a-zA-Z]{2}" defaultValue="US" maxLength={2} required />
+          </label>
+        </div>
+        <label className="check">
+          <input type="checkbox" name="library" defaultChecked />
+          All destination tracks are in my library
+        </label>
+        <details>
+          <summary>Match preferences and file format</summary>
+          <p>
+            Include title and artist, plus album, ID, ISRC, duration and content rating where possible.
+            For DJ suggestions add a playlists column with names separated by |. For mixed catalogs
+            uncheck the box and include library and inPlaylist flags.
+          </p>
+          <label>
+            Local profile
+            <input name="profile" maxLength={60} defaultValue="Personal" />
+          </label>
+          <button type="button" className="text" onClick={reset}>
+            Forget all match choices
+          </button>
+        </details>
+        <p>Files stay on this device. Your browser saves match choices. Sharing is a separate step.</p>
+        {error && <p role="alert">{error}</p>}
+        <button disabled={busy} className="primary">
+          {busy ? 'Reading…' : current ? 'Compare tracks' : 'Open playlist'}
+        </button>
+      </form>
+    </Modal>
+  )
+}

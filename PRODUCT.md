@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Prototype assumption — local, dependency-free HTML, CSS and JavaScript with optional Node tools.
+TanStack Start and React on GitHub Pages. Convex handles encrypted link storage, revisions and expiry. Matching runs in the browser. An optional private Cloudflare Worker and R2 cache support ACRCloud recognition. The standalone HTML file remains an offline option.
 
 ## Users
 
@@ -20,7 +20,7 @@ Keep playlists consistent, preserve the listener’s preferred editions and spen
 
 ## Constraints
 
-A recording can be on many releases. Reuse a compatible library copy, make conflicts visible, and keep personal preferences local. A local preview is the default assumption. Account connections, background updates, hosting and licensing are open decisions.
+A recording can be on many releases. Reuse a compatible library copy, make conflicts visible, and keep personal preferences local. A local preview is the default assumption. Shared links can update a listener’s preview, never their account. Only a sender can publish changes to a sync link. Direct music service writes and redistribution licensing are open decisions.
 
 ## Evidence
 

@@ -1,0 +1,132 @@
+import { chromium, expect } from '@playwright/test'
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+const remote = process.env.PRESSING_SITE
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://localhost').pathname.slice('/pressing/'.length) || 'index.html'
+  if (!/^(index.html|assets\/[a-z0-9_.-]+)$/i.test(path)) return res.writeHead(404).end()
+  try {
+    const data = await readFile('dist/client/' + path)
+    res.writeHead(200, {
+      'Content-Type': path.endsWith('.css')
+        ? 'text/css'
+        : path.endsWith('.js')
+          ? 'application/javascript'
+          : 'text/html',
+    })
+    res.end(data)
+  } catch {
+    res.writeHead(404).end()
+  }
+})
+if (!remote) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+}
+const url = remote || 'http://127.0.0.1:' + server.address().port + '/pressing/'
+const errors = []
+const screenshot = async (page, name) => {
+  if (process.env.SHOTS)
+    await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png', fullPage: true })
+}
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+let browser
+try {
+  browser = await chromium.launch(
+    process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {},
+  )
+  const [owner, fan] = await Promise.all([
+    browser.newPage({ viewport: { width: 1320, height: 935 } }),
+    browser.newPage({ viewport: { width: 390, height: 844 } }),
+  ])
+  for (const p of [owner, fan]) {
+    p.setDefaultTimeout(12000)
+    p.on('pageerror', (err) => {
+      errors.push(err.message)
+      console.error(err.message.slice(0, 160))
+    })
+    p.on('dialog', (d) => d.accept())
+    p.on('console', (m) => {
+      if (m.type() === 'error') console.log(m.text().slice(0, 160))
+    })
+  }
+  await owner.goto(url)
+  await expect(owner.locator('.track')).toHaveCount(12, { timeout: 12000 })
+  await screenshot(owner, 'desktop')
+  await owner.getByRole('button', { name: /Review 2/ }).click()
+  await button(owner, 'Skip track').click()
+  await owner.reload()
+  await expect(owner.locator('.track .skip')).toHaveCount(1)
+  await button(owner, 'Try DJ set demo').click()
+  await owner.locator('.track').nth(1).click()
+  await expect(owner.locator('aside')).toContainText('Late night drive')
+  await screenshot(owner, 'dj')
+  await button(owner, 'Share').click()
+  await owner.locator('dialog button.option').nth(1).click()
+  await screenshot(owner, 'share')
+  await button(owner, 'Create link').click()
+  const copy = owner.getByLabel('Share URL')
+  await expect(copy).toBeVisible({ timeout: 15000 })
+  const link = await copy.inputValue()
+  assert(link.startsWith(url + '#listen='))
+  await button(owner, 'Close').click()
+  await fan.goto(link)
+  await expect(fan.locator('.track')).toHaveCount(7, { timeout: 16000 })
+  await expect(fan.locator('aside')).toContainText('SoundCloud')
+  await button(fan, 'Follow').click()
+  await screenshot(fan, 'phone')
+  assert(await fan.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await button(fan, 'Match my library').click()
+  await fan.setInputFiles('[name=destination]', '../examples/library.csv')
+  await button(fan, 'Compare tracks').click()
+  await expect(fan.locator('.route')).toContainText('Apple Music')
+  await expect(fan.locator('dialog')).toHaveCount(0)
+  await expect(fan.locator('.track')).toHaveCount(7)
+  await expect(fan.locator('aside')).toContainText('Moon Safari')
+  await button(owner, 'Skip track').click()
+  await button(owner, 'Share').click()
+  await owner.getByRole('button', { name: /Update a sync link/ }).click()
+  await button(owner, 'Publish revision').click()
+  await expect(copy).toBeVisible({ timeout: 15000 })
+  assert.equal(await copy.inputValue(), link)
+  await expect(fan.locator('.track')).toHaveCount(6, { timeout: 12000 })
+  await expect(fan.locator('.update')).toContainText('0 added, 1 removed')
+  await expect(fan.locator('.route')).toContainText('Apple Music')
+  await expect(fan.locator('aside')).toContainText('Moon Safari')
+  await button(owner, 'Close').click()
+  await fan.goto(url)
+  await fan.getByRole('button', { name: /Links/ }).click()
+  await fan.getByRole('link', { name: 'Open', exact: true }).click()
+  await expect(fan.locator('.route')).toContainText('Sync v2')
+  await expect(fan.locator('.track')).toHaveCount(6)
+  await owner.getByRole('button', { name: /Links/ }).click()
+  await button(owner, 'Revoke').click()
+  await expect(owner.locator('dialog')).toContainText('Share a playlist or save', { timeout: 5000 })
+  await expect(fan.locator('h1')).toHaveText('Link unavailable', { timeout: 12000 })
+  await button(owner, 'Close').click()
+  await button(owner, 'New playlist').click()
+  await owner.fill('[name=name]', 'Test set')
+  await owner.fill('[name=set]', '00:00 Air - All I Need\n04:11 Solange - Losing You')
+  await button(owner, 'Open playlist').click()
+  await expect(owner.locator('.track')).toHaveCount(2)
+  await button(owner, 'Share').click()
+  await button(owner, 'Create link').click()
+  await expect(copy).toBeVisible({ timeout: 15000 })
+  await fan.goto(await copy.inputValue())
+  await expect(fan.locator('.track')).toHaveCount(2, { timeout: 12000 })
+  await expect(fan.locator('.route')).toContainText('Snapshot')
+  await button(owner, 'Close').click()
+  await owner.getByRole('button', { name: /Links/ }).click()
+  await button(owner, 'Revoke').click()
+  await expect(owner.locator('dialog')).toContainText('Share a playlist or save', { timeout: 5000 })
+  await expect(fan.locator('h1')).toHaveText('Link unavailable', { timeout: 12000 })
+  assert.deepEqual(errors, [])
+  console.log(
+    'Verified playlist, DJ set, persistence, private library, follow, live revision, snapshot and revocation with two browser profiles.',
+  )
+} finally {
+  await browser?.close()
+  server.close()
+}

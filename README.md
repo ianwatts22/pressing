@@ -1,6 +1,33 @@
 # Pressing
 
-[Try Pressing in your browser](https://ianwatts22.github.io/pressing/)
+[Open Pressing](https://ianwatts22.github.io/pressing/) · [Try the DJ set](https://ianwatts22.github.io/pressing/?demo=dj)
+
+Share a set with someone who uses a different music service. They can find the songs, compare them with their own library, and catch wrong releases before making a playlist. No login is required.
+
+## Send a set
+
+1. Choose **New playlist**. Paste timestamped lines such as `04:11 Solange - Losing You` or upload a tracklist. You can skip the destination file.
+2. Select a track to look it up on Apple Music, Spotify, SoundCloud or YouTube Music. Use **Skip track** to omit it.
+3. Choose **Share**. A **Snapshot** fixes the tracklist at that moment. A **Sync link** lets you replace it later. Copy the resulting link.
+4. For a revision, open the updated playlist and use **Share → Update a sync link**. Confirm which link to replace. A listener with the link open sees the new version and a fresh comparison against their private library. A listener who uses **Follow** can reopen the link from **Links** in that browser.
+
+A sync link follows published revisions. It does not watch a music account or change a playlist at Spotify or Apple. Comparisons, search links and exported plans are previews. The examples use synthetic IDs and track times.
+
+## Privacy
+
+Tracks are compared locally. Sharing encrypts the playlist name, track metadata, recording codes, timing and order in your browser. The destination library, provider IDs, profile and match decisions stay out of the shared data. Anyone with the full link can open it. Share only material you have permission to distribute.
+
+Convex stores encrypted content and revision metadata. The URL fragment contains the reading key. Keep the link private. The separate editing key lives in this browser’s site data. If you clear that data, you lose control of the link. Revoke from **Links** or let it expire 30 days after creation. Revocation cannot recall a downloaded copy. Opening a search link sends the song and artist to the selected service.
+
+## Project map
+
+- [Web app and development guide](app/README.md) — TanStack Start, TypeScript and Convex.
+- [Release engine](app/engine/matcher.ts) — ranking, existing library checks, duplicate handling and personal overrides.
+- [Decision adapters](app/decisions/README.md) — offline tests for OpenAI and Gemini. The public app sends no music metadata to models.
+- [Recognition tools](recognition/README.md) — optional local audio sampling with a private Cloudflare Worker, R2 and ACRCloud. The public website accepts tracklists, not audio or set URLs.
+- [Offline prototype](Pressing.html) — a standalone earlier build without online sharing.
+
+## Offline edition
 
 Open [Pressing.html](./Pressing.html) locally. No installation, network access or accounts are needed for the browser app. It produces an ordered proposal for playlist additions. It cannot write to a music service.
 
