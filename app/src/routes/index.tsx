@@ -1,16 +1,56 @@
-import { ClientOnly, createFileRoute } from '@tanstack/react-router'
-import { ConvexProvider, ConvexReactClient } from 'convex/react'
-import { useState } from 'react'
-import { Studio } from '../Studio'
+import { createFileRoute } from '@tanstack/react-router'
+import { Front, faq } from '../Front'
+import css from '../front.css?url'
 
-export const Route = createFileRoute('/')({ component: Page })
-function Page() {
-  const [client] = useState(() => new ConvexReactClient(import.meta.env.VITE_CONVEX_URL))
-  return (
-    <ConvexProvider client={client}>
-      <ClientOnly>
-        <Studio />
-      </ClientOnly>
-    </ConvexProvider>
-  )
-}
+const url = 'https://pressing-music.vercel.app/'
+const title = 'Pressing — Share DJ tracklists and check playlist matches'
+const description =
+  'Share a DJ set or playlist in one link. Find tracks across Spotify, Apple Music, SoundCloud and YouTube Music. Compare releases with your library before adding songs.'
+
+export const Route = createFileRoute('/')({
+  head: () => ({
+    meta: [
+      { title },
+      { name: 'description', content: description },
+      { property: 'og:type', content: 'website' },
+      { property: 'og:url', content: url },
+      { property: 'og:title', content: title },
+      { property: 'og:description', content: description },
+      { property: 'og:image', content: url + 'social.png' },
+      { property: 'og:image:alt', content: 'Pressing. Share the set. Keep the right versions.' },
+      { name: 'twitter:card', content: 'summary_large_image' },
+    ],
+    links: [
+      { rel: 'canonical', href: url },
+      { rel: 'stylesheet', href: css },
+    ],
+    scripts: [
+      {
+        type: 'application/ld+json',
+        children: JSON.stringify({
+          '@context': 'https://schema.org',
+          '@graph': [
+            {
+              '@type': 'WebApplication',
+              name: 'Pressing',
+              url,
+              description,
+              applicationCategory: 'MusicApplication',
+              operatingSystem: 'Web',
+              browserRequirements: 'Requires JavaScript and Web Crypto',
+            },
+            {
+              '@type': 'FAQPage',
+              mainEntity: faq.map(([name, text]) => ({
+                '@type': 'Question',
+                name,
+                acceptedAnswer: { '@type': 'Answer', text },
+              })),
+            },
+          ],
+        }),
+      },
+    ],
+  }),
+  component: () => <Front />,
+})

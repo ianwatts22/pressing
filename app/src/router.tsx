@@ -2,7 +2,7 @@ import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 
 export function getRouter() {
-  return createRouter({ routeTree, basepath: '/pressing', scrollRestoration: false })
+  return createRouter({ routeTree, scrollRestoration: false })
 }
 declare module '@tanstack/react-router' {
   interface Register {

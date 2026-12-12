@@ -1,6 +1,6 @@
 # Pressing
 
-[Open Pressing](https://ianwatts22.github.io/pressing/) · [Try the DJ set](https://ianwatts22.github.io/pressing/?demo=dj)
+[Open Pressing](https://pressing-music.vercel.app/) · [Try the DJ set](https://pressing-music.vercel.app/studio?demo=dj)
 
 Share a set with someone who uses a different music service. They can find the songs, compare them with their own library, and catch wrong releases before making a playlist. No login is required.
 
@@ -23,6 +23,7 @@ Convex stores encrypted content and revision metadata. The URL fragment contains
 
 - [Web app and development guide](app/README.md) — TanStack Start, TypeScript and Convex.
 - [Release engine](app/engine/matcher.ts) — ranking, existing library checks, duplicate handling and personal overrides.
+- [Release evaluation](app/evals/README.md) — 48 synthetic examples, a development and holdout split, and a scorer for release and duplicate decisions.
 - [Decision adapters](app/decisions/README.md) — offline tests for OpenAI and Gemini. The public app sends no music metadata to models.
 - [Recognition tools](recognition/README.md) — optional local audio sampling with a private Cloudflare Worker, R2 and ACRCloud. The public website accepts tracklists, not audio or set URLs.
 - [Offline prototype](Pressing.html) — a standalone earlier build without online sharing.

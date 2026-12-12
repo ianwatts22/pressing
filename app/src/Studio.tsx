@@ -56,7 +56,9 @@ export function Studio() {
     new URLSearchParams(location.search).get('demo') === 'dj' ? setDemo() : demo(),
   )
   const [links, store] = useState(() => load<SavedLink[]>(storedLinks, []))
-  const [panel, setPanel] = useState<Panel>(null)
+  const [panel, setPanel] = useState<Panel>(() =>
+    !location.hash && new URLSearchParams(location.search).has('new') ? 'import' : null,
+  )
   const [notice, setNotice] = useState('')
   const [session, setSession] = useState(0)
   const [choices, setChoices] = useState(() => load<Record<string, string>>(storedChoices, {}))

@@ -3,6 +3,5 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
-  base: '/pressing/',
   plugins: [tanstackStart({ prerender: { enabled: true, crawlLinks: false } }), react()],
 })
