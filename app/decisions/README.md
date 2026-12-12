@@ -1,0 +1,30 @@
+# Release suggestions
+
+Keep exact matching, saved choices and library deduplication in the [local matcher](../engine/matcher.ts). Use a decision model only when an authorized shortlist needs editorial judgment, such as an original edition against an anniversary reissue. This module can recommend a candidate or defer to a person. It cannot add songs or save preferences.
+
+## Provider contracts
+
+| API | Model | Wire shape |
+| --- | --- | --- |
+| [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions) | `gpt-6-luna` | [POST /v1/decisions](https://developers.openai.com/api/reference/resources/decisions/methods/create). A named choice question in an array. Read its answer and probabilities from arrays. A refusal sends the case to review. |
+| [Gemini Decisions](https://aistudio.google.com/docs/decisions-api) | `gemini-decision-1` | POST /v1beta/decisions. Questions and choices are keyed objects. Read the winner, confidence and probability map from `answers.release`. |
+
+Start with OpenAI's generally available endpoint. Compare Google on the same labeled evidence before selecting a default for real traffic. Both support a fixed set of answers, which avoids generating arbitrary catalog IDs. An open-ended explanation is unnecessary here. The app can show the underlying album, rating, duration and availability directly.
+
+## Server contract
+
+Call [decideRelease](index.ts) inside a [Convex action](https://docs.convex.dev/functions/actions) with a server-owned API key. Inputs contain one source and one to six candidates. Passing the same metadata twice under different IDs will send the case to review before inference. A provider gets ephemeral labels such as `release_1` plus an explicit `review` option. Pressing checks the complete distribution and maps the selected label back to a local ID. The provisional floor is 0.95 for both the winner's probability and reported confidence. This is a starting hypothesis. Never authorize a library write from a score.
+
+No browser request should set provenance or supply a license grant. The only accepted input without a grant is an exact case from [the invented fixtures](fixtures.ts). For other content, load the source and all candidates from verified server records. Each must be independently licensed and `allowsLicense(track, provider)` must check the exact record, fields, grant validity and intended recipient against a trusted source. Decline any case that lacks those rights, including for library membership. Unknown or provider origins stop the entire request, including when an ineligible candidate would later be filtered out.
+
+This is a deliberate restriction. [Spotify's developer policy](https://developer.spotify.com/policy) separately addresses user playlist transfers and ingestion into AI models. [SoundCloud's API terms](https://developers.soundcloud.com/docs/api/terms-of-use) restrict using API content with AI and fingerprinting. Pressing also excludes Apple, YouTube and unverified imports by default. Loading a CSV does not grant inference rights.
+
+After the provenance check, the shared matcher removes incompatible versions and compilations. Each provider receives just title, artist, album, duration, version, explicit flag and library status where known. IDs, recording codes, grant references, account names and playlist names stay local. A request has an eight-second deadline. Errors yield review, with no automatic retry or cross-provider fallback. Recheck membership and availability when a person confirms a suggestion.
+
+## Evaluation
+
+From `app/`, run `pnpm exec vitest run decisions/ --reporter=verbose`. Tests inject mock responses, exercise both request formats and check review behavior. Passing replays establish integration behavior only. They provide no evidence of real model accuracy.
+
+[evaluateSynthetic](evaluate.ts) runs five cases, including reversed candidate order and conflicting releases. Calling it with an API key and no injected transport can incur up to three requests to the selected provider. Keep it internal. The two deterministic holds are counted separately from suggestions. Check case reasons to distinguish model abstention from configuration or transport failure.
+
+For a meaningful comparison, assemble a separately licensed, human-labeled set with deliberately hard negatives. Keep every edition of a recording in one split. Compare both APIs against the deterministic baseline. Count wrong suggestions, correct suggestions, missed suggestions and warranted reviews. Track order sensitivity by rerunning each case with shuffled candidates. Tune thresholds on a development split and freeze them before the held-out test. Judge by wrong suggestions at a given review workload.
