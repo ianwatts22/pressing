@@ -89,7 +89,8 @@ try {
   await expect(fan.getByRole('dialog', { name: 'New playlist' })).toBeVisible()
   await owner.goto(home + 'looks')
   for (const direction of ['SameTape', 'Mixspool']) {
-    await button(owner, direction).click()
+    await owner.locator('.concept').getByRole('link', { name: direction }).click()
+    await expect(owner).toHaveURL(home + 'looks?brand=' + direction.toLowerCase())
     await expect(owner.locator('.wordmark')).toHaveText(direction)
     await owner.evaluate(() => document.fonts.ready)
     await screenshot(owner, direction)

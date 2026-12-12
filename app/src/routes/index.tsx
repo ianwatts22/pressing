@@ -30,6 +30,7 @@ export const Route = createFileRoute('/')({
         children: JSON.stringify({
           '@context': 'https://schema.org',
           '@graph': [
+            { '@type': 'WebSite', url, name: 'Pressing' },
             {
               '@type': 'WebApplication',
               name: 'Pressing',
