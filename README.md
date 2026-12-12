@@ -1,5 +1,7 @@
 # Pressing
 
+[Try Pressing in your browser](https://ianwatts22.github.io/pressing/)
+
 Open [Pressing.html](./Pressing.html) locally. No installation, network access or accounts are needed for the browser app. It produces an ordered proposal for playlist additions. It cannot write to a music service.
 
 ## Try it
