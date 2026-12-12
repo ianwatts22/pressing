@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-TanStack Start and React on GitHub Pages. Convex handles encrypted link storage, revisions and expiry. Matching runs in the browser. An optional private Cloudflare Worker and R2 cache support ACRCloud recognition. The standalone HTML file remains an offline option.
+TanStack Start and React on Vercel. Convex handles encrypted link storage, revisions and expiry. Matching runs in the browser. An optional private Cloudflare Worker and R2 cache support ACRCloud recognition. The standalone HTML file remains an offline option.
 
 ## Users
 

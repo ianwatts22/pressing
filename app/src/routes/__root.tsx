@@ -6,17 +6,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'Pressing · Playlists & DJ sets' },
       { name: 'referrer', content: 'no-referrer' },
-      {
-        name: 'description',
-        content: 'Share a playlist or DJ set. Find the right album version in your own library.',
-      },
-      { property: 'og:title', content: 'Pressing · Playlists & DJ sets' },
-      {
-        property: 'og:description',
-        content: 'Open a set, explore each track, and compare it with your own library.',
-      },
     ],
     links: [
       { rel: 'stylesheet', href: styles },

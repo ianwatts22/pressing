@@ -5,16 +5,20 @@ import { once } from 'node:events'
 import assert from 'node:assert/strict'
 const remote = process.env.PRESSING_SITE
 const server = createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://localhost').pathname.slice('/pressing/'.length) || 'index.html'
-  if (!/^(index.html|assets\/[a-z0-9_.-]+)$/i.test(path)) return res.writeHead(404).end()
+  const route = new URL(req.url, 'http://localhost').pathname.slice(1).replace(/\/$/, '')
+  const path = ['looks', 'studio'].includes(route) ? route + '/index.html' : route || 'index.html'
+  if (!/^((?:studio\/|looks\/)?index.html|assets\/[a-z0-9_.-]+)$/i.test(path))
+    return res.writeHead(404).end()
   try {
     const data = await readFile('dist/client/' + path)
     res.writeHead(200, {
-      'Content-Type': path.endsWith('.css')
-        ? 'text/css'
-        : path.endsWith('.js')
-          ? 'application/javascript'
-          : 'text/html',
+      'Content-Type': path.endsWith('.woff2')
+        ? 'font/woff2'
+        : path.endsWith('.css')
+          ? 'text/css'
+          : path.endsWith('.js')
+            ? 'application/javascript'
+            : 'text/html',
     })
     res.end(data)
   } catch {
@@ -25,7 +29,7 @@ if (!remote) {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
 }
-const url = remote || 'http://127.0.0.1:' + server.address().port + '/pressing/'
+const url = remote || 'http://127.0.0.1:' + server.address().port + '/studio'
 const errors = []
 const screenshot = async (page, name) => {
   if (process.env.SHOTS)
@@ -52,6 +56,46 @@ try {
       if (m.type() === 'error') console.log(m.text().slice(0, 160))
     })
   }
+  const home = new URL('/', url).href
+  for (const [page, name] of [
+    [owner, 'home'],
+    [fan, 'mobile'],
+  ]) {
+    await page.goto(home)
+    await expect(page.locator('h1')).toContainText('Share the set.')
+    await page.evaluate(() => document.fonts.ready)
+    await screenshot(page, name)
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.locator('summary').first().click()
+    await expect(page.locator('details p').first()).toBeVisible()
+  }
+  if (process.env.POSTER && !remote) {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 630 } })
+    await page.goto(home)
+    await page.addStyleTag({
+      content: `
+      .front .jump, .front .open, .front .ctas, .front .platforms {display:none}
+      .front .mast {height:115px; border:0; position:absolute}
+      .front .wordmark {font-size:40px}
+      .front .pitch {height:630px;padding:30px 0 0}
+      .front .intro>p {font-size:22px;margin-bottom:0}
+    `,
+    })
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: 'public/social.png' })
+    await page.close()
+  }
+  await fan.getByRole('link', { name: 'Share a playlist' }).click()
+  await expect(fan.getByRole('dialog', { name: 'New playlist' })).toBeVisible()
+  await owner.goto(home + 'looks')
+  for (const direction of ['SameTape', 'Mixspool']) {
+    await button(owner, direction).click()
+    await expect(owner.locator('.wordmark')).toHaveText(direction)
+    await owner.evaluate(() => document.fonts.ready)
+    await screenshot(owner, direction)
+  }
+  await owner.getByRole('link', { name: 'Try a DJ set' }).click()
+  await expect(owner.locator('.track')).toHaveCount(7)
   await owner.goto(url)
   await expect(owner.locator('.track')).toHaveCount(12, { timeout: 12000 })
   await screenshot(owner, 'desktop')
@@ -70,7 +114,7 @@ try {
   const copy = owner.getByLabel('Share URL')
   await expect(copy).toBeVisible({ timeout: 15000 })
   const link = await copy.inputValue()
-  assert(link.startsWith(url + '#listen='))
+  assert(link.startsWith(new URL(owner.url()).origin + new URL(owner.url()).pathname + '#listen='))
   await button(owner, 'Close').click()
   await fan.goto(link)
   await expect(fan.locator('.track')).toHaveCount(7, { timeout: 16000 })

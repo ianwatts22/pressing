@@ -103,7 +103,7 @@ export function Sleeve({ set }: { set: boolean }) {
 
 export function Brand() {
   return (
-    <a className="brand" href={location.pathname}>
+    <a className="brand" href="/">
       <Disc3 size={32} strokeWidth={2.5} />
       Pressing
     </a>
