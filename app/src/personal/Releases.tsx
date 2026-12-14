@@ -1,15 +1,41 @@
 import { useEffect, useState } from 'react'
 import { appleCandidates, createReadSession } from '../../engine/readers'
-import { rankReleases, releaseKeys, type Collection } from '../../engine/releases'
+import { releaseKeys, type Collection } from '../../engine/releases'
 import type { Track } from '../../engine/types'
-import { identity } from '../../engine/matcher'
+import { code, identity } from '../../engine/matcher'
+import { recordingEvidence, relatedCodes, rankForReview, type Evidence } from '../../engine/catalogEvidence'
 
 export function catalogForReport(user: string, developer: string, collection: Collection) {
   const controller = new AbortController()
   const session = createReadSession(controller.signal)
   async function lookup(source: Track) {
-    const { tracks, market, incomplete } = await appleCandidates(source, developer, user, session, true)
-    return { market, incomplete, items: rankReleases(source, tracks, collection, true) }
+    let evidence: ReturnType<typeof recordingEvidence>
+    let offline = false
+    const { tracks, market, incomplete } = await appleCandidates(
+      source,
+      developer,
+      user,
+      session,
+      true,
+      async () => {
+        try {
+          const response = await fetch('/catalog', {
+            method: 'POST',
+            headers: { 'X-Audit': 'local' },
+            body: code(source),
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+          })
+          if (!response.ok) throw Error('Catalog unavailable')
+          evidence = recordingEvidence(source, (await response.json()) as Evidence | null)
+          return relatedCodes(source, evidence)
+        } catch {
+          controller.signal.throwIfAborted()
+          offline = true
+          return []
+        }
+      },
+    )
+    return { market, incomplete, offline, items: rankForReview(source, tracks, collection, evidence) }
   }
   const cache = new Map<string, ReturnType<typeof lookup>>()
   return {
@@ -22,7 +48,7 @@ export function catalogForReport(user: string, developer: string, collection: Co
           key,
           lookup(source)
             .then((result) => {
-              if (result.incomplete) cache.delete(key)
+              if (result.incomplete || result.offline) cache.delete(key)
               return result
             })
             .catch((e) => {
@@ -158,6 +184,9 @@ export function Releases({ source, catalog }: { source: Track; catalog: Catalog 
               <small>
                 {result.items.length} Apple Music results · {result.market.toUpperCase()}
               </small>
+              {result.offline && (
+                <small>MusicBrainz lookup unavailable. Showing Apple Music results only.</small>
+              )}
               {result.incomplete ? (
                 <small role="alert">Some catalog details are missing. Close and retry before choosing.</small>
               ) : !result.items.some((r) => r.canChoose) ? (
@@ -167,8 +196,9 @@ export function Releases({ source, catalog }: { source: Track; catalog: Catalog 
               ) : (
                 keys && (
                   <small>
-                    Remember one Apple edition per recording in this browser for 90 days. Only private
-                    fingerprints go to Convex. Your playlists stay unchanged.
+                    Remember one Apple edition per recording in this browser for 90 days. Convex checks a
+                    recording code and saves only private preference fingerprints. Your playlists stay
+                    unchanged.
                   </small>
                 )
               )}

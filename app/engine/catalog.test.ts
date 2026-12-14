@@ -154,3 +154,24 @@ it('checks every validated page of recording-code matches', async () => {
   expect(result.tracks.map((t) => t.id)).toEqual(['1', '2'])
   expect(calls).toHaveLength(3)
 })
+
+it('looks up alternate codes only after Apple confirms the original code, preserving each release once', async () => {
+  const extra = 'USXYZ2500002'
+  const calls = setup(
+    { data: [song(1, true)] },
+    { results: { songs: { data: [song(2, false, extra)] } } },
+    { data: [song(2, false, extra)] },
+  )
+  const result = await appleCandidates(
+    source,
+    'developer',
+    'listener',
+    createReadSession(),
+    true,
+    async () => [extra],
+  )
+  expect(result.tracks.map((t) => t.id)).toEqual(['1', '2'])
+  expect(result.incomplete).toBe(false)
+  expect(calls[3]![0].searchParams.get('filter[isrc]')).toBe(extra)
+  expect(calls[3]![1].headers).toEqual({ Authorization: 'Bearer developer' })
+})

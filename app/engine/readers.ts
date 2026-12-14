@@ -451,6 +451,7 @@ export async function appleCandidates(
   user: string,
   session: ReadSession,
   preferEditions = false,
+  related?: () => Promise<string[]>,
 ): Promise<{ market: string; tracks: Track[]; incomplete: boolean }> {
   const headers = auth(developer, user)
   session.storefront ??= getMarket(headers, session).catch((error) => {
@@ -476,17 +477,19 @@ export async function appleCandidates(
   }
 
   const isrc = code(source)
-  if (isrc) {
+  async function collectCode(key: string) {
     const url = new URL(base + '/songs')
-    url.searchParams.set('filter[isrc]', isrc)
+    url.searchParams.set('filter[isrc]', key)
     url.searchParams.set('include', 'albums')
     try {
-      for await (const { rows } of pages(url.href, catalog, session)) collect(rows, isrc)
+      for await (const { rows } of pages(url.href, catalog, session)) collect(rows, key)
     } catch (e) {
       if (!tracks.size || (e instanceof Error && e.name === 'AbortError')) throw e
       incomplete = true
     }
   }
+  if (isrc) await collectCode(isrc)
+  const additional = related && isrc && !incomplete && tracks.size ? related() : Promise.resolve([])
 
   const artist = source.artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!.trim()
   const credit = albumCredit(source) || words(artist)
@@ -494,28 +497,32 @@ export async function appleCandidates(
     (t) =>
       words(t.album) === words(source.album) && albumCredit(t) === credit && eligibleForSuggestion(source, t),
   )
-  if (
-    !hasOriginal ||
-    (preferEditions &&
-      (source.explicit === false ||
-        ![...tracks.values()].some((t) => editionRank(t) === 0 && eligibleForSuggestion(source, t))))
-  ) {
-    // Search is a supplemental shortlist. Its next page is not a failed recording-code lookup.
-    const url = new URL(base + '/search')
-    url.searchParams.set('term', artist + ' ' + source.title)
-    url.searchParams.set('types', 'songs')
-    url.searchParams.set('limit', '25')
-    try {
-      const page = await session.apple.request(url, catalog)
-      if (!page.results || typeof page.results !== 'object' || Array.isArray(page.results))
-        throw Error('Apple Music returned incomplete search results.')
-      const songs = object(page.results).songs
-      if (songs !== undefined) collect(object(songs).data)
-    } catch (e) {
-      if (!tracks.size || (e instanceof Error && e.name === 'AbortError')) throw e
-      incomplete = true
+  async function supplement() {
+    if (
+      !hasOriginal ||
+      (preferEditions &&
+        (source.explicit === false ||
+          ![...tracks.values()].some((t) => editionRank(t) === 0 && eligibleForSuggestion(source, t))))
+    ) {
+      // Search is a supplemental shortlist. Its next page is not a failed recording-code lookup.
+      const url = new URL(base + '/search')
+      url.searchParams.set('term', artist + ' ' + source.title)
+      url.searchParams.set('types', 'songs')
+      url.searchParams.set('limit', '25')
+      try {
+        const page = await session.apple.request(url, catalog)
+        if (!page.results || typeof page.results !== 'object' || Array.isArray(page.results))
+          throw Error('Apple Music returned incomplete search results.')
+        const songs = object(page.results).songs
+        if (songs !== undefined) collect(object(songs).data)
+      } catch (e) {
+        if (!tracks.size || (e instanceof Error && e.name === 'AbortError')) throw e
+        incomplete = true
+      }
     }
   }
+  const [aliases] = await Promise.all([additional, supplement()])
+  for (const alias of aliases) await collectCode(alias)
 
   // An ID lookup is authoritative for the entire catalog row. Never combine
   // the search result's old rating or ISRC with a different release's credits.
