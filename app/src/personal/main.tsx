@@ -108,7 +108,7 @@ function App() {
       setTarget(id)
       await run(user, id, lists ?? [])
     } catch {
-      fail('Apple Music didn’t connect. Allow the sign-in window and try again.')
+      fail('Apple Music didn’t return access to this tab. Keep the sign-in window open through approval and retry.')
       status('')
     }
   }

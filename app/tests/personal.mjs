@@ -67,12 +67,29 @@ try {
     if (url.hostname === 'js-cdn.music.apple.com')
       return route.fulfill({
         contentType: 'text/javascript',
-        body: "window.MusicKit={configure:async()=>({authorize:async()=>'mock'})}; document.dispatchEvent(new Event('musickitloaded'))",
+        body: `window.MusicKit={configure:async()=>({authorize:async()=>{
+          const popup=window.open('https://authorize.music.apple.com/','music-consent')
+          return new Promise(resolve=>window.addEventListener('message',event=>{
+            if(event.source===popup && event.origin==='https://authorize.music.apple.com') {
+              popup.close()
+              resolve('mock')
+            }
+          }))
+        }})}; document.dispatchEvent(new Event('musickitloaded'))`,
       })
     expect(req.method()).toBe('GET')
     return pages[url.pathname] ? ok(pages[url.pathname]) : route.abort()
   })
-  await page.goto(base + '/auth/spotify/callback?state=wrong&code=mock')
+  let consentOrigin
+  await page.context().route('https://authorize.music.apple.com/**', async (route) => {
+    consentOrigin = route.request().headers().referer
+    await route.fulfill({
+      contentType: 'text/html',
+      body: '<script>if(document.referrer)opener.postMessage("approved",new URL(document.referrer).origin)</script>',
+    })
+  })
+  const callback = await page.goto(base + '/auth/spotify/callback?state=wrong&code=mock')
+  expect(callback.headers()['referrer-policy']).toBe('strict-origin')
   await expect(page.getByRole('alert')).toContainText('expired')
   expect(exchanges).toBe(0)
   await page.getByText('Connect Spotify', { exact: true }).click()
@@ -80,6 +97,7 @@ try {
   await expect(page.locator('#spotify-check')).toContainText('1 readable · 0 skipped · 1 with ISRC')
   await page.getByText('Connect Apple Music', { exact: true }).click()
   await expect(page.locator('#report')).toContainText('Possible compilations · 1')
+  expect(consentOrigin).toBe(base + '/')
   await expect(page.locator('#report')).toContainText('Also in your library')
   expect(page.url()).toBe(base + '/')
   expect(exchanges).toBe(1)

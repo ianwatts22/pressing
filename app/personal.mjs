@@ -33,7 +33,8 @@ createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'DENY')
-  res.setHeader('Referrer-Policy', 'no-referrer')
+  // Apple's consent popup needs the opener origin to return authorization.
+  res.setHeader('Referrer-Policy', 'strict-origin')
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
   const end = (status) => res.writeHead(status).end()
   if (req.headers.host !== '127.0.0.1:4357' || !req.url?.startsWith('/')) return end(403)
