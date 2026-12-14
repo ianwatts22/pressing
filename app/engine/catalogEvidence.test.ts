@@ -108,6 +108,11 @@ describe('independent evidence for personal review', () => {
     expect(recordingEvidence(song, evidence)).toBeDefined()
     expect(recordingEvidence({ ...song, artist: 'June;Alice;Eve' }, evidence)).toBeUndefined()
   })
+  it('does not split a single name if punctuation is the only difference', () => {
+    const song = { ...source, artist: 'June;Tyler, The Creator', title: 'South' }
+    const recording = { ...entry.recording, artist: 'June feat. Tyler The Creator' }
+    expect(recordingEvidence(song, { ...snapshot, entries: [{ ...entry, recording }] })).toBeDefined()
+  })
   it('prefers an existing verified single and respects playlist membership', () => {
     for (const key of ['library', 'playlist']) {
       const owned = { ...library, [key]: new Set([single.id]) }

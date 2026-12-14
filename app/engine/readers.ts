@@ -466,6 +466,7 @@ export async function appleCandidates(
 
   // Keep claims for conflict detection only. Never assemble a candidate from different responses.
   const claims = new Map<string, Map<string, string | boolean>>()
+  const name = (raw: string) => words(raw) || raw.trim()
   function verify(track: Track, authoritative = false) {
     const seen = claims.get(track.id) ?? new Map<string, string | boolean>()
     claims.set(track.id, seen)
@@ -473,10 +474,10 @@ export async function appleCandidates(
     const fields = {
       isrc: code(track),
       explicit: track.explicit,
-      title: words(track.title),
-      artist: words(track.artist),
-      album: words(track.album),
-      albumArtist: artist,
+      title: name(track.title),
+      artist: name(track.artist),
+      album: name(track.album),
+      albumArtist: artist || track.albumArtist.trim(),
       compilation: artist ? track.compilation : null,
     }
     for (const [key, value] of Object.entries(fields)) {
@@ -552,13 +553,15 @@ export async function appleCandidates(
 
   // An ID lookup is authoritative for the entire catalog row. Never combine
   // the search result's old rating or ISRC with a different release's credits.
-  const missing = [...tracks.values()].filter((t) => !albumCredit(t)).map((t) => t.id)
+  const missing = [...tracks.values()]
+    .filter((t) => !albumCredit(t) || !t.album.trim())
+    .map((t) => t.id)
   for (let start = 0; start < missing.length; start += 100) {
     const batch = missing.slice(start, start + 100)
     const details = await catalogBatch(batch, market, developer, session)
     for (const id of batch) {
       const fresh = details.get(id)
-      if (!fresh || !albumCredit(fresh)) {
+      if (!fresh || !albumCredit(fresh) || !fresh.album.trim()) {
         incomplete = true
         continue
       }

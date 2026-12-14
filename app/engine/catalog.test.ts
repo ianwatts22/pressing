@@ -219,3 +219,30 @@ it('distinguishes missing album names in search from contradictory ones', async 
   expect(result.incomplete).toBe(false)
   expect(result.tracks[0]?.album).toBe(source.album)
 })
+
+it('hydrates an album title missed by the code lookup before choosing an edition', async () => {
+  const sparse = song(2)
+  sparse.attributes.albumName = ''
+  const full = song(2)
+  full.attributes.albumName = 'On Ice (Deluxe)'
+  setup({ data: [song(1), sparse] }, { results: { songs: { data: [full] } } }, { data: [full] })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true)
+  expect(result.incomplete).toBe(false)
+  expect(result.tracks[1]?.album).toBe('On Ice (Deluxe)')
+})
+
+it('holds sparse editions if Apple cannot confirm an album title', async () => {
+  const sparse = song(2)
+  sparse.attributes.albumName = ''
+  setup({ data: [song(1), sparse] }, { results: {} }, { data: [sparse] })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true)
+  expect(result.incomplete).toBe(true)
+})
+
+it('distinguishes symbol-only credits from missing values', async () => {
+  const disputed = song(1)
+  disputed.attributes.artistName = '!!!'
+  setup({ data: [song(1)] }, { results: { songs: { data: [disputed] } } })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true)
+  expect(result.incomplete).toBe(true)
+})
