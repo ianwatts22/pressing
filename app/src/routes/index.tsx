@@ -2,8 +2,8 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Front, faq } from '../Front'
 import css from '../front.css?url'
 
-const url = 'https://pressing-music.vercel.app/'
-const title = 'Pressing — Share DJ tracklists and check playlist matches'
+const url = 'https://passtheset.vercel.app/'
+const title = 'Pass the Set — Share DJ tracklists and check playlist matches'
 const description =
   'Share a DJ set or playlist in one link. Find tracks across Spotify, Apple Music, SoundCloud and YouTube Music. Compare releases with your library before adding songs.'
 
@@ -17,7 +17,7 @@ export const Route = createFileRoute('/')({
       { property: 'og:title', content: title },
       { property: 'og:description', content: description },
       { property: 'og:image', content: url + 'social.png' },
-      { property: 'og:image:alt', content: 'Pressing. Share the set. Keep the right versions.' },
+      { property: 'og:image:alt', content: 'Pass the Set. Share the set. Keep the right versions.' },
       { name: 'twitter:card', content: 'summary_large_image' },
     ],
     links: [
@@ -30,10 +30,10 @@ export const Route = createFileRoute('/')({
         children: JSON.stringify({
           '@context': 'https://schema.org',
           '@graph': [
-            { '@type': 'WebSite', url, name: 'Pressing' },
+            { '@type': 'WebSite', url, name: 'Pass the Set' },
             {
               '@type': 'WebApplication',
-              name: 'Pressing',
+              name: 'Pass the Set',
               url,
               description,
               applicationCategory: 'MusicApplication',

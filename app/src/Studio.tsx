@@ -37,7 +37,7 @@ class LinkError extends Component<{ children: ReactNode }, { failed: boolean }> 
       <div className="empty">
         <h2>We couldn’t open this link</h2>
         <p>Check the link or try again later.</p>
-        <a href={location.pathname}>Back to Pressing</a>
+        <a href={location.pathname}>Back to Pass the Set</a>
       </div>
     ) : (
       this.props.children
@@ -186,7 +186,7 @@ export function Studio() {
           render(current)
         )}
         <footer>
-          Pressing · Preview only. No account changes.
+          Pass the Set · Preview only. No account changes.
           <a href="https://github.com/ianwatts22/pressing" target="_blank" rel="noreferrer">
             Source on GitHub
           </a>

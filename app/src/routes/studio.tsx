@@ -5,7 +5,7 @@ import { Studio } from '../Studio'
 
 export const Route = createFileRoute('/studio')({
   head: () => ({
-    meta: [{ title: 'Playlist studio · Pressing' }, { name: 'robots', content: 'noindex, nofollow' }],
+    meta: [{ title: 'Playlist studio · Pass the Set' }, { name: 'robots', content: 'noindex, nofollow' }],
   }),
   component: Page,
 })

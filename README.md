@@ -1,6 +1,6 @@
-# Pressing
+# Pass the Set
 
-[Open Pressing](https://pressing-music.vercel.app/) · [Try the DJ set](https://pressing-music.vercel.app/studio?demo=dj)
+[Open Pass the Set](https://passtheset.vercel.app/) · [Try the DJ set](https://passtheset.vercel.app/studio?demo=dj)
 
 Share a set with someone who uses a different music service. They can find the songs, compare them with their own library, and catch wrong releases before making a playlist. No login is required.
 
@@ -36,7 +36,7 @@ Open [Pressing.html](./Pressing.html) locally. No installation, network access o
 
 1. Inspect T-Pain in the fictional sample. The library copy wins even though the compilation has the same recording code.
 2. Choose **Review**. A clean alternative and an unverified recording need a decision. Click a release to confirm it or skip the song. **Export plan** downloads JSON. Incomplete plans have `complete: false`. Only resolved additions appear in `append`.
-3. For the DJ set demo, choose **New preview**, select **DJ set**, then open [set.txt](examples/set.txt) as the source and [library.csv](examples/library.csv) as the destination. Confirm each track and select Losing You. Pressing suggests After dark because both neighboring songs appear there. Suggestions never change the plan.
+3. For the DJ set demo, choose **New preview**, select **DJ set**, then open [set.txt](examples/set.txt) as the source and [library.csv](examples/library.csv) as the destination. Confirm each track and select Losing You. Pass the Set suggests After dark because both neighboring songs appear there. Suggestions never change the plan.
 4. For a playlist demo using files, load [source.json](examples/source.json) and [destination.json](examples/destination.json). Uncheck **All destination tracks are in my library** to respect individual flags.
 
 ## Bring a playlist
@@ -45,7 +45,7 @@ Use tracks you have permission to transfer. The app compares the two supplied sn
 
 - Use a CSV, Apple Music tab-separated text export, JSON array, or a complete Spotify playlist items response. For sets use one `[mm:ss] Artist - Title` per line. A URL alone does not contain a tracklist.
 - Include `title` and `artist`. Add `id`, `album`, `isrc`, `seconds`, `explicit`, `version`, `compilation`, `albumArtist` and `available` when known. Common Spotify CSV headers like Track Name and Artist Name(s) also work. The parser expects English field names. IDs should be strings.
-- Destination rows can include `library` and `inPlaylist` booleans. Without the latter, Pressing cannot tell what is already in the target playlist. For DJ set suggestions, supply your own playlist names in `playlists` as a JSON array or separated by vertical bars.
+- Destination rows can include `library` and `inPlaylist` booleans. Without the latter, Pass the Set cannot tell what is already in the target playlist. For DJ set suggestions, supply your own playlist names in `playlists` as a JSON array or separated by vertical bars.
 - Missing IDs produce local row references. These cannot be used as service IDs. Missing or conflicting evidence can require manual review. Tracks without a title and artist match or a shared recording code may have no candidate.
 - Choices and skips include track metadata in browser storage for the local profile, direction and storefront. Use a distinct profile per account pair. Profiles are labels, not separate logins. Persistence for local files varies by browser. **New preview → Forget saved choices** clears them for this app. Files and exported JSON may contain private data.
 
