@@ -1,5 +1,5 @@
 import { coverIdentity, coverJPEG } from './playlistCover'
-import { code, identity, words, isCompilation } from './matcher'
+import { code, identity, words, isCompilation, compareCatalogRelease } from './matcher'
 import { appleDetails, applePlaylists, appleTracks, createReadSession } from './readers'
 import { rankReleases } from './releases'
 import { spotifySnapshot, spotifyMatches, appendPlaylistSync, type SpotifySnapshot } from './spotifySync'
@@ -41,7 +41,7 @@ async function readSource({ developer, user, name, publicId }: Access, signal: A
 }
 
 const titleKey = (track: Track) =>
-  words(track.artist.split(';')[0]!) + '|' + words(track.title.split(/[(\[]feat\.?\s/i)[0]!)
+  artistKey(track.artist).split(';')[0]! + '|' + words(track.title.split(/[(\[]feat\.?\s/i)[0]!)
 const releaseTitle = (album: string) => words(album.replace(/\s+[-–—]\s+(single|ep)$/i, ''))
 const artistKey = (value: string) =>
   value
@@ -66,6 +66,8 @@ function issue(source: Track, t: Track) {
     return 'Title or version differs'
   if (!releaseTitle(t.album) || !artistKey(t.albumArtist)) return 'Missing release metadata'
   if (isCompilation(source)) {
+    if (compareCatalogRelease(source, t).reasons.includes('Title or version differs'))
+      return 'Album version differs'
     if (artistKey(t.albumArtist) !== artistKey(t.artist)) return 'Unverified original release'
   } else {
     if (releaseTitle(source.album) !== releaseTitle(t.album)) return 'Album differs'

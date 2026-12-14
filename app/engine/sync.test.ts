@@ -162,3 +162,22 @@ it('requires a unique artist release for an Apple compilation', () => {
     expect(choosePlaylistSync(a, [{ ...b, ...variant }])).toBeUndefined()
   expect(choosePlaylistSync(a, [b, { ...b, id: 'other' }])).toBeUndefined()
 })
+
+it('respects edition markers on artist albums returned for compilations', () => {
+  const a = { ...source, explicit: null, compilation: true, album: 'Various', albumArtist: 'Various Artists' }
+  for (const album of ['Remix', 'Live (Deluxe Version)', 'Remastered']) {
+    expect(choosePlaylistSync(a, [{ ...standard, explicit: false, album }])).toBeUndefined()
+  }
+})
+it('checks for an existing joint-credit edition before searching', async () => {
+  vi.mocked(appleTracks).mockResolvedValueOnce({ tracks: [{ ...source, artist: 'A & B' }], skipped: 0 })
+  vi.mocked(spotifySnapshot).mockResolvedValueOnce({
+    id: 'b',
+    ownerId: 'owner',
+    name: 'evening',
+    skipped: 0,
+    tracks: [{ ...standard, artist: 'A;B', isrc: 'USAAA2400002' }],
+  })
+  expect((await preview()).changes[0]?.reason).toBe('Possible existing edition')
+  expect(spotifyMatches).not.toHaveBeenCalled()
+})

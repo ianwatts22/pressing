@@ -1,6 +1,6 @@
 import type { Doc } from './_generated/dataModel'
 import type { Infer } from 'convex/values'
-import { coverage, reconcile } from './dialData'
+import { coverage, reconcile, plan } from './dialData'
 import { v } from 'convex/values'
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from './_generated/server'
 import { internal } from './_generated/api'
@@ -164,6 +164,35 @@ async function deferRepair(
   return at
 }
 
+// A previously queued recovery may only be narrowed to the exact Apple
+// positions from its read-only comparison, never expanded.
+export const restrictRecovery = internalMutation({
+  args: { target: v.string(), previewAt: v.number(), present: v.array(v.number()) },
+  returns: v.boolean(),
+  handler: async (ctx, { target, previewAt, present }) => {
+    const row = await current(ctx)
+    if (
+      !row?.recoveryAt ||
+      !row.enabled ||
+      row.target !== target ||
+      row.preview ||
+      row.runningUntil ||
+      row.pending ||
+      !row.coverage ||
+      row.coverage.at !== previewAt ||
+      present.length !== row.coverage.matched ||
+      new Set(present).size !== present.length ||
+      present.some((n) => !Number.isInteger(n) || n < 1 || n > row.seen.length)
+    )
+      return false
+    const held = new Set([...present, ...row.coverage.reasons.flatMap((r) => r.positions)])
+    const positions = row.seen.map((_, i) => i + 1).filter((n) => !held.has(n))
+    if (positions.length !== row.coverage.planned) return false
+    await ctx.db.patch(row._id, { preview: { at: previewAt, present, positions } })
+    return true
+  },
+})
+
 export const scheduleRepair = internalMutation({
   args: { target: v.string(), previewAt: v.number() },
   returns: v.union(v.null(), v.number()),
@@ -178,6 +207,7 @@ export const scheduleRepair = internalMutation({
       row.outcome !== 'cooldown' ||
       !row.coverage?.planned ||
       row.coverage.at !== previewAt ||
+      row.preview?.at !== previewAt ||
       row.coverage.apple !== row.seen.length ||
       row.coverage.planned > 100
     )
@@ -261,6 +291,7 @@ export const finish = internalMutation({
   args: {
     ...ticket,
     seen: v.optional(v.array(v.string())),
+    preview: v.optional(plan),
     retryRepair: v.optional(reconcile),
     attempt: v.optional(v.number()),
     coverage: v.optional(coverage),
@@ -282,12 +313,16 @@ export const finish = internalMutation({
       enabled &&
       result.outcome === 'cooldown' &&
       retryRepair?.apply &&
+      (result.preview ?? row.preview) &&
       (attempt ?? 0) < 2 &&
       result.retryAt > Date.now()
     )
       await deferRepair(ctx, row, result.retryAt, (attempt ?? 0) + 1, retryRepair)
     await ctx.db.patch(id, {
       ...result,
+      preview: row.pending
+        ? undefined
+        : (result.preview ?? (result.outcome === 'cooldown' ? row.preview : undefined)),
       checkedAt: Date.now(),
       runningUntil: 0,
       enabled,

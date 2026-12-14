@@ -16,3 +16,10 @@ export const reconcile = v.object({
   exclude: v.array(v.number()),
   apply: v.boolean(),
 })
+
+export const plan = v.object({
+  positions: v.array(v.number()),
+  present: v.array(v.number()),
+  snapshot: v.optional(v.string()),
+  at: v.number(),
+})

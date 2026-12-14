@@ -92,6 +92,18 @@ try {
             checkedAt: Date.now(),
             outcome: manual ? 'unchanged' : 'connected',
             size: 109,
+            coverage: manual
+              ? {
+                  apple: 109,
+                  spotify: 20,
+                  matched: 20,
+                  appleSeconds: 38465,
+                  spotifySeconds: 6493,
+                  planned: 0,
+                  reasons: [],
+                  at: Date.now(),
+                }
+              : undefined,
           },
         })
       }
@@ -359,8 +371,11 @@ try {
   expect(edits).toEqual(['description', 'cover', 'tracks'])
   expect(writes).toBe(2)
   await page.goto(base + '/?daily=1')
+  await expect(page.getByText(/Spotify coverage unverified/)).toBeVisible()
   await page.getByRole('button', { name: 'Sync now' }).click()
   await expect(page.getByText(/No new Apple tracks/)).toBeVisible()
+  await expect(page.getByText(/20 of 109 recording codes matched/)).toBeVisible()
+  await expect(page.getByText(/Spotify · 20 tracks · 1h 48m/)).toBeVisible()
   expect(manual).toBe(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   console.log(

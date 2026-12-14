@@ -280,3 +280,20 @@ it.each(['retry', 'pause', 'changed'])('respects cooldown and recovery boundarie
     expect(await status()).toMatchObject({ added: 1, coverage: { matched: 2, spotify: 2 } })
   expect((await status())?.recoveryAt).toBeUndefined()
 })
+it('rejects a same-size destination replacement between preview and repair', async () => {
+  const { fixture, t, status } = await setup(['11', '12'])
+  const repair = { target, expectedSize: 2, apply: false, exclude: [] }
+  await t.mutation(daily.request, { manual: true, repair })
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  fixture.dest[0] = '12'
+  await t.mutation(daily.request, { manual: true, repair: { ...repair, apply: true } })
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(await status()).toMatchObject({ outcome: 'stale', enabled: true })
+  expect(fixture.writes).toBe(0)
+})
+it('handles a source-only removal on manual check without changing Spotify or pausing', async () => {
+  const { fixture, run } = await setup(['11', '12'])
+  fixture.source.pop()
+  expect(await run()).toMatchObject({ enabled: true, size: 1, coverage: { matched: 1, spotify: 1 } })
+  expect(fixture.writes).toBe(0)
+})

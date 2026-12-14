@@ -20,6 +20,7 @@ import { checkAdditions, spotifySnapshot } from '../engine/spotifySync'
 import { matchNewTracks } from '../engine/sync'
 import { onOperation, retryDelay, writeResult } from '../engine/operations'
 import { reconcile } from './dialData'
+import { coveredPositions } from '../engine/coverage'
 import { code, identity } from '../engine/matcher'
 import type { Track } from '../engine/types'
 
@@ -149,6 +150,7 @@ export const run = internalAction({
       held = 0,
       seen: string[] | undefined
     let coverage: Doc<'dailySync'>['coverage']
+    let preview: Doc<'dailySync'>['preview']
     let denied = false
     const stop = onOperation(({ outcome, delay, retry }) => {
       if (!retry && ['rate_limit', 'quota', 'server'].includes(outcome) && delay)
@@ -178,12 +180,23 @@ export const run = internalAction({
       }
       if (repair && row.seen.some((id, i) => next[i] !== id)) return 'stale'
       if (!repair && fresh.length > 25) return 'batch'
-      if (row.seen.some((key) => !next.includes(key))) return 'changed'
+      if (fresh.length && row.seen.some((key) => !next.includes(key))) return 'changed'
       const fingerprint = (list: Track[]) => JSON.stringify(list.map((t) => [identity(t), t.available]))
       const before = fingerprint(tracks)
       const excluded = new Set(repair?.exclude)
-      const batch = repair ? tracks.filter((_, i) => i < row.seen.length && !excluded.has(i + 1)) : fresh
-      await enrichSharedTracks(batch, dev, row.market, signal)
+      const approved = repair?.apply ? row.preview : undefined
+      if (attempt && !approved) return 'stale'
+      const batch = repair
+        ? tracks.filter(
+            (_, i) =>
+              i < row.seen.length &&
+              !excluded.has(i + 1) &&
+              (!approved || approved.positions.includes(i + 1)),
+          )
+        : fresh
+      const needed = new Set(batch)
+      for (const t of tracks) if (!code(t) || !t.seconds) needed.add(t)
+      await enrichSharedTracks([...needed], dev, row.market, signal)
       const spotify = await refresh(row.grant, signal)
       if (spotify.grant !== row.grant) await checkpoint({ grant: spotify.grant })
       const destination = async () => {
@@ -202,26 +215,8 @@ export const run = internalAction({
         reasons.set(label, positions)
       }
       const summarize = (destination: Track[], planned = 0) => {
-        const pool = new Map<string, Track[]>()
-        for (const t of destination) {
-          if (code(t) && t.available) pool.set(code(t), [...(pool.get(code(t)) ?? []), t])
-        }
-        let matched = 0
-        for (const source of tracks) {
-          const items = pool.get(code(source))
-          const index =
-            items?.findIndex(
-              (t) =>
-                source.seconds &&
-                t.seconds &&
-                Math.abs(source.seconds - t.seconds) <= 3 &&
-                (source.explicit === null || source.explicit === t.explicit),
-            ) ?? -1
-          if (items && index >= 0) {
-            matched++
-            items.splice(index, 1)
-          }
-        }
+        const present = coveredPositions(tracks, destination)
+        const matched = present.length
         return {
           at: Date.now(),
           apple: tracks.length,
@@ -230,7 +225,12 @@ export const run = internalAction({
           appleSeconds: count(tracks),
           spotifySeconds: count(destination),
           planned,
-          reasons: [...reasons].map(([label, positions]) => ({ label, positions })),
+          reasons: [...reasons]
+            .map(([label, positions]) => ({
+              label,
+              positions: positions.filter((n) => !present.includes(n)),
+            }))
+            .filter((g) => g.positions.length),
         }
       }
       if (repair)
@@ -240,6 +240,15 @@ export const run = internalAction({
             row.coverage?.reasons.find((r) => r.positions.includes(position))?.label ??
               'Apple library and shared IDs differ',
           )
+      const present = coveredPositions(tracks, original.tracks)
+      if (
+        approved &&
+        (JSON.stringify(present) !== JSON.stringify(approved.present) ||
+          !row.coverage ||
+          row.coverage.at !== approved.at ||
+          Math.abs(count(original.tracks) - row.coverage.spotifySeconds) > 0.001)
+      )
+        return 'stale'
       const changes = await matchNewTracks(batch, original, spotify.token, signal)
       for (const c of changes)
         if (c.status === 'review')
@@ -247,7 +256,24 @@ export const run = internalAction({
       const picks = changes.flatMap((c) => (c.pick ? [c.pick] : []))
       held = excluded.size + changes.filter((c) => c.status === 'review').length
       coverage = summarize(original.tracks, picks.length)
-      if (repair && !repair.apply) return 'preview'
+      if (repair) {
+        const positions = changes.flatMap((c) => (c.pick ? [tracks.indexOf(c.source) + 1] : []))
+        const snapshot = digest(
+          JSON.stringify([
+            next.slice(0, row.seen.length),
+            original.tracks.map((t) => t.id),
+            picks.map((t) => t.id),
+          ]),
+        )
+        if (
+          approved &&
+          ((approved.snapshot && approved.snapshot !== snapshot) ||
+            JSON.stringify(approved.positions) !== JSON.stringify(positions))
+        )
+          return 'stale'
+        preview = { at: coverage.at, positions, present, snapshot }
+        if (!repair.apply) return 'preview'
+      }
       if (
         attempt &&
         row.coverage &&
@@ -295,6 +321,7 @@ export const run = internalAction({
         await checkpoint({ pending: false })
         added = picks.length
       }
+      if (repair) held = coverage.reasons.reduce((n, g) => n + g.positions.length, 0)
       if (!repair) seen = next
       return fresh.length || repair ? 'verified' : 'unchanged'
     }
@@ -310,7 +337,8 @@ export const run = internalAction({
     await ctx.runMutation(internal.daily.finish, {
       ...ticket,
       ...(seen ? { seen } : {}),
-      ...(coverage && outcome !== 'cooldown' ? { coverage } : {}),
+      ...(coverage && (outcome !== 'cooldown' || preview) ? { coverage } : {}),
+      ...(preview && (outcome === 'preview' || outcome === 'cooldown') ? { preview } : {}),
       ...(repair?.apply && outcome === 'cooldown' ? { retryRepair: repair, attempt } : {}),
       added,
       held,
