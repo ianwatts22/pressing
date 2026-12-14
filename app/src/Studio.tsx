@@ -17,6 +17,7 @@ import { date, download, load, saveLinks, setDemo, storedChoices, storedLinks } 
 import { Links, Received, Share } from './Links'
 import { Import } from './Import'
 import { readHash, summarizeChange, type SavedLink } from './sharing'
+import { capture } from './analytics'
 
 type Panel = 'share' | 'links' | 'import' | 'library' | null
 const label: Record<State, string> = {
@@ -31,6 +32,9 @@ class LinkError extends Component<{ children: ReactNode }, { failed: boolean }> 
   state = { failed: false }
   static getDerivedStateFromError() {
     return { failed: true }
+  }
+  componentDidCatch() {
+    capture('share_open_failed', { result: 'network' })
   }
   render() {
     return this.state.failed ? (
@@ -131,7 +135,14 @@ export function Studio() {
       notify: setNotice,
       saved,
       follow: () => {
-        if (shared) update(shared)
+        if (shared) {
+          update(shared)
+          capture('share_followed', {
+            mode: shared.mode,
+            kind: batch.scope[1] === 'DJ set' ? 'set' : 'playlist',
+            existing: !!saved,
+          })
+        }
       },
     }
     return (
@@ -147,7 +158,13 @@ export function Studio() {
             current={view}
             close={close}
             open={(b) =>
-              shared ? compare({ id: shared.id, scope: b.scope, destination: b.destination }) : open(b)
+              shared
+                ? compare({
+                    id: shared.id,
+                    scope: b.scope,
+                    destination: b.destination,
+                  })
+                : open(b)
             }
             reset={reset}
           />
@@ -179,9 +196,7 @@ export function Studio() {
             <Received link={link}>{render}</Received>
           </LinkError>
         ) : hash.startsWith('#listen') ? (
-          <div className="empty">
-            Incomplete share link. Ask for the full address, including the part after #.
-          </div>
+          <div className="empty">Incomplete share link. Ask for the full address, including the part after #.</div>
         ) : (
           render(current)
         )}
@@ -239,12 +254,39 @@ function Workspace({
   const delta = useMemo(() => summarizeChange(original, batch.source), [original, batch.source])
   const detail = useRef<HTMLElement>(null)
   const rows = useMemo(() => plan(batch, choices), [batch, choices])
+  const lastComparison = useRef<Batch['destination'] | null>(null)
   const isSet = batch.scope[1] === 'DJ set'
   const sample = batch.scope[0] === 'sample' || batch.scope[0] === 'demo-set'
   const comparing = batch.destination.length > 0
   const omitted = new Set(rows.flatMap((r, i) => (r.state === 'skip' ? [i] : [])))
   const counts = { review: 0, reuse: 0, add: 0, present: 0, skip: 0 }
   for (const row of rows) counts[row.state]++
+  useEffect(() => {
+    if (!batch.destination.length || lastComparison.current === batch.destination) return
+    lastComparison.current = batch.destination
+    capture('comparison_completed', {
+      kind: isSet ? 'set' : 'playlist',
+      origin: sample ? 'demo' : shared ? 'shared' : 'library',
+      from: batch.scope[1],
+      to: batch.scope[2],
+      size: batch.source.length,
+      add: counts.add,
+      reuse: counts.reuse,
+      present: counts.present,
+      review: counts.review,
+    })
+  }, [
+    batch.destination,
+    batch.scope,
+    batch.source.length,
+    counts.add,
+    counts.reuse,
+    counts.present,
+    counts.review,
+    isSet,
+    sample,
+    shared,
+  ])
   const tabs: [string, string, number][] = [['all', 'All tracks', rows.length]]
   if (comparing)
     tabs.push(
@@ -254,19 +296,8 @@ function Workspace({
     )
   if (counts.skip || filter === 'skip') tabs.push(['skip', 'Skipped', counts.skip])
   const visible = rows.flatMap(({ song, state }, i) => {
-    if (
-      filter !== 'all' &&
-      filter !== state &&
-      !(filter === 'ready' && ['reuse', 'add'].includes(state))
-    )
-      return []
-    if (
-      ![song.title, song.album, song.artist]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.trim().toLowerCase())
-    )
-      return []
+    if (filter !== 'all' && filter !== state && !(filter === 'ready' && ['reuse', 'add'].includes(state))) return []
+    if (![song.title, song.album, song.artist].join(' ').toLowerCase().includes(search.trim().toLowerCase())) return []
     return [i]
   })
   const index = visible.slice(0, limit).includes(selected) ? selected : visible[0]
@@ -278,16 +309,28 @@ function Workspace({
     if (choice === null) delete next[current.key]
     else next[current.key] = choice
     save(next)
+    capture('match_reviewed', {
+      action: choice === null ? 'clear' : choice === 'skip' ? 'skip' : 'select',
+      kind: isSet ? 'set' : 'playlist',
+    })
   }
   function exportFile() {
     if (comparing) {
       const result = manifest(rows, batch.scope)
       download('pressing-plan', { ...result, name: batch.name })
       notify(result.append.length + ' proposed additions. Unresolved tracks excluded.')
+      capture('plan_exported', {
+        kind: isSet ? 'set' : 'playlist',
+        size: result.append.length,
+      })
     } else {
       download('pressing-tracklist', {
         name: batch.name,
         tracks: batch.source.filter((_, i) => !omitted.has(i)),
+      })
+      capture('tracklist_exported', {
+        kind: isSet ? 'set' : 'playlist',
+        size: rows.length - omitted.size,
       })
     }
   }
@@ -325,7 +368,13 @@ function Workspace({
               <button
                 className="primary"
                 disabled={omitted.size === rows.length}
-                onClick={() => setPanel('share')}
+                onClick={() => {
+                  capture('share_started', {
+                    kind: isSet ? 'set' : 'playlist',
+                    size: rows.length - omitted.size,
+                  })
+                  setPanel('share')
+                }}
               >
                 <Share2 />
                 Share
@@ -338,13 +387,7 @@ function Workspace({
             {shared ? (
               <button disabled={!!saved && !latest} onClick={follow}>
                 {saved && !latest ? <Check /> : <Bookmark />}
-                {saved && !latest
-                  ? 'Saved'
-                  : saved
-                    ? 'Save revision'
-                    : shared.mode === 'sync'
-                      ? 'Follow'
-                      : 'Save'}
+                {saved && !latest ? 'Saved' : saved ? 'Save revision' : shared.mode === 'sync' ? 'Follow' : 'Save'}
               </button>
             ) : (
               <button onClick={exportFile}>
@@ -354,7 +397,13 @@ function Workspace({
             )}
           </div>
           {sample ? (
-            <button className="text" onClick={() => open(isSet ? demo() : setDemo())}>
+            <button
+              className="text"
+              onClick={() => {
+                capture('demo_switched', { kind: isSet ? 'playlist' : 'set' })
+                open(isSet ? demo() : setDemo())
+              }}
+            >
               <Headphones />
               {isSet ? 'Try playlist demo' : 'Try DJ set demo'}
             </button>
@@ -373,9 +422,7 @@ function Workspace({
       {latest && (
         <p className="update" role="status">
           New revision · Version {shared.revision}. {baseline !== shared.revision ? delta : ''}{' '}
-          {comparing
-            ? 'Your private matches have been recalculated.'
-            : 'Your music accounts are unchanged.'}
+          {comparing ? 'Your private matches have been recalculated.' : 'Your music accounts are unchanged.'}
         </p>
       )}
       <div className="workspace">
@@ -423,9 +470,7 @@ function Workspace({
                   <b>{song.title}</b>
                   <small>{song.artist}</small>
                 </span>
-                {(comparing || state === 'skip') && (
-                  <span className={'status ' + state}>{label[state]}</span>
-                )}
+                {(comparing || state === 'skip') && <span className={'status ' + state}>{label[state]}</span>}
                 <ChevronRight />
               </button>
             )
@@ -519,11 +564,7 @@ function Releases({ row, to, decide }: { row: Row; to: string; decide: (c: strin
           aria-pressed={row.track?.id === t.id}
           disabled={!t.available}
           onClick={() => {
-            if (
-              reasons.length &&
-              !confirm(reasons.join('. ') + '. Use “' + (t.album || t.title) + '” anyway?')
-            )
-              return
+            if (reasons.length && !confirm(reasons.join('. ') + '. Use “' + (t.album || t.title) + '” anyway?')) return
             decide(identity(t))
           }}
         >

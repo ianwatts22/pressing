@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { parseTracks, decodeFile, type Batch } from '../engine'
 import { services } from './library'
 import { Modal } from './parts'
+import { capture } from './analytics'
 
 export function Import({
   current,
@@ -31,25 +32,35 @@ export function Import({
       const destination = target.size
         ? parseTracks(await decodeFile(target), data.has('library') ? 'library' : 'catalog')
         : []
-      const name =
-        current?.name ??
-        (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
+      const name = current?.name ?? (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
       open({
         name,
         source,
         destination,
         scope: [
-          current?.scope[0].startsWith('received/')
-            ? current.scope[0]
-            : 'local/' + (str('profile') || 'Personal'),
+          current?.scope[0].startsWith('received/') ? current.scope[0] : 'local/' + (str('profile') || 'Personal'),
           current?.scope[1] ?? str('from'),
           str('to'),
           str('market').toUpperCase(),
         ],
       })
+      capture('playlist_imported', {
+        origin: current ? 'library' : 'new',
+        kind: (current?.scope[1] ?? str('from')) === 'DJ set' ? 'set' : 'playlist',
+        size: source.length,
+      })
       close()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Import failed. Check the files.')
+      capture('playlist_import_failed', {
+        origin: current ? 'library' : 'new',
+        result:
+          e instanceof Error && e.message.includes('10,000')
+            ? 'too_large'
+            : file?.size || target.size
+              ? 'decode'
+              : 'validation',
+      })
     } finally {
       setBusy(false)
     }
@@ -71,11 +82,9 @@ export function Import({
               <label>
                 From
                 <select name="from" defaultValue="DJ set">
-                  {['DJ set', 'Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music', 'Tracklist'].map(
-                    (s) => (
-                      <option key={s}>{s}</option>
-                    ),
-                  )}
+                  {['DJ set', 'Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music', 'Tracklist'].map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
                 </select>
               </label>
             </div>
@@ -119,9 +128,9 @@ export function Import({
         <details>
           <summary>Match preferences and file format</summary>
           <p>
-            Include title and artist, plus album, ID, ISRC, duration and content rating where possible.
-            For DJ suggestions add a playlists column with names separated by |. For mixed catalogs
-            uncheck the box and include library and inPlaylist flags.
+            Include title and artist, plus album, ID, ISRC, duration and content rating where possible. For DJ
+            suggestions add a playlists column with names separated by |. For mixed catalogs uncheck the box and include
+            library and inPlaylist flags.
           </p>
           <label>
             Local profile

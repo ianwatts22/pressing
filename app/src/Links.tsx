@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { useMutation, useQuery } from 'convex/react'
 import { ConvexError } from 'convex/values'
 import { Camera, RefreshCw, Link2, Copy, ArrowUpRight, Check } from 'lucide-react'
@@ -18,8 +18,12 @@ import {
 } from './sharing'
 import { date } from './library'
 import { Modal } from './parts'
+import { capture } from './analytics'
 
-type Book = { links: SavedLink[]; update: (link: SavedLink, remove?: boolean) => void }
+type Book = {
+  links: SavedLink[]
+  update: (link: SavedLink, remove?: boolean) => void
+}
 type Common = Book & { close: () => void }
 function message(error: unknown) {
   return error instanceof ConvexError
@@ -34,6 +38,7 @@ function CopyLink({ link }: { link: SavedLink }) {
   async function nativeShare() {
     try {
       await navigator.share({ title: link.name, url })
+      capture('share_native_handoff', { mode: link.mode })
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) setManual(true)
     }
@@ -42,6 +47,7 @@ function CopyLink({ link }: { link: SavedLink }) {
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
+      capture('share_link_copied', { mode: link.mode })
       setTimeout(() => setCopied(false), 2200)
     } catch {
       setManual(true)
@@ -58,20 +64,12 @@ function CopyLink({ link }: { link: SavedLink }) {
           Send
         </button>
       )}
-      {manual && (
-        <input aria-label="Playlist link" value={url} readOnly onFocus={(e) => e.target.select()} />
-      )}
+      {manual && <input aria-label="Playlist link" value={url} readOnly onFocus={(e) => e.target.select()} />}
     </>
   )
 }
 
-export function Share({
-  batch,
-  omitted,
-  links,
-  update,
-  close,
-}: Common & { batch: Batch; omitted: Set<number> }) {
+export function Share({ batch, omitted, links, update, close }: Common & { batch: Batch; omitted: Set<number> }) {
   const [mode, choose] = useState<Mode | 'update'>('snapshot')
   const [created, setCreated] = useState<SavedLink>()
   const [error, setError] = useState('')
@@ -89,8 +87,7 @@ export function Share({
       const previous = mode === 'update' ? syncs.find((s) => s.id === target) : undefined
       if (
         mode === 'update' &&
-        (!previous?.editKey ||
-          !confirm('Replace “' + previous.name + '” for everyone with this sync link?'))
+        (!previous?.editKey || !confirm('Replace “' + previous.name + '” for everyone with this sync link?'))
       )
         return
       const key = previous?.key ?? newKey(),
@@ -99,17 +96,29 @@ export function Share({
       try {
         ciphertext = await seal(shareData({ ...batch, name }, omitted), key)
       } catch {
-        setError(
-          'Use a name up to 90 characters and a smaller tracklist with up to 1,000 tracks and short metadata.',
-        )
+        setError('Use a name up to 90 characters and a smaller tracklist with up to 1,000 tracks and short metadata.')
+        capture('share_failed', {
+          mode,
+          kind: batch.scope[1] === 'DJ set' ? 'set' : 'playlist',
+          result: 'validation',
+        })
         return
       }
       const result = previous
         ? {
             id: previous.id,
-            ...(await revise({ id: previous.id, editKey, revision: previous.revision, ciphertext })),
+            ...(await revise({
+              id: previous.id,
+              editKey,
+              revision: previous.revision,
+              ciphertext,
+            })),
           }
-        : await publish({ mode: mode === 'snapshot' ? 'snapshot' : 'sync', editKey, ciphertext })
+        : await publish({
+            mode: mode === 'snapshot' ? 'snapshot' : 'sync',
+            editKey,
+            ciphertext,
+          })
       const link: SavedLink = {
         ...result,
         name: name.trim(),
@@ -119,8 +128,18 @@ export function Share({
       }
       update(link)
       setCreated(link)
+      capture('share_published', {
+        mode,
+        kind: batch.scope[1] === 'DJ set' ? 'set' : 'playlist',
+        size: count,
+      })
     } catch (e) {
       setError(message(e))
+      capture('share_failed', {
+        mode,
+        kind: batch.scope[1] === 'DJ set' ? 'set' : 'playlist',
+        result: 'network',
+      })
     } finally {
       setPending(false)
     }
@@ -138,12 +157,7 @@ export function Share({
             <strong>{created.name}</strong> · {count} tracks ·{' '}
             {created.mode === 'sync' ? 'Live revision ' + created.revision : 'Snapshot'}
           </p>
-          <input
-            aria-label="Share URL"
-            readOnly
-            value={shareUrl(created)}
-            onFocus={(e) => e.target.select()}
-          />
+          <input aria-label="Share URL" readOnly value={shareUrl(created)} onFocus={(e) => e.target.select()} />
           <div className="buttonRow">
             <CopyLink link={created} />
             <a target="_blank" rel="noreferrer" href={hashOf(created)}>
@@ -151,8 +165,8 @@ export function Share({
             </a>
           </div>
           <p>
-            Expires {date(created.expiresAt)}. Manage or revoke it from Links on this browser. Keep this
-            browser’s site data to retain edit access.
+            Expires {date(created.expiresAt)}. Manage or revoke it from Links on this browser. Keep this browser’s site
+            data to retain edit access.
           </p>
         </>
       ) : (
@@ -162,15 +176,11 @@ export function Share({
             <input maxLength={90} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <p>
-            {count} tracks in source order{omitted.size ? ' · ' + omitted.size + ' skipped' : ''}.
-            Includes track metadata and timestamps. Your destination library and match choices stay
-            private.
+            {count} tracks in source order
+            {omitted.size ? ' · ' + omitted.size + ' skipped' : ''}. Includes track metadata and timestamps. Your
+            destination library and match choices stay private.
           </p>
-          <button
-            className="option"
-            aria-pressed={mode === 'snapshot'}
-            onClick={() => choose('snapshot')}
-          >
+          <button className="option" aria-pressed={mode === 'snapshot'} onClick={() => choose('snapshot')}>
             <Camera />
             <span>
               <b>Snapshot</b>
@@ -186,11 +196,7 @@ export function Share({
           </button>
           {syncs.length > 0 && (
             <>
-              <button
-                className="option"
-                aria-pressed={mode === 'update'}
-                onClick={() => choose('update')}
-              >
+              <button className="option" aria-pressed={mode === 'update'} onClick={() => choose('update')}>
                 <Link2 />
                 <span>
                   <b>Update a sync link</b>
@@ -212,8 +218,8 @@ export function Share({
             </>
           )}
           <p>
-            Anyone with the link can read and copy it for 30 days from creation. Only share playlists you
-            have permission to share. No music accounts change.
+            Anyone with the link can read and copy it for 30 days from creation. Only share playlists you have
+            permission to share. No music accounts change.
           </p>
           {error && <p role="alert">{error}</p>}
           <button disabled={!count || !name.trim() || pending} className="primary" onClick={send}>
@@ -240,8 +246,10 @@ export function Links({ links, update, close }: Common) {
         return
       try {
         await revoke({ id: link.id, editKey: link.editKey })
+        capture('share_revoked', { mode: link.mode })
       } catch (e) {
         setError(message(e))
+        capture('share_revoke_failed', { mode: link.mode, result: 'network' })
         return
       }
     }
@@ -255,8 +263,7 @@ export function Links({ links, update, close }: Common) {
         <div className="linkItem" key={l.id}>
           <b>{l.name}</b>
           <small>
-            {l.editKey ? 'Created by you' : 'Following'} ·{' '}
-            {l.mode === 'sync' ? 'Sync · v' + l.revision : 'Snapshot'} ·{' '}
+            {l.editKey ? 'Created by you' : 'Following'} · {l.mode === 'sync' ? 'Sync · v' + l.revision : 'Snapshot'} ·{' '}
             {l.expiresAt > Date.now() ? 'Expires' : 'Expired'} {date(l.expiresAt)}
           </small>
           <div className="buttonRow">
@@ -289,12 +296,18 @@ export function Received({
   const row = useQuery(api.shares.read, { id: link.id })
   const [loaded, setLoaded] = useState<{ batch: Batch; info: SavedLink }>()
   const [error, setError] = useState(false)
+  const lastOpened = useRef<number | null>(null)
+  const failed = useRef(false)
   useEffect(() => {
     let live = true
+    if (row === null && !failed.current) {
+      capture('share_open_failed', { result: 'unavailable' })
+      failed.current = true
+    }
     if (row)
       unseal(row.ciphertext, link.key)
         .then((data) => {
-          if (live)
+          if (live) {
             setLoaded({
               batch: fromShare(data, link.id),
               info: {
@@ -305,9 +318,25 @@ export function Received({
                 mode: row.mode,
               },
             })
+            if (lastOpened.current !== row.revision) {
+              capture('share_opened', {
+                mode: row.mode,
+                kind: data.kind,
+                size: data.tracks.length,
+                existing: row.revision > 1,
+              })
+              lastOpened.current = row.revision
+            }
+          }
         })
         .catch(() => {
-          if (live) setError(true)
+          if (live) {
+            setError(true)
+            if (!failed.current) {
+              capture('share_open_failed', { result: 'decrypt' })
+              failed.current = true
+            }
+          }
         })
     return () => {
       live = false

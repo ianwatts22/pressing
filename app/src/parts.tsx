@@ -1,17 +1,10 @@
 import { useRef, useEffect, type ReactNode } from 'react'
 import { X, Disc3, ArrowUpRight } from 'lucide-react'
 import { services, searchUrl } from './library'
+import { capture } from './analytics'
 import type { Track } from '../engine'
 
-export function Modal({
-  title,
-  close,
-  children,
-}: {
-  title: string
-  close: () => void
-  children: ReactNode
-}) {
+export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current!
@@ -82,12 +75,7 @@ export function Sleeve({ set }: { set: boolean }) {
   return (
     <svg className="sleeve" viewBox="0 0 160 160" aria-hidden="true">
       <rect width="160" height="160" fill={set ? '#8588f5' : '#ff654f'} />
-      <g
-        fill="none"
-        stroke="#211b22"
-        strokeWidth="8"
-        transform={set ? 'rotate(38 80 80)' : 'rotate(-29 80 80)'}
-      >
+      <g fill="none" stroke="#211b22" strokeWidth="8" transform={set ? 'rotate(38 80 80)' : 'rotate(-29 80 80)'}>
         {[40, 53, 66, 79, 92, 105].map((r) => (
           <g key={r}>
             <circle cx="80" cy="0" r={r} />
@@ -114,7 +102,13 @@ export function Listen({ song }: { song: Track }) {
     <div className="listen">
       <h3>Find this track</h3>
       {services.map((s) => (
-        <a key={s} target="_blank" rel="noreferrer" href={searchUrl(s, song)}>
+        <a
+          key={s}
+          target="_blank"
+          rel="noreferrer"
+          href={searchUrl(s, song)}
+          onClick={() => capture('service_search_opened', { service: s })}
+        >
           {s}
           <ArrowUpRight size={15} />
         </a>
