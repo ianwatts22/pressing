@@ -11,6 +11,9 @@
 import type * as adjudicate from "../adjudicate.js";
 import type * as catalog from "../catalog.js";
 import type * as catalogData from "../catalogData.js";
+import type * as crons from "../crons.js";
+import type * as daily from "../daily.js";
+import type * as dialRunner from "../dialRunner.js";
 import type * as http from "../http.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpTools from "../mcpTools.js";
@@ -28,6 +31,9 @@ declare const fullApi: ApiFromModules<{
   adjudicate: typeof adjudicate;
   catalog: typeof catalog;
   catalogData: typeof catalogData;
+  crons: typeof crons;
+  daily: typeof daily;
+  dialRunner: typeof dialRunner;
   http: typeof http;
   mcp: typeof mcp;
   mcpTools: typeof mcpTools;

@@ -17,8 +17,21 @@ function base64url(input: Uint8Array) {
     .replaceAll('/', '_')
     .replace(/=+$/, '')
 }
-export async function authorizeSpotify(clientId: string, sync = false, publicId?: string) {
-  const requested = sync ? (publicId ? publicScopes : syncScopes) : scopes
+export function dailyCallback() {
+  try {
+    return JSON.parse(sessionStorage.getItem(storageKey) || '{}').daily === true
+  } catch {
+    return false
+  }
+}
+export async function authorizeSpotify(clientId: string, sync = false, publicId?: string, daily = false) {
+  const requested = daily
+    ? ['playlist-modify-public']
+    : sync
+      ? publicId
+        ? publicScopes
+        : syncScopes
+      : scopes
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)))
   const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
@@ -31,14 +44,23 @@ export async function authorizeSpotify(clientId: string, sync = false, publicId?
     code_challenge_method: 'S256',
     code_challenge: base64url(new Uint8Array(digest)),
   })
-  sessionStorage.setItem(storageKey, JSON.stringify({ state, verifier, sync, publicId, at: Date.now() }))
+  sessionStorage.setItem(
+    storageKey,
+    JSON.stringify({ state, verifier, sync, publicId, daily, at: Date.now() }),
+  )
   location.assign('https://accounts.spotify.com/authorize?' + params)
 }
 export async function exchange(clientId: string, params: URLSearchParams, sync = false) {
   const pending = sessionStorage.getItem(storageKey)
   sessionStorage.removeItem(storageKey)
-  const { state, verifier, at, publicId } = JSON.parse(pending || '{}')
-  const requested = sync ? (publicId ? publicScopes : syncScopes) : scopes
+  const { state, verifier, at, publicId, daily } = JSON.parse(pending || '{}')
+  const requested = daily
+    ? ['playlist-modify-public']
+    : sync
+      ? publicId
+        ? publicScopes
+        : syncScopes
+      : scopes
   const code = params.get('code')
   if (
     sync !== (JSON.parse(pending || '{}').sync === true) ||
@@ -134,4 +156,25 @@ export async function syncAccess(client: string, signal: AbortSignal) {
   current = data.access_token
   expires = Date.now() + (data.expires_in || 3600) * 1000
   return current
+}
+
+const encode = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+export async function encryptedGrant(client: string, spki: string) {
+  if (!refresh || !granted.includes('playlist-modify-public')) throw Error('Connect Spotify again.')
+  const key = await crypto.subtle.importKey(
+    'spki',
+    Uint8Array.from(atob(spki), (x) => x.charCodeAt(0)),
+    { name: 'RSA-OAEP', hash: 'SHA-256' },
+    false,
+    ['encrypt'],
+  )
+  const secret = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt'])
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const body = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    secret,
+    new TextEncoder().encode(JSON.stringify({ client, refresh })),
+  )
+  const wrapped = await crypto.subtle.encrypt('RSA-OAEP', key, await crypto.subtle.exportKey('raw', secret))
+  return [encode(wrapped), encode(iv.buffer), encode(body)].join('.')
 }

@@ -1,0 +1,368 @@
+import { useState, useEffect } from "react";
+import { Disc3, RefreshCw, CalendarClock } from "lucide-react";
+import {
+  appleDetails,
+  applePlaylists,
+  appleTracks,
+  createReadSession,
+  getMarket,
+} from "../../engine/readers";
+import { authorizeSpotify, encryptedGrant } from "./auth";
+
+type State = {
+  enabled: boolean;
+  running: boolean;
+  target: string;
+  checkedAt: number;
+  held: number;
+  size: number;
+  added: number;
+  outcome: string;
+  retryAt: number;
+  pending: boolean;
+};
+type Props = {
+  client: string;
+  developer: string;
+  spotify: boolean;
+  apple: string;
+  busy: string;
+  error: string;
+  connect: () => void;
+  ready: boolean;
+};
+const labels: Record<string, string> = {
+  connected: "Connected. Only new Apple additions will sync.",
+  unchanged: "No new Apple tracks.",
+  verified: "Playlist checked.",
+  reconnect: "Check your connections. Reconnect to continue.",
+  failed: "Check failed. No progress was saved. Try again.",
+  changed:
+    "The playlist changed unexpectedly or more than 25 tracks arrived. Review before resuming.",
+  cooldown: "Provider cooldown. Try again later.",
+  unconfirmed:
+    "Spotify did not confirm the write. Check the destination before reconnecting.",
+  paused: "Daily sync is paused.",
+  interrupted: "The last run was interrupted. Check the playlist.",
+  different:
+    "The shared Apple playlist differs from your library. Wait for Apple to update and retry.",
+  conflict:
+    "Another pair or an unresolved run is registered. Check status first.",
+  invalid: "Verify your public, non-collaborative Spotify playlist named dial.",
+  unavailable:
+    "Could not verify both playlists. Check the shared Apple link and Spotify access.",
+  busy: "A check is already running.",
+};
+async function call(command: string, fields: Record<string, string> = {}) {
+  const response = await fetch("/daily", {
+    method: "POST",
+    headers: { "X-Audit": "local", "Content-Type": "application/json" },
+    body: JSON.stringify({ command, ...fields }),
+  });
+  if (!response.ok) throw Error("Private launcher unavailable");
+  return (await response.json()).result;
+}
+const link = (id: string) => "https://open.spotify.com/playlist/" + id;
+const when = (at: number) =>
+  new Date(at).toLocaleString(undefined, {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    month: "short",
+    day: "numeric",
+  });
+export function DailySync({
+  client,
+  developer,
+  spotify,
+  apple,
+  busy,
+  error,
+  connect,
+  ready,
+}: Props) {
+  const [state, show] = useState<State | null>();
+  const [message, note] = useState("");
+  const [working, work] = useState(false);
+  const [target, change] = useState(() =>
+    sessionStorage.getItem("pts.publicId")
+      ? link(sessionStorage.getItem("pts.publicId")!)
+      : "",
+  );
+  const [renew, setup] = useState(false);
+  const id =
+    /^https:\/\/open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?playlist\/([A-Za-z0-9]{22})\/?(?:[?#].*)?$/.exec(
+      target.trim(),
+    )?.[1];
+  const blocked = !!(busy || working || state?.running);
+  const next = new Date();
+  next.setUTCHours(16, 0, 0, 0);
+  if (next.getTime() <= Date.now()) next.setUTCDate(next.getUTCDate() + 1);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const result = await call("status");
+        if (!active) return;
+        show(result);
+        if (result?.running) timer = setTimeout(poll, 2500);
+        else if (result?.retryAt > Date.now())
+          timer = setTimeout(
+            poll,
+            Math.min(86400000, result.retryAt - Date.now() + 100),
+          );
+      } catch {
+        if (active)
+          note("Could not read the daily schedule. Refresh to retry.");
+      }
+    }
+    if (!working) void poll();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [working]);
+  async function act(command: string) {
+    if (blocked) return;
+    work(true);
+    note("");
+    try {
+      if (command === "login" && id) {
+        sessionStorage.setItem("pts.publicId", id);
+        await authorizeSpotify(client, true, id, true);
+        return;
+      }
+      if (command === "enroll" && id && apple) {
+        note("Verifying the shared Apple playlist and Spotify owner…");
+        const session = createReadSession();
+        const playlists = await applePlaylists(developer, apple, session, true);
+        const matches = playlists.filter(
+          (p) => p.name.trim().toLowerCase() === "dial",
+        );
+        if (matches.length !== 1) {
+          note("Expected one Apple playlist named dial.");
+          return;
+        }
+        const playlist = matches[0]!;
+        const details = await appleDetails(
+          developer,
+          apple,
+          playlist.id,
+          playlist.name,
+          session,
+        );
+        if (!details.sharedId) {
+          note(
+            "Apple did not return a shared playlist ID. Your playlist visibility is unchanged.",
+          );
+          return;
+        }
+        const market = await getMarket(
+          { Authorization: "Bearer " + developer, "Music-User-Token": apple },
+          session,
+        );
+        session.storefront = Promise.resolve(market);
+        const source = await appleTracks(
+          developer,
+          apple,
+          playlist.id,
+          () => {},
+          session,
+        );
+        if (!source.tracks.length || source.skipped || source.degradedCatalog) {
+          note("Apple did not return a complete playlist.");
+          return;
+        }
+        const bytes = new TextEncoder().encode(
+          JSON.stringify(source.tracks.map((t) => t.id)),
+        );
+        const fingerprint = Array.from(
+          new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+          (x) => x.toString(16).padStart(2, "0"),
+        ).join("");
+        const grant = await encryptedGrant(client, await call("key"));
+        const result = await call(command, {
+          source: details.sharedId,
+          target: id,
+          market,
+          fingerprint,
+          grant,
+        });
+        if (result === "connected") {
+          location.replace("/?daily=1");
+          return;
+        }
+        note(labels[result] ?? "Connection could not be saved.");
+        return;
+      }
+      if (
+        command === "disconnect" &&
+        !confirm(
+          "Stop daily sync and forget this connection? Both playlists stay unchanged.",
+        )
+      )
+        return;
+      const result = await call(command);
+      if (result === false)
+        note(
+          "Check the playlist and try again after the current run finishes.",
+        );
+      else if (typeof result === "string" && result !== "queued")
+        note(labels[result] ?? "Try again later.");
+      if (result === true && command === "disconnect")
+        location.replace("/?daily=1");
+    } catch {
+      note(
+        "Could not verify the connection. Refresh to check status before retrying.",
+      );
+    } finally {
+      work(false);
+    }
+  }
+  return (
+    <>
+      <header>
+        <strong>
+          <Disc3 size={29} />
+          Pass the Set
+        </strong>
+        <span>Personal</span>
+      </header>
+      <section className="intro">
+        <div>
+          <div className="tag">
+            <span />
+            Apple Music → Spotify
+          </div>
+          <h1>dial</h1>
+          <p>
+            Daily additions to your public Spotify playlist. Existing tracks
+            stay in order. No deletions.
+          </p>
+        </div>
+      </section>
+      {state === undefined && !message && <p>Checking schedule…</p>}
+      {state && (
+        <section className="deck">
+          <div className="service">
+            <CalendarClock />
+            <h2>
+              {state.running
+                ? "Checking dial…"
+                : state.pending
+                  ? "Check Spotify"
+                  : state.enabled
+                    ? "Daily sync is on"
+                    : "Daily sync is paused"}
+            </h2>
+          </div>
+          <small>
+            {state.size} Apple tracks · Last check {when(state.checkedAt)}
+          </small>
+          <p>
+            {!state.running &&
+              (state.pending ? labels.unconfirmed : labels[state.outcome])}{" "}
+            {state.outcome === "verified" &&
+              state.added + " added · " + state.held + " held for review"}
+          </p>
+          {state.enabled && <p>Next daily check · {when(next.getTime())}</p>}
+          {state.retryAt > Date.now() && (
+            <p>Rate limited until {when(state.retryAt)}</p>
+          )}
+          <div className="actions toolbar">
+            {state.enabled && !state.pending && (
+              <button
+                disabled={blocked || state.retryAt > Date.now()}
+                onClick={() => void act("sync")}
+              >
+                <RefreshCw size={16} /> Sync now
+              </button>
+            )}
+            {!state.pending && state.outcome !== "reconnect" && (
+              <button
+                className="light"
+                disabled={blocked}
+                onClick={() => void act(state.enabled ? "pause" : "resume")}
+              >
+                {state.enabled ? "Pause" : "Resume"}
+              </button>
+            )}
+            {!state.pending && !renew && (
+              <button
+                className="light"
+                disabled={blocked}
+                onClick={() => {
+                  setup(true);
+                  change(link(state.target));
+                }}
+              >
+                Reconnect
+              </button>
+            )}
+            <button
+              className="light"
+              disabled={blocked}
+              onClick={() => void act("disconnect")}
+            >
+              Disconnect
+            </button>
+          </div>
+          <p>
+            <a href={link(state.target)} target="_blank" rel="noreferrer">
+              Open dial in Spotify ↗
+            </a>
+          </p>
+        </section>
+      )}
+      {(state === null || renew) && (
+        <section className="deck">
+          <h2>Connect for daily checks</h2>
+          <p>
+            Pause automatic additions in any older tabs first. Setup compares
+            your Apple playlist with its shared version. Only the encrypted
+            Spotify connection goes to Convex with the playlist references and a
+            record of tracks already seen.
+          </p>
+          <label className="playlistName">
+            Public Spotify playlist link
+            <input
+              type="url"
+              value={target}
+              placeholder="https://open.spotify.com/playlist/…"
+              disabled={blocked || spotify || !!state}
+              onChange={(e) => change(e.target.value)}
+            />
+          </label>
+          <div className="actions toolbar">
+            {!spotify ? (
+              <button
+                disabled={blocked || !client || !id}
+                onClick={() => void act("login")}
+              >
+                Connect Spotify
+              </button>
+            ) : !apple ? (
+              <button disabled={blocked} onClick={connect}>
+                {ready ? "Connect Apple Music" : "Retry Apple Music"}
+              </button>
+            ) : (
+              <button
+                disabled={blocked || !id}
+                onClick={() => void act("enroll")}
+              >
+                Enable daily sync
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+      {(busy || message || error) && (
+        <p role="status">{busy || message || error}</p>
+      )}
+      <p>
+        <a href="/?sync=1">Playlist preview</a>
+      </p>
+    </>
+  );
+}

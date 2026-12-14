@@ -5,6 +5,24 @@ import { v } from 'convex/values'
 export const mode = v.union(v.literal('snapshot'), v.literal('sync'))
 
 export default defineSchema({
+  dailySync: defineTable({
+    name: v.string(),
+    source: v.string(),
+    market: v.string(),
+    target: v.string(),
+    owner: v.string(),
+    grant: v.string(),
+    seen: v.array(v.string()),
+    enabled: v.boolean(),
+    generation: v.number(),
+    runningUntil: v.number(),
+    retryAt: v.number(),
+    pending: v.boolean(),
+    checkedAt: v.number(),
+    outcome: v.string(),
+    added: v.number(),
+    held: v.number(),
+  }),
   mbRecordings: defineTable({ ...recording.fields, fetchedAt: v.number() }).index('by_mbid', ['mbid']),
   mbReleases: defineTable({ ...release.fields, fetchedAt: v.number() }).index('by_mbid', ['mbid']),
   mbLookups: defineTable({

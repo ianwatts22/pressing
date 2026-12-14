@@ -275,7 +275,7 @@ async function post(
   return response
 }
 
-function checkAdditions(before: Track[], add: Track[]) {
+export function checkAdditions(before: Track[], add: Track[]) {
   const ids = new Set(before.map((t) => t.id))
   const codes = new Set(before.map(code).filter(Boolean))
   for (const track of add) {
