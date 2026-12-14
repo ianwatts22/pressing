@@ -33,6 +33,6 @@ Expect status `compilation`, target `party` and alternative `original`. The endp
 
 ## Transport and tests
 
-The endpoint accepts one JSON-RPC message per POST, with JSON responses and no persistent sessions. It supports [2026-07-28 discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) and [legacy initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) for 2025-11-25, 2025-06-18 and 2025-03-26. It does not offer a standalone event stream.
+The endpoint accepts one JSON-RPC message per POST, with JSON responses and no persistent sessions. It supports [2026-07-28 discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) and [legacy initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) for 2025-11-25 and 2025-06-18. It does not offer a standalone event stream.
 
 Run `pnpm exec vitest run tests/mcp.test.ts` from `app/` to exercise the Convex HTTP router with synthetic input.

@@ -4,7 +4,7 @@ import type { Track } from './types'
 const spotify = 'https://api.spotify.com/v1/'
 const apple = 'https://api.music.apple.com/v1/'
 type Playlist = { id: string; name: string }
-type ReadResult = { tracks: Track[]; skipped: number; degradedCatalog?: number }
+type ReadResult = { tracks: Track[]; skipped: number; degradedCatalog?: number; skippedPositions?: number[] }
 type Progress = (n: number, total?: number, phase?: 'tracks' | 'catalog') => void
 type RecordData = Record<string, unknown>
 
@@ -227,7 +227,12 @@ async function* pages(start: string, headers: HeadersInit, session: ReadSession)
   }
 }
 
-async function playlists(start: string, headers: HeadersInit, session: ReadSession): Promise<Playlist[]> {
+async function playlists(
+  start: string,
+  headers: HeadersInit,
+  session: ReadSession,
+  strict = false,
+): Promise<Playlist[]> {
   const result: Playlist[] = []
   for await (const { rows: page } of pages(start, headers, session)) {
     for (const row of page) {
@@ -235,6 +240,7 @@ async function playlists(start: string, headers: HeadersInit, session: ReadSessi
       const name = entry.name ?? object(entry.attributes).name
       const key = id(entry.id)
       if (key && typeof name === 'string' && name.trim()) result.push({ id: key, name })
+      else if (strict) throw Error('Could not verify every playlist in this account.')
     }
   }
   return result
@@ -244,8 +250,13 @@ export function spotifyPlaylists(token: string, session = createReadSession()) {
   return playlists(spotify + 'me/playlists?limit=50', auth(token), session)
 }
 
-export function applePlaylists(developer: string, user: string, session = createReadSession()) {
-  return playlists(apple + 'me/library/playlists?limit=100', auth(developer, user), session)
+export function applePlaylists(
+  developer: string,
+  user: string,
+  session = createReadSession(),
+  strict = false,
+) {
+  return playlists(apple + 'me/library/playlists?limit=100', auth(developer, user), session, strict)
 }
 
 function normalize(song: RecordData) {
@@ -366,6 +377,7 @@ export async function appleTracks(
   const path = playlistId === null ? 'songs' : 'playlists/' + playlist(playlistId) + '/tracks'
   const headers = auth(developer, user)
   const tracks: Track[] = []
+  const skippedPositions: number[] = []
   let skipped = 0
   for await (const { rows: page, total } of pages(
     apple + 'me/library/' + path + '?limit=100',
@@ -376,10 +388,12 @@ export async function appleTracks(
       const song = object(item)
       const track = song.type === 'library-songs' || song.type === 'songs' ? normalize(song) : undefined
       if (!track) {
+        skippedPositions.push(tracks.length + skipped + 1)
         skipped++
         continue
       }
       const params = object(object(song.attributes).playParams)
+      if (song.type === 'library-songs') track.libraryId = track.id
       const catalogId = id(params.catalogId)
       if (/^\d+$/.test(catalogId)) track.id = catalogId
       track.library = playlistId === null
@@ -389,5 +403,5 @@ export async function appleTracks(
     progress(tracks.length + skipped, total, 'tracks')
   }
   const degradedCatalog = await enrichApple(tracks, developer, headers, session, progress)
-  return { tracks, skipped, degradedCatalog }
+  return { tracks, skipped, degradedCatalog, skippedPositions }
 }

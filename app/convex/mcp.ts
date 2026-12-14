@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { callTool, tools } from './mcpTools'
 
 const modern = '2026-07-28'
-const legacy = ['2025-11-25', '2025-06-18', '2025-03-26']
+const legacy = ['2025-11-25', '2025-06-18']
 const supported = [modern, ...legacy]
 const info = { name: 'pass-the-set', version: '1.0.0' }
 const capabilities = { tools: {} }

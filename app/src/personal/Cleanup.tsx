@@ -19,7 +19,14 @@ export function Cleanup({ data, user, developer }: { data: Summary; user: string
   const tracks = group.tracks
   const keep = preferred || tracks.find((t) => !isCompilation(t))?.id || tracks[0]!.id
   const lists = all ?? (data.playlist ? [data.playlist] : [])
-  const plan = planConsolidation(tracks, keep, lists, !!all)
+  const repeated = data.report.duplicates.some(
+    (g) => g.scope === 'library' && g.kind === 'sameId' && tracks.some((t) => t.id === g.tracks[0]?.id),
+  )
+  const plan = planConsolidation(tracks, keep, lists, !!all, repeated)
+  if (data.skips[1]) {
+    plan.blockers.push('Some saved songs could not be verified.')
+    plan.replaceIds = []
+  }
   async function inspect() {
     const controller = new AbortController()
     active.current = controller
@@ -27,7 +34,7 @@ export function Cleanup({ data, user, developer }: { data: Summary; user: string
     fail('')
     status('Finding Apple playlists…')
     try {
-      const names = await applePlaylists(developer, user, session)
+      const names = await applePlaylists(developer, user, session, true)
       if (!names.length) throw Error('No Apple playlists were returned.')
       const snapshots: Collection[] = []
       let index = 0

@@ -27,7 +27,7 @@ export type Summary = {
   sizes: number[]
   skips: number[]
   degraded: number
-  playlist?: { id: string; name: string; tracks: import('../../engine/types').Track[]; skipped: number }
+  playlist?: import('../../engine/consolidate').PlaylistSnapshot
 }
 function options(lists: Playlist[]) {
   return lists.map((p) => (
@@ -174,8 +174,8 @@ function App() {
           skips: snapshots.map((s) => s.skipped),
           source: sourceName,
           target: targetName,
-          degraded: snapshots.reduce((sum, s) => sum + (s.degradedCatalog ?? 0), 0),
-          playlist: c ? { id, name: targetName, tracks: c.tracks, skipped: c.skipped } : undefined,
+          degraded: session.failedCatalogIds.size,
+          playlist: c ? { id, name: targetName, ...c } : undefined,
         })
       } else {
         setPreview(sourceSummary(a.tracks, a.skipped, !!source))

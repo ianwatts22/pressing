@@ -1,5 +1,6 @@
 export type Track = {
   id: string
+  libraryId?: string
   title: string
   artist: string
   album: string

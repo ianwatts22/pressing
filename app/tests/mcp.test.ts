@@ -70,7 +70,9 @@ test('supports modern discovery and enforces header consistency', async () => {
   }
   const extra = { 'mcp-protocol-version': version, 'mcp-method': 'server/discover' }
   const req = message('server/discover', { _meta: meta })
-  expect((await (await post(req, extra)).json()).result.supportedVersions).toContain(version)
+  const versions = (await (await post(req, extra)).json()).result.supportedVersions
+  expect(versions).toContain(version)
+  expect(versions).not.toContain('2025-03-26')
   expect((await post(req, { ...extra, 'mcp-method': 'ping' })).status).toBe(400)
   const body = message('tools/call', {
     _meta: meta,

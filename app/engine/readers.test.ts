@@ -127,7 +127,9 @@ it('merges Apple catalog details by ID without collapsing repeats or overwriting
     storefront,
     { data: [details] },
   )
-  const { tracks, skipped } = await appleTracks('developer', 'user', 'p.id', progress)
+  const { tracks, skipped, skippedPositions } = await appleTracks('developer', 'user', 'p.id', progress)
+  expect(skippedPositions).toEqual([2])
+  expect(tracks[0]?.libraryId).toBe('i.track')
   expect(skipped).toBe(1)
   expect(progress.mock.calls).toEqual([
     [2, 4, 'tracks'],
@@ -366,4 +368,9 @@ it('shares a cooldown within a provider, permits the other provider, and cancels
   await expect(first).rejects.toMatchObject({ name: 'AbortError' })
   await expect(second).rejects.toMatchObject({ name: 'AbortError' })
   expect(get).toHaveBeenCalledTimes(2)
+})
+
+it('rejects missing playlists when inspecting the full directory', async () => {
+  responses({ data: [{ id: 'p.good', attributes: { name: 'Playlist' } }, { id: 'p.bad' }] })
+  await expect(applePlaylists('dev', 'user', createReadSession(), true)).rejects.toThrow('every playlist')
 })

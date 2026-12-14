@@ -48,6 +48,19 @@ it('withholds replacement IDs and unreliable positions under partial coverage', 
   expect(planConsolidation(group, keep.id, [], false).replaceIds).toEqual([])
 })
 
+it('preserves unreadable slots in previews and withholds cleanup approval', () => {
+  const result = planConsolidation(
+    group,
+    keep.id,
+    [{ ...set('a', [other, party, party], 2), skippedPositions: [1, 4] }],
+    true,
+  )
+  expect(result.changes[0]?.positions).toEqual([3, 5])
+  expect(result.changes[0]?.afterIds).toEqual([null, 'other', 'album', null, 'album'])
+  expect(result.blockers.length).toBeGreaterThan(0)
+  expect(result.replaceIds).toEqual([])
+})
+
 it('rejects ambiguous identities and stale occurrences', () => {
   const list = set('a', [party])
   for (const plan of [
@@ -84,4 +97,11 @@ it('blocks weak or conflicting recording evidence even with matching release IDs
     expect(p.replaceIds, JSON.stringify(change)).toEqual([])
     expect(p.blockers).toHaveLength(1)
   }
+})
+
+it('blocks unverified catalog aliases and overlapping ID groups', () => {
+  const saved = { ...party, libraryId: 'i.apple' }
+  const list = set('apple', [{ ...party, id: 'i.apple', isrc: '' }])
+  expect(planConsolidation([keep, saved], keep.id, [list], true).replaceIds).toEqual([])
+  expect(planConsolidation([keep, saved], keep.id, [], true, true).replaceIds).toEqual([])
 })
