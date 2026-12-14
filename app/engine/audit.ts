@@ -58,9 +58,33 @@ export function duplicates(tracks: Track[], scope: Duplicate['scope']) {
   return results
 }
 
+function matchingDetails(source: Track, track: Track) {
+  return (
+    source.available &&
+    track.available &&
+    !!albumCredit(source) &&
+    words(source.albumArtist) === words(track.albumArtist) &&
+    words(source.artist) === words(track.artist) &&
+    words(source.title) === words(track.title) &&
+    !!source.seconds &&
+    !!track.seconds &&
+    Math.abs(source.seconds - track.seconds) <= 1
+  )
+}
+
 function sameAlbum(source: Track, track: Track) {
   const album = words(source.album)
-  if (!album || album !== words(track.album) || isCompilation(source) !== isCompilation(track)) return false
+  if (!album || album !== words(track.album)) return false
+  // Providers can disagree on the compilation tag even on the artist's own album.
+  if (isCompilation(source) !== isCompilation(track)) {
+    return (
+      source.explicit !== null &&
+      source.explicit === track.explicit &&
+      matchingDetails(source, track) &&
+      !isCompilation({ ...source, compilation: false }) &&
+      !isCompilation({ ...track, compilation: false })
+    )
+  }
   const a = albumCredit(source)
   const b = albumCredit(track)
   return !a || !b || a === b
@@ -68,6 +92,36 @@ function sameAlbum(source: Track, track: Track) {
 
 function original(source: Track, candidates: Candidate[]) {
   return candidates.find((c) => c.compatible && sameAlbum(source, c.track))
+}
+
+// A missing rating can hide a second conflict. Rank only within unresolved
+// candidates and never infer a clean edit from an absent rating.
+function ratingOnly(source: Track, { track, reasons }: Candidate) {
+  return (
+    source.explicit === false &&
+    track.explicit === null &&
+    reasons.length === 1 &&
+    reasons[0] === 'Content rating unknown' &&
+    sameAlbum(source, track) &&
+    matchingDetails(source, track)
+  )
+}
+
+function reviewReason(source: Track, candidate: Candidate) {
+  const { track, reasons } = candidate
+  if (ratingOnly(source, candidate))
+    return 'Recording code and release agree. Verify the missing content rating.'
+  const checks = reasons.filter(
+    (r) =>
+      r !== 'Content rating unknown' &&
+      !(r === 'No shared recording code' && reasons.includes('Recording codes differ')),
+  )
+  if (reasons.includes('Content rating unknown')) {
+    if (!checks.length && !sameAlbum(source, track)) checks.push('Check the album edition')
+    if (!checks.length && words(source.artist) !== words(track.artist)) checks.push('Check artist credits')
+    checks.push('Content rating unknown')
+  }
+  return checks.join(' · ') || 'Check this release'
 }
 
 // A named remix can have its own ISRC and title. Strip only a marked suffix
@@ -90,7 +144,16 @@ function classify(
   const candidates = playlist ?? library
   const collection = playlist ? 'playlist' : 'library'
   const exact = original(source, candidates)
-  if (exact) return { source, status: 'matched', target: exact.track, reason: 'Recording and album match' }
+  if (exact)
+    return {
+      source,
+      status: 'matched',
+      target: exact.track,
+      reason:
+        isCompilation(source) !== isCompilation(exact.track)
+          ? 'Recording, album, credits and runtime match. Services disagree on the compilation tag.'
+          : 'Recording and album match',
+    }
 
   if (!candidates.length) {
     const variant = versions
@@ -124,7 +187,8 @@ function classify(
       }
   }
 
-  const closest = candidates.find((c) => c.compatible) ?? candidates[0]
+  const closest =
+    candidates.find((c) => c.compatible) ?? candidates.find((c) => ratingOnly(source, c)) ?? candidates[0]
   if (!closest)
     return { source, status: 'missing', reason: 'No candidate found in the Apple Music tracks checked' }
 
@@ -133,12 +197,22 @@ function classify(
   const row = { source, target, alternative }
   const reasons = closest.reasons
   if (closest.compatible) {
-    if (reasons.includes('Compilation release') && source.album && target.album && !isCompilation(source))
+    if (reasons.includes('Compilation release') && source.album && target.album && !isCompilation(source)) {
+      if (words(source.album) === words(target.album) && !isCompilation({ ...target, compilation: false }))
+        return {
+          ...row,
+          status: 'uncertain',
+          reason: 'Album titles match. Check the credits and conflicting compilation tag.',
+        }
       return {
         ...row,
         status: 'compilation',
-        reason: `The ${collection} has the same recording on a possible compilation`,
+        reason:
+          albumCredit(target) === 'various artists'
+            ? `The ${collection} has the same recording on an album credited to Various Artists`
+            : `The ${collection} has the same recording on a possible compilation`,
       }
+    }
     return { ...row, status: 'uncertain', reason: 'Same recording code. Check the album edition.' }
   }
 
@@ -147,7 +221,7 @@ function classify(
   )
   if (version && !reasons.includes('Artist differs') && !reasons.includes('Featured artists differ'))
     return { ...row, status: 'version', reason: version }
-  return { ...row, status: 'uncertain', reason: reasons[0] ?? 'Check this release' }
+  return { ...row, status: 'uncertain', reason: reviewReason(source, closest) }
 }
 
 export function audit(source: Track[], library: Track[], playlist?: Track[]): AuditReport {

@@ -18,6 +18,72 @@ const remix = {
 }
 
 describe('library audit', () => {
+  const studio = { ...song, albumArtist: song.artist }
+  const tagged = {
+    ...studio,
+    id: 'tagged',
+    album: studio.album.toUpperCase(),
+    compilation: true,
+  }
+
+  it('distinguishes a provider tag disagreement from a release swap', () => {
+    for (const explicit of [true, false]) {
+      const source = { ...studio, explicit }
+      const candidate = { ...tagged, explicit }
+      const result = audit([source], [candidate], [{ ...party, explicit }, candidate])
+      expect(result.rows[0]).toMatchObject({
+        status: 'matched',
+        target: candidate,
+      })
+      expect(result.rows[0]?.reason).toContain('disagree')
+      const swapped = audit([source], [candidate], [{ ...party, explicit }]).rows[0]
+      expect(swapped).toMatchObject({
+        status: 'compilation',
+        alternative: candidate,
+      })
+      expect(swapped?.reason).toContain('Various Artists')
+    }
+  })
+
+  it('requires corroboration to discount a compilation flag', () => {
+    for (const change of [
+      { albumArtist: '' },
+      { albumArtist: 'Other' },
+      { albumArtist: 'Various Artists' },
+      { album: 'Another edition' },
+      { seconds: null },
+      { seconds: studio.seconds! + 2 },
+      { explicit: false },
+      { isrc: '' },
+      { version: 'Live' },
+      { available: false },
+    ])
+      expect(audit([studio], [{ ...tagged, ...change }]).counts.matched).toBe(0)
+    expect(audit([{ ...studio, explicit: null }], [{ ...tagged, explicit: null }]).counts.matched).toBe(0)
+  })
+
+  it('prioritizes the unrated same release for review and surfaces other conflicts', () => {
+    const source = { ...studio, explicit: false }
+    const unrated = { ...studio, id: 'unrated', explicit: null }
+    const other = {
+      ...unrated,
+      id: 'owned',
+      album: 'Other album',
+      library: true,
+    }
+    const row = audit([source], [other, unrated]).rows[0]!
+    expect(row).toMatchObject({ status: 'uncertain', target: unrated })
+    expect(row.reason).toContain('Verify the missing content rating')
+    expect(audit([source], [other]).rows[0]?.reason).toContain('Check the album edition')
+    expect(audit([source], [{ ...unrated, compilation: true }]).rows[0]?.reason).toBe(
+      'Compilation release · Content rating unknown',
+    )
+    expect(audit([source], [{ ...unrated, isrc: 'USABC2100011' }]).rows[0]?.reason).toBe(
+      'Recording codes differ · Content rating unknown',
+    )
+    expect(audit([studio], [unrated]).rows[0]?.reason).toBe('Content rating unknown')
+  })
+
   it('keeps an incompatible library candidate separate from an empty playlist', () => {
     const clean = { ...original, explicit: false }
     const row = audit([song], [clean], []).rows[0]!
