@@ -374,3 +374,22 @@ it('rejects missing playlists when inspecting the full directory', async () => {
   responses({ data: [{ id: 'p.good', attributes: { name: 'Playlist' } }, { id: 'p.bad' }] })
   await expect(applePlaylists('dev', 'user', createReadSession(), true)).rejects.toThrow('every playlist')
 })
+
+it('distinguishes playlist item flags from wrappers and checks track URIs when type is absent', async () => {
+  const id = 'abcdefghijABCDEFGHIJ12'
+  const track = { ...saved, id, uri: 'spotify:track:' + id }
+  responses({
+    total: 4,
+    offset: 0,
+    next: null,
+    items: [
+      { item: { ...track, track: true, episode: false } },
+      { item: { ...track, type: undefined } },
+      { item: { ...track, type: undefined, id: 'other' } },
+      { item: { ...track, type: 'episode' } },
+    ],
+  })
+  const result = await spotifyTracks('token', 'playlist', vi.fn())
+  expect(result.tracks.map((t) => t.id)).toEqual([id, id])
+  expect(result.skipped).toBe(2)
+})

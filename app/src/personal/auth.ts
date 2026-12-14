@@ -2,6 +2,8 @@ const storageKey = 'pass-the-set.spotify.pending'
 const redirect = 'http://127.0.0.1:4357/auth/spotify/callback'
 const scopes = ['user-library-read', 'playlist-read-private']
 const syncScopes = ['playlist-read-private', 'playlist-modify-private']
+const publicScopes = [...syncScopes, 'playlist-modify-public', 'ugc-image-upload']
+let granted = syncScopes
 export function isPlaylistSyncCallback() {
   try {
     return JSON.parse(sessionStorage.getItem(storageKey) || '{}').sync === true
@@ -15,7 +17,8 @@ function base64url(input: Uint8Array) {
     .replaceAll('/', '_')
     .replace(/=+$/, '')
 }
-export async function authorizeSpotify(clientId: string, sync = false) {
+export async function authorizeSpotify(clientId: string, sync = false, publicId?: string) {
+  const requested = sync ? (publicId ? publicScopes : syncScopes) : scopes
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)))
   const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
@@ -23,21 +26,23 @@ export async function authorizeSpotify(clientId: string, sync = false) {
     response_type: 'code',
     client_id: clientId,
     redirect_uri: redirect,
-    scope: (sync ? syncScopes : scopes).join(' '),
+    scope: requested.join(' '),
     state,
     code_challenge_method: 'S256',
     code_challenge: base64url(new Uint8Array(digest)),
   })
-  sessionStorage.setItem(storageKey, JSON.stringify({ state, verifier, sync, at: Date.now() }))
+  sessionStorage.setItem(storageKey, JSON.stringify({ state, verifier, sync, publicId, at: Date.now() }))
   location.assign('https://accounts.spotify.com/authorize?' + params)
 }
 export async function exchange(clientId: string, params: URLSearchParams, sync = false) {
   const pending = sessionStorage.getItem(storageKey)
   sessionStorage.removeItem(storageKey)
-  const { state, verifier, at } = JSON.parse(pending || '{}')
+  const { state, verifier, at, publicId } = JSON.parse(pending || '{}')
+  const requested = sync ? (publicId ? publicScopes : syncScopes) : scopes
   const code = params.get('code')
   if (
     sync !== (JSON.parse(pending || '{}').sync === true) ||
+    (sync && (publicId || '') !== (sessionStorage.getItem('pts.publicId') || '')) ||
     !state ||
     state !== params.get('state') ||
     !verifier ||
@@ -64,10 +69,11 @@ export async function exchange(clientId: string, params: URLSearchParams, sync =
   if (
     typeof data.access_token !== 'string' ||
     !data.access_token ||
-    !(sync ? syncScopes : scopes).every((s) => data.scope?.split(' ').includes(s))
+    !requested.every((s) => data.scope?.split(' ').includes(s))
   )
     throw Error('Spotify permissions are incomplete. Reconnect to continue.')
   if (sync) {
+    granted = requested
     refresh = data.refresh_token
     expires = Date.now() + (data.expires_in || 3600) * 1000
     current = data.access_token
@@ -111,7 +117,7 @@ let current = ''
 let expires = 0
 export async function syncAccess(client: string, signal: AbortSignal) {
   if (current && Date.now() < expires - 120000) return current
-  const expired = 'Reconnect Spotify for private playlist changes.'
+  const expired = 'Reconnect Spotify for playlist changes.'
   if (!refresh) throw Error(expired)
   const response = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
@@ -122,7 +128,7 @@ export async function syncAccess(client: string, signal: AbortSignal) {
   })
   if (!response.ok) throw Error(expired)
   const data = await response.json()
-  if (!data.access_token || (data.scope && !syncScopes.every((s) => data.scope.split(' ').includes(s))))
+  if (!data.access_token || (data.scope && !granted.every((s) => data.scope.split(' ').includes(s))))
     throw Error(expired)
   refresh = data.refresh_token || refresh
   current = data.access_token

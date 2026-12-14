@@ -1,26 +1,43 @@
+import { coverIdentity, coverJPEG } from './playlistCover'
 import { code, identity, words, isCompilation, compareCatalogRelease } from './matcher'
-import { applePlaylists, appleTracks, createReadSession } from './readers'
+import { appleDetails, applePlaylists, appleTracks, createReadSession } from './readers'
 import { rankReleases } from './releases'
 import { spotifySnapshot, spotifyMatches, appendPlaylistSync, type SpotifySnapshot } from './spotifySync'
 import type { Track } from './types'
 
-type Access = { name: string; developer: string; user: string; token: string }
-type Origin = { id: string; tracks: Track[] }
+type Access = { publicId?: string; name: string; developer: string; user: string; token: string }
+type Origin = { description?: string; artwork?: string; id: string; tracks: Track[] }
 type Change = { reason?: string; source: Track; pick?: Track; status: 'present' | 'review' | 'add' }
-export type Plan = { apple: Origin; spotify: SpotifySnapshot; changes: Change[] }
-export type Anchor = { appleId: string; spotifyId: string; ownerId: string; seen: Set<string> }
+export type Plan = {
+  jpeg?: string
+  coverNotice?: string
+  apple: Origin
+  spotify: SpotifySnapshot
+  changes: Change[]
+}
+export type Anchor = {
+  description?: string
+  artwork?: string
+  appleId: string
+  spotifyId: string
+  ownerId: string
+  seen: Set<string>
+}
 
-async function readSource({ developer, user, name }: Access, signal: AbortSignal): Promise<Origin> {
+async function readSource({ developer, user, name, publicId }: Access, signal: AbortSignal): Promise<Origin> {
   const session = createReadSession(signal)
   const lists = await applePlaylists(developer, user, session, true)
   const sync = lists.filter((p) => p.name.trim().toLowerCase() === name.toLowerCase())
   if (sync.length !== 1)
     throw Error('Expected one Apple Music playlist with this name. Check the name and reconnect.')
   const id = sync[0]!.id
-  const result = await appleTracks(developer, user, id, () => {}, session)
+  const [result, details] = await Promise.all([
+    appleTracks(developer, user, id, () => {}, session),
+    publicId ? appleDetails(developer, user, id, sync[0]!.name, session) : undefined,
+  ])
   if (result.skipped || result.degradedCatalog)
     throw Error('Apple Music returned an incomplete playlist. Retry before syncing.')
-  return { id, tracks: result.tracks }
+  return { id, tracks: result.tracks, ...details, artwork: details?.artwork || sync[0]!.artwork }
 }
 
 const titleKey = (track: Track) =>
@@ -74,9 +91,15 @@ export async function previewPlaylistSync(
 ): Promise<Plan> {
   const [apple, spotify] = await Promise.all([
     readSource(access, signal),
-    spotifySnapshot(access.token, signal, access.name),
+    spotifySnapshot(access.token, signal, access.name, access.publicId),
   ])
-  if (spotify.skipped || !spotify.ownerId) throw Error('Could not verify the entire Spotify playlist.')
+  if (spotify.skipped || !spotify.ownerId)
+    throw Error(
+      'Could not verify the entire Spotify playlist. Unreadable entries · ' +
+        spotify.skipped +
+        ' · ' +
+        (spotify.skipReason ?? 'unknown'),
+    )
   if (
     anchor &&
     (apple.id !== anchor.appleId || spotify.id !== anchor.spotifyId || spotify.ownerId !== anchor.ownerId)
@@ -133,16 +156,42 @@ export async function previewPlaylistSync(
       reason: source.explicit === null ? 'Exact album · Apple unrated · Spotify non-explicit' : undefined,
     })
   }
-  return { apple, spotify, changes }
+  const plan: Plan = { apple, spotify, changes }
+  if (!anchor && access.publicId && apple.artwork) {
+    try {
+      plan.jpeg = await coverJPEG(apple.artwork, signal)
+    } catch {
+      signal.throwIfAborted()
+      const source = URL.parse(apple.artwork)
+      const host = source?.hostname
+      const label =
+        host &&
+        (host.endsWith('.apple.com') || host.endsWith('.mzstatic.com') || host.endsWith('.icloud.com'))
+          ? host
+          : 'this Apple artwork source'
+      plan.coverNotice = 'No usable image from ' + label + '. Spotify artwork stays unchanged.'
+    }
+  }
+  return plan
 }
 
-export async function applyPlaylistSync(access: Access, plan: Plan, signal: AbortSignal): Promise<Anchor> {
+export type DetailChoices = { description?: boolean; cover?: boolean }
+
+export async function applyPlaylistSync(
+  access: Access,
+  plan: Plan,
+  signal: AbortSignal,
+  choices: DetailChoices = {},
+): Promise<Anchor> {
   const { apple, spotify, changes } = plan
   const current = await readSource(access, signal)
   if (
+    spotify.publicId !== access.publicId ||
     spotify.name !== access.name ||
     !spotify.ownerId ||
     current.id !== apple.id ||
+    (choices.cover && coverIdentity(current.artwork) !== coverIdentity(apple.artwork)) ||
+    (choices.description && current.description !== apple.description) ||
     current.tracks.length !== apple.tracks.length ||
     current.tracks.some(
       (t, i) => t.available !== apple.tracks[i]!.available || identity(t) !== identity(apple.tracks[i]!),
@@ -150,8 +199,16 @@ export async function applyPlaylistSync(access: Access, plan: Plan, signal: Abor
   )
     throw Error('The Apple playlist changed. Preview again before syncing.')
   const additions = changes.flatMap((c) => (c.pick ? [c.pick] : []))
-  const id = await appendPlaylistSync(access.token, spotify, additions, signal)
+  const description = choices.description ? apple.description : undefined
+  if (choices.cover && (!apple.artwork || !plan.jpeg)) throw Error('Preview the cover before publishing.')
+  const jpeg = choices.cover ? plan.jpeg : undefined
+  const id =
+    description || jpeg
+      ? await appendPlaylistSync(access.token, spotify, additions, signal, { description, jpeg })
+      : await appendPlaylistSync(access.token, spotify, additions, signal)
   return {
+    description,
+    artwork: jpeg ? coverIdentity(apple.artwork) : undefined,
     appleId: apple.id,
     spotifyId: id,
     ownerId: spotify.ownerId,

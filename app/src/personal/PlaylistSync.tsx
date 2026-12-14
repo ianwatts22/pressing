@@ -1,3 +1,4 @@
+import { coverIdentity } from '../../engine/playlistCover'
 import { report } from '../../engine/operations'
 import { useEffect, useRef, useState } from 'react'
 import { Disc3, Plus, RefreshCw } from 'lucide-react'
@@ -11,17 +12,27 @@ type Props = {
   busy: string
   error: string
   ready: boolean
-  signIn: () => void
+  signIn: (publicId?: string) => void
   connect: () => void
 }
 
 export function PlaylistSync({ client, spotify, apple, busy, error, ready, signIn, connect }: Props) {
   const [name, rename] = useState(() => sessionStorage.getItem('pts.playlist') || '')
+  const [link, setLink] = useState(() => {
+    const id = sessionStorage.getItem('pts.publicId')
+    return id ? 'https://open.spotify.com/playlist/' + id : ''
+  })
+  const publicId =
+    /^https:\/\/open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?playlist\/([A-Za-z0-9]{22})\/?(?:[?#].*)?$/.exec(
+      link.trim(),
+    )?.[1]
   const [plan, show] = useState<Plan>()
   const [message, note] = useState('')
   const [failure, fail] = useState('')
   const [active, setActive] = useState(false)
   const [anchor, bind] = useState<Anchor>()
+  const [copyCover, setCover] = useState(false)
+  const [copyDescription, setDescription] = useState(false)
   const [watch, setWatch] = useState(false)
   const controller = useRef<AbortController | null>(null)
   async function run(mode: 'preview' | 'apply' | 'poll') {
@@ -34,6 +45,8 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
     fail('')
     note('Checking both playlists…')
     if (mode === 'preview') {
+      setCover(false)
+      setDescription(false)
       show(undefined)
       bind(undefined)
       setWatch(false)
@@ -43,7 +56,13 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       if (!config.ok) throw Error('Reload this page to reconnect Apple Music.')
       const { developer, clientId } = await config.json()
       if (clientId !== client || !developer) throw Error('Connection changed. Please reload.')
-      const access = { name: name.trim(), user: apple, developer, token: await syncAccess(client, signal) }
+      const access = {
+        publicId,
+        name: name.trim(),
+        user: apple,
+        developer,
+        token: await syncAccess(client, signal),
+      }
       const result =
         mode === 'apply'
           ? plan
@@ -62,15 +81,35 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       }
       const adds = result.changes.filter((c) => c.pick).length
       const review = result.changes.filter((c) => c.status === 'review').length
-      if (mode === 'poll' && !result.changes.length) {
-        note('No new Apple tracks · Checked ' + new Date().toLocaleTimeString())
+      const poll = mode === 'poll'
+      const cover = copyCover && !!result.apple.artwork && !poll
+      const pendingCover =
+        poll && copyCover && result.apple.artwork && coverIdentity(result.apple.artwork) !== anchor?.artwork
+      const wanted =
+        copyDescription &&
+        !!result.apple.description &&
+        (!poll || result.apple.description !== anchor?.description)
+      const pendingText =
+        poll &&
+        wanted &&
+        (result.spotify.description !== anchor?.description || result.apple.description!.length > 300)
+      const description = wanted && !pendingText
+      const reviewNote =
+        (pendingCover ? 'Review the new Apple cover · ' : '') +
+        (pendingText ? 'Review the changed description · ' : '')
+      if (poll && !result.changes.length && !description) {
+        note(reviewNote + 'No new Apple tracks · Checked ' + new Date().toLocaleTimeString())
         return
       }
       note('Verifying the source and Spotify track order…')
-      const next = await applyPlaylistSync(access, result, signal)
+      const next = await applyPlaylistSync(access, result, signal, { description, cover })
       signal.throwIfAborted()
       report('Spotify', mode === 'poll' ? 'background' : 'verify', 'complete')
-      bind(next)
+      bind({
+        ...next,
+        description: next.description ?? anchor?.description,
+        artwork: next.artwork ?? anchor?.artwork,
+      })
       show(undefined)
       note(
         'Verified ' +
@@ -78,6 +117,9 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
           ' additions · ' +
           review +
           ' held for review · ' +
+          (description ? 'Description verified · ' : '') +
+          (cover ? 'Cover accepted by Spotify · ' : '') +
+          reviewNote +
           new Date().toLocaleTimeString(),
       )
     } catch (e) {
@@ -118,7 +160,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
         <strong>
           <Disc3 size={29} /> Pass the Set
         </strong>
-        <span>Private sync</span>
+        <span>{publicId ? 'Public destination' : 'Private sync'}</span>
       </header>
       <section className="intro">
         <div>
@@ -128,7 +170,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
           </div>
           <h1>Sync a playlist</h1>
           <p>
-            Append verified recordings to a private Spotify playlist. Keep every existing entry in place. Skip
+            Append verified recordings to your Spotify playlist. Keep every existing entry in place. Skip
             uncertain versions and never remove songs.
           </p>
         </div>
@@ -149,7 +191,19 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
             sessionStorage.setItem('pts.playlist', e.target.value)
           }}
         />
-        <small>Spotify uses the same name. If there’s no match, you can create a private copy.</small>
+        <small>Use the same name on both platforms. Leave the link blank to sync privately.</small>
+      </label>
+      <label className="playlistName">
+        Public Spotify playlist link (optional)
+        <input
+          type="url"
+          value={link}
+          disabled={active || !!spotify || !!busy}
+          placeholder="https://open.spotify.com/playlist/…"
+          onChange={(e) => setLink(e.target.value)}
+        />
+        {link && !publicId && <small>Paste the full link from open.spotify.com.</small>}
+        {publicId && <small>Anyone can see additions. Only this existing playlist can receive them.</small>}
       </label>
       <section className="connections">
         <div className="deck">
@@ -169,7 +223,14 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
           {spotify ? (
             <strong className="connected">Connected</strong>
           ) : (
-            <button disabled={!client || !!busy} onClick={signIn}>
+            <button
+              disabled={!client || !!busy || (!!link && !publicId)}
+              onClick={() => {
+                if (publicId) sessionStorage.setItem('pts.publicId', publicId)
+                else sessionStorage.removeItem('pts.publicId')
+                signIn(publicId)
+              }}
+            >
               Connect Spotify for sync
             </button>
           )}
@@ -177,7 +238,9 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       </section>
       {!spotify && (
         <p className="hint">
-          Start with Spotify. This connection requires permission to read and edit private playlists.
+          {publicId
+            ? 'Allow Spotify playlist access, public and private edits, and cover uploads. You’ll preview changes first.'
+            : 'Start with Spotify. This connection requires permission to read and edit private playlists.'}
         </p>
       )}
       {(error || failure) && <p role="alert">{error || failure}</p>}
@@ -197,11 +260,13 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
           {plan && (
             <button disabled={active || (!added && !plan.spotify.id)} onClick={() => run('apply')}>
               <Plus size={16} />
-              {plan.spotify.id
-                ? added
-                  ? 'Append ' + added + ' tracks'
-                  : 'Verify link'
-                : 'Create private playlist with ' + added + ' tracks'}
+              {copyCover || copyDescription
+                ? 'Publish selected details and add ' + added + ' tracks'
+                : plan.spotify.id
+                  ? added
+                    ? 'Append ' + added + ' tracks'
+                    : 'Verify link'
+                  : 'Create private playlist with ' + added + ' tracks'}
             </button>
           )}
         </div>
@@ -221,6 +286,67 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
               {plan.changes.filter((c) => c.pick && c.source.explicit === null).length} exact album matches
               have no Apple rating. Spotify marks them non-explicit.
             </small>
+          )}
+          {plan.spotify.publicId && (
+            <div aria-label="Playlist details">
+              <a
+                href={'https://open.spotify.com/playlist/' + plan.spotify.publicId}
+                target="_blank"
+                rel="noreferrer"
+              >
+                View public destination
+              </a>
+              {plan.apple.description ? (
+                <>
+                  <p>{plan.apple.description}</p>
+                  {plan.apple.description.length <= 300 ? (
+                    <label className="copyChoice">
+                      <input
+                        type="checkbox"
+                        disabled={active}
+                        checked={copyDescription}
+                        onChange={(e) => setDescription(e.target.checked)}
+                      />
+                      Publish the Apple description and sync future edits
+                    </label>
+                  ) : (
+                    <small>Apple description too long. Spotify text stays unchanged.</small>
+                  )}
+                  {plan.spotify.description && (
+                    <small>Current Spotify description · {plan.spotify.description}</small>
+                  )}
+                </>
+              ) : (
+                <small>No Apple description. Spotify text stays unchanged.</small>
+              )}
+              {plan.jpeg ? (
+                <>
+                  <img
+                    width={112}
+                    height={112}
+                    referrerPolicy="no-referrer"
+                    alt="Apple playlist cover"
+                    src={'data:image/jpeg;base64,' + plan.jpeg}
+                  />
+                  <label className="copyChoice">
+                    <input
+                      type="checkbox"
+                      disabled={active}
+                      checked={copyCover}
+                      onChange={(e) => setCover(e.target.checked)}
+                    />
+                    Publish this cover on Spotify. I have permission to use it.
+                  </label>
+                  <small>
+                    Use your own cover. Avoid album art and generated collages. New covers require review.
+                  </small>
+                </>
+              ) : (
+                <small>
+                  {plan.coverNotice ?? 'Apple returned no playlist cover. Spotify artwork stays unchanged.'}
+                </small>
+              )}
+            </div>
           )}
           <div aria-label="Review reasons">
             {[...reasons].map(([reason, rows]) => (
@@ -254,8 +380,11 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
             Open playlist in Spotify
           </a>
           <p>
-            While this tab stays open, check every 15 minutes for new Apple tracks. Only verified additions
-            will sync. No backfills, reordering or deletions.
+            This tab checks Apple Music every 15 minutes while automatic additions are enabled. Only verified
+            new tracks are added. Existing entries stay in order.
+            {copyDescription &&
+              ' Apple description edits also sync unless Spotify text changes independently.'}
+            {copyCover && ' New covers wait for your review.'}
           </p>
           <button disabled={active} onClick={() => setWatch(!watch)}>
             {watch ? 'Pause automatic additions' : 'Enable automatic additions'}

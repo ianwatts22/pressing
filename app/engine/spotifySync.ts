@@ -17,7 +17,11 @@ export type SpotifySnapshot = {
   name: string
   id: string | null
   ownerId?: string
+  publicId?: string
+  description?: string
+  image?: string
   tracks: Track[]
+  skipReason?: string
   skipped: number
 }
 
@@ -51,15 +55,57 @@ const ownedPlaylist = z.object({
   collaborative: z.literal(false),
 })
 
+const publicPlaylist = ownedPlaylist.extend({
+  public: z.literal(true),
+  name: z.string().trim(),
+  description: z.string().nullable(),
+  images: z.array(z.object({ url: z.string() })).nullable(),
+})
+export async function publicDetails(
+  token: string,
+  signal: AbortSignal,
+  name: string,
+  id: string,
+  ownerId: string,
+) {
+  if (!/^[a-zA-Z0-9]{22}$/.test(id)) throw Error('Enter the exact Spotify playlist link.')
+  const { get } = reads(token, signal)
+  const data = publicPlaylist.safeParse(
+    await get('playlists/' + id + '?fields=id,name,owner(id),public,collaborative,description,images'),
+  )
+  if (!data.success)
+    throw Error(
+      'Could not verify a public, non-collaborative playlist. Check Spotify field ' +
+        data.error.issues[0]?.path.join('.') +
+        '.',
+    )
+  const target = data.data
+  if (target.id !== id || target.owner.id !== ownerId || target.name.toLowerCase() !== name.toLowerCase())
+    throw Error(stale)
+  return { description: target.description ?? '', image: target.images?.[0]?.url ?? '' }
+}
+
 export async function spotifySnapshot(
   token: string,
   signal: AbortSignal,
   name: string,
+  publicId?: string,
 ): Promise<SpotifySnapshot> {
   if (!name.trim() || name.trim() !== name || name.length > 100) throw Error('Enter a playlist name.')
   const { get, session } = reads(token, signal)
   const { id: ownerId } = await get('me')
   if (typeof ownerId !== 'string' || !ownerId.trim()) throw Error('Reconnect Spotify to verify your account.')
+  if (publicId) {
+    const details = await publicDetails(token, signal, name, publicId, ownerId)
+    return {
+      id: publicId,
+      publicId,
+      name,
+      ownerId,
+      ...details,
+      ...(await spotifyTracks(token, publicId, () => {}, session)),
+    }
+  }
   async function directory() {
     let id: string | null = null
     const seen = new Map<string, string>()
@@ -105,7 +151,9 @@ export async function spotifySnapshot(
                 'Spotify returned conflicting privacy settings. Could not verify a private playlist.',
               )
             if (full.public === true)
-              throw Error('Spotify lists this playlist as public. Sync requires a private destination.')
+              throw Error(
+                'Spotify lists this playlist as public. Reload and enter its link to exit private mode.',
+              )
             throw Error(
               'Spotify lists this playlist as collaborative. Sync requires a non-collaborative destination.',
             )
@@ -214,10 +262,13 @@ async function post(
   })
   writeResult('Spotify', response)
   if ([401, 403, 429].includes(response.status)) localStorage.removeItem(marker)
-  if (response.status === 401 || response.status === 403)
-    throw Error(
-      'Reconnect Spotify and allow private playlist changes. Refresh the playlist before continuing.',
-    )
+  if (response.status === 401) throw Error('Spotify session expired. Reconnect and preview again.')
+  if (response.status === 403) {
+    const reason = (await response.json().catch(() => null))?.error?.message
+    if (typeof reason === 'string' && /scope/i.test(reason))
+      throw Error('Spotify denied the playlist permission. Reconnect and preview again.')
+    throw Error('Spotify refused this playlist write (403). Check account access and playlist permissions.')
+  }
   if (response.status === 429)
     throw Error('Spotify limited writes. Wait and refresh the playlist before trying again.')
   if (!response.ok) throw Error(uncertain)
@@ -238,12 +289,70 @@ function checkAdditions(before: Track[], add: Track[]) {
   }
 }
 
+export type PlaylistEdits = { description?: string; jpeg?: string }
+
+async function publishDetails(
+  token: string,
+  target: SpotifySnapshot,
+  edits: PlaylistEdits,
+  signal: AbortSignal,
+) {
+  const { publicId, name, ownerId } = target
+  if (!publicId || publicId !== target.id || !ownerId) throw Error(stale)
+  if (edits.description !== undefined && (!edits.description.trim() || edits.description.length > 300))
+    throw Error('Choose a nonempty description up to 300 characters.')
+  if (edits.jpeg !== undefined && (!edits.jpeg.startsWith('/9j/') || edits.jpeg.length > 256000))
+    throw Error('Invalid Spotify cover.')
+  const read = () => publicDetails(token, signal, name, publicId, ownerId)
+  async function write(cover: boolean, body: string) {
+    signal.throwIfAborted()
+    checkWrite('Spotify')
+    const failure = 'Could not confirm playlist details. Check Spotify before previewing again.'
+    const response = await fetch(api + 'playlists/' + publicId + (cover ? '/images' : ''), {
+      method: 'PUT',
+      body,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': cover ? 'image/jpeg' : 'application/json',
+      },
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    }).catch(() => {
+      report('Spotify', 'verify', 'unconfirmed')
+      throw Error(failure)
+    })
+    writeResult('Spotify', response)
+    if (!response.ok) throw Error(failure)
+  }
+  if (edits.description) {
+    const current = await read()
+    if (edits.jpeg && current.image !== target.image) throw Error('Spotify cover changed. Preview again.')
+    if (current.description !== edits.description) {
+      if (target.description !== current.description) throw Error(stale)
+      await write(false, JSON.stringify({ description: edits.description }))
+      if ((await read()).description !== edits.description) {
+        report('Spotify', 'verify', 'unconfirmed')
+        throw Error('Spotify did not confirm the description. Check before trying again.')
+      }
+    }
+  }
+  if (edits.jpeg) {
+    if ((await read()).image !== target.image) throw Error('Spotify cover changed. Preview again.')
+    await write(true, edits.jpeg)
+  }
+}
+
 export async function appendPlaylistSync(
   token: string,
   expected: SpotifySnapshot,
   add: Track[],
   signal: AbortSignal,
+  edits?: PlaylistEdits,
 ): Promise<string> {
+  if (expected.publicId && (expected.id !== expected.publicId || !expected.ownerId)) throw Error(stale)
   if (expected.skipped || (!expected.id && expected.tracks.length)) throw Error(stale)
   if (!expected.id && !add.length) throw Error('No confirmed tracks to add.')
   checkAdditions(expected.tracks, add)
@@ -254,8 +363,22 @@ export async function appendPlaylistSync(
 
   if (!navigator.locks) throw Error('Use a browser with Web Locks to prevent simultaneous playlist syncs.')
 
-  async function verify() {
-    const current = await spotifySnapshot(token, signal, expected.name)
+  async function verify(previousLength?: number) {
+    const snapshot = () => spotifySnapshot(token, signal, expected.name, expected.publicId)
+    let current = await snapshot()
+    // Spotify may briefly serve the pre-append snapshot. Retry only that exact read.
+    if (
+      previousLength !== undefined &&
+      current.id === id &&
+      current.ownerId === owner &&
+      !current.skipped &&
+      current.tracks.length === previousLength &&
+      current.tracks.every((t, i) => t.id === ids[i])
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      signal.throwIfAborted()
+      current = await snapshot()
+    }
     owner ??= current.ownerId
     if (
       current.ownerId !== owner ||
@@ -269,7 +392,11 @@ export async function appendPlaylistSync(
 
   return navigator.locks.request('pass-the-set:spotify:append', { signal }, async () => {
     await verify()
-    const marker = 'pts.pending.' + (await digest([owner, expected.name.toLowerCase()]))
+    const marker =
+      'pts.pending.' +
+      (await digest(
+        expected.publicId ? [owner, 'public', expected.publicId] : [owner, expected.name.toLowerCase()],
+      ))
     const pending = localStorage.getItem(marker)
     if (pending) {
       if (!id || (pending !== 'creating' && pending !== (await digest([id, ...ids]))))
@@ -277,6 +404,10 @@ export async function appendPlaylistSync(
       localStorage.removeItem(marker)
     }
     try {
+      if (edits) {
+        await publishDetails(token, expected, edits, signal)
+        await verify()
+      }
       if (!id) {
         const created = await post(
           token,
@@ -303,8 +434,9 @@ export async function appendPlaylistSync(
           marker,
           await digest([id, ...ids, ...batch]),
         )
+        const previousLength = ids.length
         ids.push(...batch)
-        await verify()
+        await verify(previousLength)
         localStorage.removeItem(marker)
       }
       return id

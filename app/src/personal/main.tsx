@@ -245,8 +245,10 @@ function App() {
         apple={apple}
         busy={busy}
         error={error}
-        signIn={() =>
-          authorizeSpotify(client, true).catch(() => fail('Please allow tab storage and reconnect.'))
+        signIn={(publicId) =>
+          authorizeSpotify(client, true, publicId).catch(() =>
+            fail('Please allow tab storage and reconnect.'),
+          )
         }
         connect={() => (player ? connect() : prepare(spotify, developer))}
         ready={!!player}
