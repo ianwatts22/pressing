@@ -25,8 +25,8 @@ export function recordingEvidence(source: Track, snapshot: Evidence | null): Ent
     return
   const entry = snapshot.entries[0]!
   const r = entry.recording
-  const sourceCredits = songCredits(source).credits
-  const recordingCredits = songCredits(r).credits
+  const sourceCredits = songCredits(source, true).credits
+  const recordingCredits = songCredits(r, true).credits
   if (sourceCredits && recordingCredits && sourceCredits !== recordingCredits) return
   if (
     r.video ||

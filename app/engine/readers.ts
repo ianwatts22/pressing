@@ -464,6 +464,31 @@ export async function appleCandidates(
   const tracks = new Map<string, Track>()
   let incomplete = false
 
+  // Keep claims for conflict detection only. Never assemble a candidate from different responses.
+  const claims = new Map<string, Map<string, string | boolean>>()
+  function verify(track: Track, authoritative = false) {
+    const seen = claims.get(track.id) ?? new Map<string, string | boolean>()
+    claims.set(track.id, seen)
+    const artist = albumCredit(track)
+    const fields = {
+      isrc: code(track),
+      explicit: track.explicit,
+      title: words(track.title),
+      artist: words(track.artist),
+      album: words(track.album),
+      albumArtist: artist,
+      compilation: artist ? track.compilation : null,
+    }
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === null || value === '') {
+        if (authoritative && seen.has(key)) incomplete = true
+        continue
+      }
+      if (seen.has(key) && seen.get(key) !== value) incomplete = true
+      seen.set(key, value)
+    }
+  }
+
   function collect(data: unknown, expectedCode?: string) {
     if (!Array.isArray(data)) throw Error('Apple Music returned incomplete catalog results.')
     for (const entry of data) {
@@ -472,19 +497,8 @@ export async function appleCandidates(
         incomplete = true
         continue
       }
-      const prior = tracks.get(track.id)
-      if (!prior) tracks.set(track.id, track)
-      else if (
-        (code(prior) && code(track) && code(prior) !== code(track)) ||
-        (prior.explicit !== null && track.explicit !== null && prior.explicit !== track.explicit) ||
-        words(prior.title) !== words(track.title) ||
-        words(prior.artist) !== words(track.artist) ||
-        words(prior.album) !== words(track.album) ||
-        (albumCredit(prior) &&
-          albumCredit(track) &&
-          (albumCredit(prior) !== albumCredit(track) || prior.compilation !== track.compilation))
-      )
-        incomplete = true
+      verify(track)
+      if (!tracks.has(track.id)) tracks.set(track.id, track)
     }
   }
 
@@ -544,19 +558,11 @@ export async function appleCandidates(
     const details = await catalogBatch(batch, market, developer, session)
     for (const id of batch) {
       const fresh = details.get(id)
-      const before = tracks.get(id)!
       if (!fresh || !albumCredit(fresh)) {
         incomplete = true
         continue
       }
-      if (
-        (code(before) && code(before) !== code(fresh)) ||
-        (before.explicit !== null && before.explicit !== fresh.explicit) ||
-        words(before.title) !== words(fresh.title) ||
-        words(before.artist) !== words(fresh.artist) ||
-        words(before.album) !== words(fresh.album)
-      )
-        incomplete = true
+      verify(fresh, true)
       tracks.set(id, fresh)
       session.failedCatalogIds.delete(id)
     }

@@ -92,9 +92,11 @@ try {
             codeCount: aliases.length,
             label: target?.label,
             eligible: target?.canChoose,
-            partial: expanded.incomplete,
+            baselineIncomplete: original.incomplete,
+            expandedIncomplete: expanded.incomplete,
           }
           if (
+            original.incomplete ||
             expanded.incomplete ||
             !aliases.length ||
             !target ||

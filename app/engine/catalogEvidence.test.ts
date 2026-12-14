@@ -101,6 +101,13 @@ describe('independent evidence for personal review', () => {
     expect(withGuest('June', 'South (feat. Other)')).toBeUndefined()
     expect(withGuest('June', 'South')).toBeDefined()
   })
+  it('recognizes the same featured artists listed separately or as a group', () => {
+    const song = { ...source, artist: 'June;Alice;Bob', title: 'South (feat. Alice & Bob)' }
+    const recording = { ...entry.recording, artist: 'June feat. Alice & Bob' }
+    const evidence = { ...snapshot, entries: [{ ...entry, recording }] }
+    expect(recordingEvidence(song, evidence)).toBeDefined()
+    expect(recordingEvidence({ ...song, artist: 'June;Alice;Eve' }, evidence)).toBeUndefined()
+  })
   it('prefers an existing verified single and respects playlist membership', () => {
     for (const key of ['library', 'playlist']) {
       const owned = { ...library, [key]: new Set([single.id]) }

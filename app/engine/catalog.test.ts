@@ -197,3 +197,25 @@ it('skips external evidence if only the text search returns a match', async () =
   expect(related).not.toHaveBeenCalled()
   expect(result.tracks).toHaveLength(1)
 })
+
+it('compares hydration with alternate code claims even if search omitted the code', async () => {
+  const extra = 'USXYZ2500002'
+  const sparse = { ...song(2, false, ''), relationships: undefined }
+  setup(
+    { data: [song(1)] },
+    { results: { songs: { data: [sparse] } } },
+    { data: [song(2, false, extra)] },
+    { data: [song(2)] },
+  )
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true, async () => [extra])
+  expect(result.incomplete).toBe(true)
+})
+
+it('distinguishes missing album names in search from contradictory ones', async () => {
+  const sparse = song(1)
+  sparse.attributes.albumName = ''
+  setup({ data: [song(1)] }, { results: { songs: { data: [sparse] } } })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true)
+  expect(result.incomplete).toBe(false)
+  expect(result.tracks[0]?.album).toBe(source.album)
+})
