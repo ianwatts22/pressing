@@ -7,7 +7,13 @@ import type { Track } from './types'
 const spotify = 'https://api.spotify.com/v1/'
 const apple = 'https://api.music.apple.com/v1/'
 type Playlist = { id: string; name: string; artwork?: string }
-type ReadResult = { tracks: Track[]; skipped: number; degradedCatalog?: number; skippedPositions?: number[] }
+type ReadResult = {
+  skipReason?: string
+  tracks: Track[]
+  skipped: number
+  degradedCatalog?: number
+  skippedPositions?: number[]
+}
 type Progress = (n: number, total?: number, phase?: 'tracks' | 'catalog') => void
 type RecordData = Record<string, unknown>
 
@@ -302,6 +308,35 @@ function normalize(song: RecordData) {
   }
 }
 
+function spotifyEntry(song: RecordData, wrapper: RecordData): Track | string {
+  if (wrapper.is_local || song.is_local) return 'local file'
+  if (!Object.keys(song).length) return 'unavailable item'
+  const uriId =
+    typeof song.uri === 'string' ? /^spotify:track:([A-Za-z0-9]{22})$/.exec(song.uri)?.[1] : undefined
+  if (song.type !== 'track' && !(song.type == null && uriId && song.id === uriId))
+    return 'unsupported media type'
+  if (!id(song.id)) return 'missing track ID'
+  if (!song.name) return 'missing title'
+  if (!Array.isArray(song.artists) || !song.artists.some((artist) => object(artist).name))
+    return 'missing artists'
+  // Playlist track objects can carry a boolean track flag. Only pass actual track fields to the importer.
+  const { name, artists, album, explicit, external_ids, duration_ms, is_playable, restrictions } = song
+  return (
+    normalize({
+      id: song.id,
+      type: 'track',
+      name,
+      artists,
+      album,
+      explicit,
+      external_ids,
+      duration_ms,
+      is_playable,
+      restrictions,
+    }) ?? 'invalid track fields'
+  )
+}
+
 export async function spotifyTracks(
   token: string,
   playlistId: string | null,
@@ -311,17 +346,20 @@ export async function spotifyTracks(
   const path = playlistId === null ? 'me/tracks' : 'playlists/' + playlist(playlistId) + '/items'
   const tracks: Track[] = []
   let skipped = 0
+  let skipReason: string | undefined
   for await (const { rows: page, total } of pages(spotify + path + '?limit=50', auth(token), session)) {
     for (const item of page) {
       const wrapper = object(item)
       const song = object('item' in wrapper ? wrapper.item : wrapper.track)
-      const track = song.type === 'track' && !wrapper.is_local && !song.is_local ? normalize(song) : undefined
-      if (!track) skipped++
-      else tracks.push({ ...track, library: playlistId === null, inPlaylist: playlistId !== null })
+      const parsed = spotifyEntry(song, wrapper)
+      if (typeof parsed === 'string') {
+        skipped++
+        skipReason ??= parsed
+      } else tracks.push({ ...parsed, library: playlistId === null, inPlaylist: playlistId !== null })
     }
     progress(tracks.length + skipped, total, 'tracks')
   }
-  return { tracks, skipped }
+  return { tracks, skipped, skipReason }
 }
 
 async function getMarket(headers: HeadersInit, session: ReadSession) {

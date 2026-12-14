@@ -21,6 +21,7 @@ export type SpotifySnapshot = {
   description?: string
   image?: string
   tracks: Track[]
+  skipReason?: string
   skipped: number
 }
 
@@ -362,8 +363,22 @@ export async function appendPlaylistSync(
 
   if (!navigator.locks) throw Error('Use a browser with Web Locks to prevent simultaneous playlist syncs.')
 
-  async function verify() {
-    const current = await spotifySnapshot(token, signal, expected.name, expected.publicId)
+  async function verify(previousLength?: number) {
+    const snapshot = () => spotifySnapshot(token, signal, expected.name, expected.publicId)
+    let current = await snapshot()
+    // Spotify may briefly serve the pre-append snapshot. Retry only that exact read.
+    if (
+      previousLength !== undefined &&
+      current.id === id &&
+      current.ownerId === owner &&
+      !current.skipped &&
+      current.tracks.length === previousLength &&
+      current.tracks.every((t, i) => t.id === ids[i])
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      signal.throwIfAborted()
+      current = await snapshot()
+    }
     owner ??= current.ownerId
     if (
       current.ownerId !== owner ||
@@ -419,8 +434,9 @@ export async function appendPlaylistSync(
           marker,
           await digest([id, ...ids, ...batch]),
         )
+        const previousLength = ids.length
         ids.push(...batch)
-        await verify()
+        await verify(previousLength)
         localStorage.removeItem(marker)
       }
       return id

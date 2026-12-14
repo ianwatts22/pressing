@@ -4,7 +4,8 @@ export function artworkURL(template?: string) {
     const url = new URL(template.replaceAll('{w}', '640').replaceAll('{h}', '640').replaceAll('{f}', 'jpg'))
     if (
       url.protocol !== 'https:' ||
-      !url.hostname.endsWith('.mzstatic.com') ||
+      (!url.hostname.endsWith('.mzstatic.com') &&
+        !/^store-[0-9]+\.blobstore\.apple\.com$/.test(url.hostname)) ||
       url.username ||
       url.password ||
       url.port
@@ -14,6 +15,14 @@ export function artworkURL(template?: string) {
   } catch {
     return
   }
+}
+
+// Apple can renew the signed query between a preview and the write.
+export function coverIdentity(template?: string) {
+  const url = artworkURL(template)
+  if (!url) return
+  const parsed = new URL(url)
+  return parsed.hostname.endsWith('.blobstore.apple.com') ? parsed.origin + parsed.pathname : url
 }
 
 export async function coverJPEG(template: string, signal: AbortSignal) {

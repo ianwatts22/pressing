@@ -1,4 +1,4 @@
-import { coverJPEG } from './playlistCover'
+import { coverIdentity, coverJPEG } from './playlistCover'
 import { code, identity, words, isCompilation, compareCatalogRelease } from './matcher'
 import { appleDetails, applePlaylists, appleTracks, createReadSession } from './readers'
 import { rankReleases } from './releases'
@@ -93,7 +93,13 @@ export async function previewPlaylistSync(
     readSource(access, signal),
     spotifySnapshot(access.token, signal, access.name, access.publicId),
   ])
-  if (spotify.skipped || !spotify.ownerId) throw Error('Could not verify the entire Spotify playlist.')
+  if (spotify.skipped || !spotify.ownerId)
+    throw Error(
+      'Could not verify the entire Spotify playlist. Unreadable entries · ' +
+        spotify.skipped +
+        ' · ' +
+        (spotify.skipReason ?? 'unknown'),
+    )
   if (
     anchor &&
     (apple.id !== anchor.appleId || spotify.id !== anchor.spotifyId || spotify.ownerId !== anchor.ownerId)
@@ -184,7 +190,7 @@ export async function applyPlaylistSync(
     spotify.name !== access.name ||
     !spotify.ownerId ||
     current.id !== apple.id ||
-    (choices.cover && current.artwork !== apple.artwork) ||
+    (choices.cover && coverIdentity(current.artwork) !== coverIdentity(apple.artwork)) ||
     (choices.description && current.description !== apple.description) ||
     current.tracks.length !== apple.tracks.length ||
     current.tracks.some(
@@ -202,7 +208,7 @@ export async function applyPlaylistSync(
       : await appendPlaylistSync(access.token, spotify, additions, signal)
   return {
     description,
-    artwork: jpeg ? apple.artwork : undefined,
+    artwork: jpeg ? coverIdentity(apple.artwork) : undefined,
     appleId: apple.id,
     spotifyId: id,
     ownerId: spotify.ownerId,

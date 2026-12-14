@@ -368,3 +368,11 @@ it('validates both edits before publishing either field', async () => {
   ).rejects.toThrow(/cover changed/)
   expect(calls.every((c) => c.method === 'GET')).toBe(true)
 })
+
+it('rechecks the exact old snapshot after a successful append without resending tracks', async () => {
+  const { posts } = mock(me, target, page([]), {}, me, target, page([]), me, target, page([row(1)]))
+  await expect(
+    appendPlaylistSync('fixture', { ...existing, publicId, id: publicId }, [song(1)], signal()),
+  ).resolves.toBe(publicId)
+  expect(posts()).toHaveLength(1)
+})

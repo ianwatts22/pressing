@@ -1,3 +1,4 @@
+import { coverIdentity } from '../../engine/playlistCover'
 import { report } from '../../engine/operations'
 import { useEffect, useRef, useState } from 'react'
 import { Disc3, Plus, RefreshCw } from 'lucide-react'
@@ -83,7 +84,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       const poll = mode === 'poll'
       const cover = copyCover && !!result.apple.artwork && !poll
       const pendingCover =
-        poll && copyCover && result.apple.artwork && result.apple.artwork !== anchor?.artwork
+        poll && copyCover && result.apple.artwork && coverIdentity(result.apple.artwork) !== anchor?.artwork
       const wanted =
         copyDescription &&
         !!result.apple.description &&
