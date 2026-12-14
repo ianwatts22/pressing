@@ -47,10 +47,13 @@ export function phaseOf(url: URL): Phase {
   if (path.endsWith('/me') || path.endsWith('/storefront')) return 'authorize'
   return 'library'
 }
-export function retryDelay(response: Response, fallback: number) {
+export function retryAfterMs(response: Response) {
   const retry = response.headers.get('Retry-After')
   const delay = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry ?? '') - Date.now()
-  return Number.isFinite(delay) ? Math.max(0, delay) : fallback
+  return Number.isFinite(delay) ? Math.max(0, delay) : null
+}
+export function retryDelay(response: Response, fallback: number) {
+  return retryAfterMs(response) ?? fallback
 }
 
 // Share a provider cooldown between read sessions and across reloads in this tab.

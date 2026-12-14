@@ -1,6 +1,6 @@
 import type { Doc } from './_generated/dataModel'
 import type { Infer } from 'convex/values'
-import { coverage, reconcile, plan } from './dialData'
+import { coverage, reconcile, plan, syncRun } from './dialData'
 import { v } from 'convex/values'
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from './_generated/server'
 import { internal } from './_generated/api'
@@ -33,6 +33,7 @@ export const status = internalQuery({
       held: v.number(),
       size: v.number(),
       coverage: v.optional(coverage),
+      recentRuns: v.array(syncRun),
     }),
   ),
   handler: async (ctx) => {
@@ -53,6 +54,7 @@ export const status = internalQuery({
       held,
       size: row.seen.length,
       coverage: row.coverage,
+      recentRuns: row.recentRuns ?? [],
     }
   },
 })
@@ -293,6 +295,7 @@ export const finish = internalMutation({
     seen: v.optional(v.array(v.string())),
     preview: v.optional(plan),
     retryRepair: v.optional(reconcile),
+    run: v.optional(syncRun),
     attempt: v.optional(v.number()),
     coverage: v.optional(coverage),
     added: v.number(),
@@ -301,7 +304,7 @@ export const finish = internalMutation({
     outcome: v.string(),
   },
   returns: v.null(),
-  handler: async (ctx, { id, generation, retryRepair, attempt, ...result }) => {
+  handler: async (ctx, { id, generation, retryRepair, attempt, run, ...result }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.runningUntil) return null
     const enabled =
@@ -320,6 +323,14 @@ export const finish = internalMutation({
       await deferRepair(ctx, row, result.retryAt, (attempt ?? 0) + 1, retryRepair)
     await ctx.db.patch(id, {
       ...result,
+      ...(run
+        ? {
+            recentRuns: [
+              { ...run, outcome: row.pending ? 'unconfirmed' : result.outcome },
+              ...(row.recentRuns ?? []),
+            ].slice(0, 10),
+          }
+        : {}),
       preview: row.pending
         ? undefined
         : (result.preview ?? (result.outcome === 'cooldown' ? row.preview : undefined)),
