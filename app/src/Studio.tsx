@@ -34,7 +34,7 @@ class LinkError extends Component<{ children: ReactNode }, { failed: boolean }> 
     return { failed: true }
   }
   componentDidCatch() {
-    capture('share_open_failed', { result: 'network' })
+    capture('share_open_failed', { result: 'unavailable' })
   }
   render() {
     return this.state.failed ? (
@@ -114,6 +114,17 @@ export function Studio() {
     window.scrollTo(0, 0)
   }
   const link = readHash(hash)
+  const invalidShare = hash.startsWith('#listen') && !link
+  const invalidShareCaptured = useRef(false)
+  useEffect(() => {
+    if (!invalidShare) {
+      invalidShareCaptured.current = false
+      return
+    }
+    if (invalidShareCaptured.current) return
+    invalidShareCaptured.current = true
+    capture('share_open_failed', { result: 'validation' })
+  }, [invalidShare])
   const close = () => setPanel(null)
   function render(batch: Batch, shared?: SavedLink) {
     const saved = links.find((l) => l.id === shared?.id)
@@ -195,7 +206,7 @@ export function Studio() {
           <LinkError key={hash}>
             <Received link={link}>{render}</Received>
           </LinkError>
-        ) : hash.startsWith('#listen') ? (
+        ) : invalidShare ? (
           <div className="empty">Incomplete share link. Ask for the full address, including the part after #.</div>
         ) : (
           render(current)
@@ -254,7 +265,7 @@ function Workspace({
   const delta = useMemo(() => summarizeChange(original, batch.source), [original, batch.source])
   const detail = useRef<HTMLElement>(null)
   const rows = useMemo(() => plan(batch, choices), [batch, choices])
-  const lastComparison = useRef<Batch['destination'] | null>(null)
+  const lastComparison = useRef<{ destination: Batch['destination']; revision?: number } | null>(null)
   const isSet = batch.scope[1] === 'DJ set'
   const sample = batch.scope[0] === 'sample' || batch.scope[0] === 'demo-set'
   const comparing = batch.destination.length > 0
@@ -262,8 +273,13 @@ function Workspace({
   const counts = { review: 0, reuse: 0, add: 0, present: 0, skip: 0 }
   for (const row of rows) counts[row.state]++
   useEffect(() => {
-    if (!batch.destination.length || lastComparison.current === batch.destination) return
-    lastComparison.current = batch.destination
+    if (!batch.destination.length) return
+    if (
+      lastComparison.current?.destination === batch.destination &&
+      lastComparison.current.revision === shared?.revision
+    )
+      return
+    lastComparison.current = { destination: batch.destination, revision: shared?.revision }
     capture('comparison_completed', {
       kind: isSet ? 'set' : 'playlist',
       origin: sample ? 'demo' : shared ? 'shared' : 'library',

@@ -45,6 +45,18 @@ describe('analytics allowlist', () => {
     })
   })
 
+  it('skips capture safely when random IDs are unavailable', () => {
+    vi.stubEnv('VITE_POSTHOG_KEY', 'phc_test')
+    vi.stubEnv('VITE_POSTHOG_HOST', 'https://example.test')
+    vi.stubGlobal('window', {})
+    vi.stubGlobal('crypto', {})
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+
+    expect(() => capture('landing_viewed')).not.toThrow()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('sends only anonymous, explicit event data', () => {
     vi.stubEnv('VITE_POSTHOG_KEY', 'phc_test')
     vi.stubEnv('VITE_POSTHOG_HOST', 'https://example.test')
@@ -66,6 +78,7 @@ describe('analytics allowlist', () => {
     expect(body.event).toBe('share_published')
     expect(body.properties).toEqual({
       $process_person_profile: false,
+      $geoip_disable: true,
       app: 'pass-the-set',
       mode: 'sync',
       kind: 'set',

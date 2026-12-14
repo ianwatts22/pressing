@@ -55,7 +55,7 @@ const choices = {
   from: services,
   to: services,
   action: ['select', 'skip', 'clear'],
-  result: ['success', 'validation', 'storage', 'network', 'unavailable', 'too_large', 'decode', 'decrypt'],
+  result: ['success', 'validation', 'storage', 'network', 'rejected', 'unavailable', 'too_large', 'decode', 'decrypt'],
 } as const
 
 function bucket(size: number) {
@@ -88,13 +88,23 @@ let sessionId: string | undefined
 function anonymousSession() {
   if (sessionId) return sessionId
   try {
-    sessionId = sessionStorage.getItem('passtheset.analytics.session') ?? undefined
-    if (!sessionId) {
-      sessionId = crypto.randomUUID()
-      sessionStorage.setItem('passtheset.analytics.session', sessionId)
+    const stored = sessionStorage.getItem('passtheset.analytics.session')
+    if (stored && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(stored)) {
+      sessionId = stored
+      return sessionId
     }
   } catch {
+    /* Storage may be disabled. */
+  }
+  try {
     sessionId = crypto.randomUUID()
+    try {
+      sessionStorage.setItem('passtheset.analytics.session', sessionId)
+    } catch {
+      /* The ID stays in memory for this page. */
+    }
+  } catch {
+    return null
   }
   return sessionId
 }
@@ -117,24 +127,31 @@ export function capture(event: Event, details?: Details) {
   if (typeof window === 'undefined') return
   const config = endpoint()
   if (!config) return
+  const distinctId = anonymousSession()
+  if (!distinctId) return
   const body = {
     api_key: config.key,
     event,
-    distinct_id: anonymousSession(),
+    distinct_id: distinctId,
     timestamp: new Date().toISOString(),
     properties: {
       $process_person_profile: false,
+      $geoip_disable: true,
       app: 'pass-the-set',
       ...safeProperties(details),
     },
   }
-  void fetch(config.url, {
-    method: 'POST',
-    mode: 'cors',
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    keepalive: true,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  }).catch(() => {})
+  try {
+    void fetch(config.url, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).catch(() => {})
+  } catch {
+    /* Analytics cannot interrupt a user action. */
+  }
 }

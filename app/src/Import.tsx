@@ -25,13 +25,26 @@ export function Import({
     const str = (k: string) => String(data.get(k) ?? '').trim()
     const file = data.get('source') as File | null
     const target = data.get('destination') as File
+    let failure: 'validation' | 'decode' | 'too_large' = 'validation'
     try {
       if (file?.size && str('set')) throw Error('Choose a file or paste a tracklist, one at a time.')
-      const source = current?.source ?? parseTracks(file?.size ? await decodeFile(file) : str('set'))
-      if (source.length > 10000) throw Error('Use at most 10,000 tracks per playlist.')
-      const destination = target.size
-        ? parseTracks(await decodeFile(target), data.has('library') ? 'library' : 'catalog')
-        : []
+      let source: Batch['source']
+      if (current) source = current.source
+      else if (file?.size) {
+        failure = 'decode'
+        source = parseTracks(await decodeFile(file))
+        failure = 'validation'
+      } else source = parseTracks(str('set'))
+      if (source.length > 10000) {
+        failure = 'too_large'
+        throw Error('Use at most 10,000 tracks per playlist.')
+      }
+      let destination: Batch['destination'] = []
+      if (target.size) {
+        failure = 'decode'
+        destination = parseTracks(await decodeFile(target), data.has('library') ? 'library' : 'catalog')
+        failure = 'validation'
+      }
       const name = current?.name ?? (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
       open({
         name,
@@ -54,12 +67,7 @@ export function Import({
       setError(e instanceof Error ? e.message : 'Import failed. Check the files.')
       capture('playlist_import_failed', {
         origin: current ? 'library' : 'new',
-        result:
-          e instanceof Error && e.message.includes('10,000')
-            ? 'too_large'
-            : file?.size || target.size
-              ? 'decode'
-              : 'validation',
+        result: failure,
       })
     } finally {
       setBusy(false)

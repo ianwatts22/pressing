@@ -18,7 +18,7 @@ function AnalyticsPage() {
             : 'direct'
       capture('studio_opened', { origin })
     }
-  }, [location.href])
+  }, [location.pathname])
   return <Outlet />
 }
 

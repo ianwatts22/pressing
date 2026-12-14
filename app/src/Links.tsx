@@ -138,7 +138,7 @@ export function Share({ batch, omitted, links, update, close }: Common & { batch
       capture('share_failed', {
         mode,
         kind: batch.scope[1] === 'DJ set' ? 'set' : 'playlist',
-        result: 'network',
+        result: e instanceof ConvexError ? 'rejected' : 'network',
       })
     } finally {
       setPending(false)
@@ -249,7 +249,10 @@ export function Links({ links, update, close }: Common) {
         capture('share_revoked', { mode: link.mode })
       } catch (e) {
         setError(message(e))
-        capture('share_revoke_failed', { mode: link.mode, result: 'network' })
+        capture('share_revoke_failed', {
+          mode: link.mode,
+          result: e instanceof ConvexError ? 'rejected' : 'network',
+        })
         return
       }
     }
@@ -300,7 +303,7 @@ export function Received({
   const failed = useRef(false)
   useEffect(() => {
     let live = true
-    if (row === null && !failed.current) {
+    if (row === null && lastOpened.current === null && !failed.current) {
       capture('share_open_failed', { result: 'unavailable' })
       failed.current = true
     }
