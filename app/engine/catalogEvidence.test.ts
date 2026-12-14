@@ -81,11 +81,25 @@ describe('independent evidence for personal review', () => {
     expect(relatedCodes(source, confirmed)).toEqual([album.isrc])
     const result = rankForReview(source, [mix, single, album], library, confirmed)
     expect(result.map((r) => r.track.id)).toEqual(['22', '11', '33'])
-    expect(result[0]).toMatchObject({ canChoose: false, sameCode: false, recording: null })
+    expect(result[0]).toMatchObject({
+      canChoose: false,
+      sameCode: false,
+      recording: null,
+    })
     expect(result[0]!.label).toContain('review album')
     expect(result[2]!.label).toContain('compilation')
     expect([...(await releaseKeys('us', result, 'abc'))!.choices.keys()]).toEqual(['11'])
     expect(selectCorrected(source, [album], false).track).toBeUndefined()
+  })
+  it('rejects conflicting named guests, while missing credits alone are inconclusive', () => {
+    const withGuest = (artist: string, title: string) =>
+      recordingEvidence(source, {
+        ...snapshot,
+        entries: [{ ...entry, recording: { ...entry.recording, artist, title } }],
+      })
+    expect(withGuest('June feat. Other', 'South (feat. Other)')).toBeUndefined()
+    expect(withGuest('June', 'South (feat. Other)')).toBeUndefined()
+    expect(withGuest('June', 'South')).toBeDefined()
   })
   it('prefers an existing verified single and respects playlist membership', () => {
     for (const key of ['library', 'playlist']) {

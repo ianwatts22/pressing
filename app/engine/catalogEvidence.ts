@@ -1,5 +1,5 @@
 import type { Entry } from '../convex/catalogData'
-import { albumCredit, code, compareCatalogRelease, isCompilation, words } from './matcher'
+import { albumCredit, code, compareCatalogRelease, isCompilation, songCredits, words } from './matcher'
 import { normalizeEdition } from './editions'
 import { rankReleases, type Collection } from './releases'
 import type { Track } from './types'
@@ -12,8 +12,7 @@ export type Evidence = {
 }
 const primary = (artist: string) => words(artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!)
 const bonus = (title: string) => title.replace(/\s*[(\[]bonus track[)\]]\s*$/i, '')
-const baseTitle = (title: string) =>
-  words(bonus(title).replace(/\s*[(\[](?:feat(?:uring)?|ft)\.?\s+[^)\]]+[)\]]/gi, ''))
+const baseTitle = (title: string) => songCredits({ artist: '', title: bonus(title) }).title
 
 export function recordingEvidence(source: Track, snapshot: Evidence | null): Entry | undefined {
   if (
@@ -26,6 +25,9 @@ export function recordingEvidence(source: Track, snapshot: Evidence | null): Ent
     return
   const entry = snapshot.entries[0]!
   const r = entry.recording
+  const sourceCredits = songCredits(source).credits
+  const recordingCredits = songCredits(r).credits
+  if (sourceCredits && recordingCredits && sourceCredits !== recordingCredits) return
   if (
     r.video ||
     r.possiblyTruncated ||

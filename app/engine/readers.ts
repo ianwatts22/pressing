@@ -472,7 +472,19 @@ export async function appleCandidates(
         incomplete = true
         continue
       }
-      if (!tracks.has(track.id)) tracks.set(track.id, track)
+      const prior = tracks.get(track.id)
+      if (!prior) tracks.set(track.id, track)
+      else if (
+        (code(prior) && code(track) && code(prior) !== code(track)) ||
+        (prior.explicit !== null && track.explicit !== null && prior.explicit !== track.explicit) ||
+        words(prior.title) !== words(track.title) ||
+        words(prior.artist) !== words(track.artist) ||
+        words(prior.album) !== words(track.album) ||
+        (albumCredit(prior) &&
+          albumCredit(track) &&
+          (albumCredit(prior) !== albumCredit(track) || prior.compilation !== track.compilation))
+      )
+        incomplete = true
     }
   }
 

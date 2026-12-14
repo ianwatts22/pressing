@@ -45,7 +45,7 @@ export function isCompilation(track: Track, artist = albumCredit(track), album =
   return track.compilation || /^(?:various(?: artists)?|v a)$/.test(artist) || compilations.test(album)
 }
 
-function describe(track: Track) {
+export function songCredits(track: Pick<Track, 'artist' | 'title'>) {
   const [primary = '', ...guests] = track.artist.split(creditSeparator)
   const artist = words(primary)
   const title = words(
@@ -54,9 +54,12 @@ function describe(track: Track) {
       return ''
     }),
   )
-  const credits = [...new Set(guests.map(words).filter((name) => name && name !== artist))]
-    .sort()
-    .join(';')
+  const credits = [...new Set(guests.map(words).filter((name) => name && name !== artist))].sort().join(';')
+  return { artist, title, credits }
+}
+
+function describe(track: Track) {
+  const { artist, title, credits } = songCredits(track)
   const album = words(track.album)
   const version = words(track.version)
   const qualifiers = [...new Set((title + ' ' + album + ' ' + version).match(editions))].sort().join()

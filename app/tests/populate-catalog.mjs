@@ -11,7 +11,10 @@ try {
   rows = await p.evaluate(
     async ({ pairs, count }) => {
       const { developer } = await (
-        await fetch('/config', { method: 'POST', headers: { 'X-Audit': 'local' } })
+        await fetch('/config', {
+          method: 'POST',
+          headers: { 'X-Audit': 'local' },
+        })
       ).json()
       const codes = new Set()
       for (const [album] of pairs) {
@@ -33,18 +36,20 @@ try {
 const counts = {}
 for (const code of rows) {
   if (!/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(code)) throw Error('Expected public ISRC')
-  const state = JSON.parse(
-    execFileSync(
-      'pnpm',
-      ['exec', 'convex', 'run', '--prod', 'catalog:refresh', JSON.stringify({ isrc: code })],
-      { encoding: 'utf8', timeout: 90000 },
-    ),
-  )
-  counts[state.status] = (counts[state.status] || 0) + 1
-  console.log(JSON.stringify(counts))
-  if (state.status === 'retry') {
+  for (let attempt = 1; ; attempt++) {
+    const state = JSON.parse(
+      execFileSync(
+        'pnpm',
+        ['exec', 'convex', 'run', '--prod', 'catalog:refresh', JSON.stringify({ isrc: code })],
+        { encoding: 'utf8', timeout: 90000 },
+      ),
+    )
+    counts[state.status] = (counts[state.status] || 0) + 1
+    console.log(JSON.stringify(counts))
+    if (['cached', 'updated', 'not_found', 'ambiguous'].includes(state.status)) break
     const delay = state.retryAt - Date.now()
-    if (delay > 30000) break
-    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay + 100))
+    if (state.status !== 'retry' || attempt >= 3 || !Number.isFinite(delay) || delay > 30000)
+      throw Error(`Catalog population incomplete at ${code} (${state.status}). Rerun to resume.`)
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, delay) + 100))
   }
 }

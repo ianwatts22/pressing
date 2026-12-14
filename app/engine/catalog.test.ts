@@ -175,3 +175,25 @@ it('looks up alternate codes only after Apple confirms the original code, preser
   expect(calls[3]![0].searchParams.get('filter[isrc]')).toBe(extra)
   expect(calls[3]![1].headers).toEqual({ Authorization: 'Bearer developer' })
 })
+
+it('blocks preferences when two code lookups claim the same Apple ID', async () => {
+  const extra = 'USXYZ2500002'
+  setup({ data: [song(1)] }, { results: {} }, { data: [song(1, false, extra)] })
+  const result = await appleCandidates(
+    source,
+    'developer',
+    'listener',
+    createReadSession(),
+    true,
+    async () => [extra],
+  )
+  expect(result.incomplete).toBe(true)
+  expect(result.tracks).toHaveLength(1)
+})
+it('skips external evidence if only the text search returns a match', async () => {
+  const related = vi.fn(async () => [])
+  setup({ data: [] }, { results: { songs: { data: [song(1)] } } })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true, related)
+  expect(related).not.toHaveBeenCalled()
+  expect(result.tracks).toHaveLength(1)
+})

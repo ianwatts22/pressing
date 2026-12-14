@@ -6,7 +6,14 @@ import { chromium } from '@playwright/test'
 const modules = await build({
   configFile: false,
   logLevel: 'silent',
-  build: { write: false, lib: { entry: 'live-verify', formats: ['iife'], name: 'ReleaseVerification' } },
+  build: {
+    write: false,
+    lib: {
+      entry: 'live-verify',
+      formats: ['iife'],
+      name: 'ReleaseVerification',
+    },
+  },
   plugins: [
     {
       name: 'entry',
@@ -45,7 +52,10 @@ try {
     await p.evaluate(
       async ({ pairs, compare, recovery, baselineSize }) => {
         const { developer } = await (
-          await fetch('/config', { method: 'POST', headers: { 'X-Audit': 'local' } })
+          await fetch('/config', {
+            method: 'POST',
+            headers: { 'X-Audit': 'local' },
+          })
         ).json()
         const { parseTracks, rankReleases, rankForReview, recordingEvidence, relatedCodes } =
           ReleaseVerification
@@ -61,19 +71,16 @@ try {
           const { createReadSession, appleCandidates } = ReleaseVerification
           const song = (await get('songs/1684998760')).data[0]
           const [source] = parseTracks(JSON.stringify([song]))
-          const entry = recordingEvidence(source, await window.readEvidence(source.isrc))
-          const aliases = relatedCodes(source, entry)
+          let entry
+          let aliases = []
           const session = createReadSession()
           session.storefront = Promise.resolve('us')
           const original = await appleCandidates(source, developer, undefined, session, true)
-          const expanded = await appleCandidates(
-            source,
-            developer,
-            undefined,
-            session,
-            true,
-            async () => aliases,
-          )
+          const expanded = await appleCandidates(source, developer, undefined, session, true, async () => {
+            entry = recordingEvidence(source, await window.readEvidence(source.isrc))
+            aliases = relatedCodes(source, entry)
+            return aliases
+          })
           const collection = { library: new Set(), playlist: new Set() }
           const before = rankReleases(source, original.tracks, collection, true)
           const after = rankForReview(source, expanded.tracks, collection, entry)
@@ -87,11 +94,25 @@ try {
             eligible: target?.canChoose,
             partial: expanded.incomplete,
           }
-          if (!target || target.canChoose || !target.label.includes('MusicBrainz links'))
+          if (
+            expanded.incomplete ||
+            !aliases.length ||
+            !target ||
+            target.canChoose ||
+            !target.label.includes('MusicBrainz links')
+          )
             throw Error(JSON.stringify(report))
           return report
         }
-        const result = { tested: 0, top: 0, eligible: 0, incorrect: 0, unrated: 0, unpaired: 0, byAlbum: [] }
+        const result = {
+          tested: 0,
+          top: 0,
+          eligible: 0,
+          incorrect: 0,
+          unrated: 0,
+          unpaired: 0,
+          byAlbum: [],
+        }
         async function album(id) {
           const [a] = (await get('albums/' + id)).data
           return a.relationships.tracks.data
