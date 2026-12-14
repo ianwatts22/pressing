@@ -279,20 +279,21 @@ export function applePlaylists(
 export async function appleDetails(
   developer: string,
   user: string,
-  id: string,
+  playlistId: string,
   name: string,
   session: ReadSession,
 ) {
   const data = await session.apple.request(
-    new URL(apple + 'me/library/playlists/' + playlist(id)),
+    new URL(apple + 'me/library/playlists/' + playlist(playlistId)),
     auth(developer, user),
   )
   const row = object(Array.isArray(data.data) && data.data.length === 1 ? data.data[0] : null)
   const attrs = object(row.attributes)
-  if (row.id !== id || attrs.name !== name) throw Error('Apple playlist changed. Preview again.')
+  if (row.id !== playlistId || attrs.name !== name) throw Error('Apple playlist changed. Preview again.')
   const text = typeof attrs.description === 'string' ? attrs.description : object(attrs.description).standard
   const url = object(attrs.artwork).url
   return {
+    sharedId: id(object(attrs.playParams).globalId),
     description: typeof text === 'string' && text.trim() ? text.trim() : undefined,
     artwork: typeof url === 'string' && url ? url : undefined,
   }
@@ -362,7 +363,7 @@ export async function spotifyTracks(
   return { tracks, skipped, skipReason }
 }
 
-async function getMarket(headers: HeadersInit, session: ReadSession) {
+export async function getMarket(headers: HeadersInit, session: ReadSession) {
   const storefront = await session.apple.request(new URL(apple + 'me/storefront'), headers)
   const market = Array.isArray(storefront.data) ? id(object(storefront.data[0]).id) : ''
   if (!/^[a-z]{2}$/.test(market)) throw Error('Apple Music did not return a storefront.')
@@ -553,9 +554,7 @@ export async function appleCandidates(
 
   // An ID lookup is authoritative for the entire catalog row. Never combine
   // the search result's old rating or ISRC with a different release's credits.
-  const missing = [...tracks.values()]
-    .filter((t) => !albumCredit(t) || !t.album.trim())
-    .map((t) => t.id)
+  const missing = [...tracks.values()].filter((t) => !albumCredit(t) || !t.album.trim()).map((t) => t.id)
   for (let start = 0; start < missing.length; start += 100) {
     const batch = missing.slice(start, start + 100)
     const details = await catalogBatch(batch, market, developer, session)
@@ -610,4 +609,33 @@ export async function appleTracks(
   }
   const degradedCatalog = await enrichApple(tracks, developer, headers, session, progress)
   return { tracks, skipped, degradedCatalog, skippedPositions }
+}
+
+// A shared playlist only needs a developer token. Never send the listener's token off device.
+export async function sharedTracks(developer: string, market: string, sharedId: string, signal: AbortSignal) {
+  if (!/^[a-z]{2}$/.test(market) || !/^pl\.[\w-]+$/.test(sharedId)) throw Error('Invalid Apple playlist')
+  const session = createReadSession(signal)
+  session.storefront = Promise.resolve(market)
+  const tracks: Track[] = []
+  const path = apple + 'catalog/' + market + '/playlists/' + sharedId + '/tracks?limit=100'
+  for await (const { rows } of pages(path, auth(developer), session)) {
+    for (const row of rows) {
+      const track = catalogTrack(row)
+      if (!track || tracks.length >= 5000) throw Error('Unsupported Apple playlist entry')
+      tracks.push(track)
+    }
+  }
+  return tracks
+}
+
+export async function enrichSharedTracks(
+  tracks: Track[],
+  developer: string,
+  market: string,
+  signal: AbortSignal,
+) {
+  const session = createReadSession(signal)
+  session.storefront = Promise.resolve(market)
+  const missing = await enrichApple(tracks, developer, auth(developer), session, () => {})
+  if (missing) throw Error('Missing Apple metadata')
 }

@@ -10,7 +10,10 @@ async function runPrivate(name, args) {
   const { stdout } = await promisify(execFile)(
     'pnpm',
     ['exec', 'convex', 'run', '--prod', name, JSON.stringify(args)],
-    { cwd: fileURLToPath(new URL('.', import.meta.url)), timeout: 45000 },
+    {
+      cwd: fileURLToPath(new URL('.', import.meta.url)),
+      timeout: name === 'dialRunner:enroll' ? 110000 : 45000,
+    },
   )
   return stdout.trim() ? JSON.parse(stdout) : null
 }
@@ -37,6 +40,65 @@ async function preference(req, res) {
   }
   res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ result }))
 }
+async function daily(req, res) {
+  const end = (status) => res.writeHead(status).end()
+  if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
+    return end(403)
+  let body = ''
+  req.setEncoding('utf8')
+  for await (const part of req) {
+    body += part
+    if (body.length > 24000) return end(413)
+  }
+  const { command, source, market, target, grant, fingerprint, lease } = JSON.parse(body)
+  let result
+  switch (command) {
+    case 'status':
+      result = await runPrivate('daily:status', {})
+      break
+    case 'key':
+      result = await runPrivate('dialRunner:publicKey', {})
+      break
+    case 'enroll':
+      if (
+        typeof grant !== 'string' ||
+        !/^[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/.test(grant) ||
+        !/^[a-z]{2}$/.test(market) ||
+        !/^pl\.[\w-]{1,160}$/.test(source) ||
+        !/^[a-zA-Z0-9]{22}$/.test(target) ||
+        !/^[a-f0-9]{64}$/.test(fingerprint)
+      )
+        return end(400)
+      result = await runPrivate('dialRunner:enroll', {
+        source,
+        market,
+        target,
+        grant,
+        fingerprint,
+      })
+      break
+    case 'reserve':
+      if (!/^[a-zA-Z0-9]{22}$/.test(target)) return end(400)
+      result = await runPrivate('daily:reserve', { target })
+      break
+    case 'release':
+      if (!/^[a-zA-Z0-9]{1,64}$/.test(lease)) return end(400)
+      result = await runPrivate('daily:release', { lease })
+      break
+    case 'sync':
+      result = await runPrivate('daily:request', { manual: true })
+      break
+    case 'pause':
+    case 'resume':
+    case 'disconnect':
+      result = await runPrivate('daily:control', { command })
+      break
+    default:
+      return end(400)
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ result }))
+}
+
 async function issue() {
   const token = await runPrivate('musicKit:localDeveloperToken', {})
   if (typeof token !== 'string' || token.split('.').length !== 3) throw Error('MusicKit unavailable')
@@ -54,7 +116,12 @@ function developer() {
   }
   return pending
 }
-const types = { html: 'text/html', css: 'text/css', js: 'text/javascript', woff2: 'font/woff2' }
+const types = {
+  html: 'text/html',
+  css: 'text/css',
+  js: 'text/javascript',
+  woff2: 'font/woff2',
+}
 createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -66,6 +133,7 @@ createServer(async (req, res) => {
   if (req.headers.host !== '127.0.0.1:4357' || !req.url?.startsWith('/')) return end(403)
   const path = req.url.split('?')[0]
   try {
+    if (path === '/daily') return await daily(req, res)
     if (path === '/catalog') {
       if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
         return end(403)

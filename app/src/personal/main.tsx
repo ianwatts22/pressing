@@ -3,6 +3,8 @@ import { report } from '../../engine/operations'
 import { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { siSpotify, siApplemusic } from 'simple-icons'
+import { DailySync } from './DailySync'
+import { dailyCallback } from './auth'
 import { PlaylistSync } from './PlaylistSync'
 import { isPlaylistSyncCallback, authorizeSpotify, exchange, musicKit } from './auth'
 import { ArrowRight, Check, Disc3, LockKeyhole, RefreshCw, X, ChevronDown } from 'lucide-react'
@@ -21,7 +23,8 @@ import './personal.css'
 startMonitoring()
 const callback = location.pathname === '/auth/spotify/callback' ? new URLSearchParams(location.search) : null
 const sync = callback ? isPlaylistSyncCallback() : new URLSearchParams(location.search).get('sync') === '1'
-if (callback) history.replaceState(null, '', sync ? '/?sync=1' : '/')
+const daily = callback ? dailyCallback() : new URLSearchParams(location.search).get('daily') === '1'
+if (callback) history.replaceState(null, '', daily ? '/?daily=1' : sync ? '/?sync=1' : '/')
 type Playlist = { name: string; id: string }
 type Kit = Awaited<ReturnType<typeof musicKit>>
 
@@ -237,6 +240,19 @@ function App() {
     fail('')
     note('')
   }
+  if (daily)
+    return (
+      <DailySync
+        client={client}
+        developer={developer}
+        spotify={!!spotify}
+        apple={apple}
+        busy={busy}
+        error={error}
+        connect={() => (player ? connect() : prepare(spotify, developer))}
+        ready={!!player}
+      />
+    )
   if (sync)
     return (
       <PlaylistSync

@@ -105,9 +105,37 @@ export async function previewPlaylistSync(
     (apple.id !== anchor.appleId || spotify.id !== anchor.spotifyId || spotify.ownerId !== anchor.ownerId)
   )
     throw Error('The connected playlists changed. Preview again.')
+  const changes = await matchNewTracks(apple.tracks, spotify, access.token, signal, progress, anchor?.seen)
+  const plan: Plan = { apple, spotify, changes }
+  if (!anchor && access.publicId && apple.artwork) {
+    try {
+      plan.jpeg = await coverJPEG(apple.artwork, signal)
+    } catch {
+      signal.throwIfAborted()
+      const source = URL.parse(apple.artwork)
+      const host = source?.hostname
+      const label =
+        host &&
+        (host.endsWith('.apple.com') || host.endsWith('.mzstatic.com') || host.endsWith('.icloud.com'))
+          ? host
+          : 'this Apple artwork source'
+      plan.coverNotice = 'No usable image from ' + label + '. Spotify artwork stays unchanged.'
+    }
+  }
+  return plan
+}
+
+export async function matchNewTracks(
+  tracks: Track[],
+  spotify: SpotifySnapshot,
+  token: string,
+  signal: AbortSignal,
+  progress: (n: number, total: number) => void = () => {},
+  previous?: Set<string>,
+) {
   const seen = new Map(spotify.tracks.map((t) => [code(t), t]))
   const titles = new Set(spotify.tracks.map(titleKey))
-  const pending = apple.tracks.filter((t) => !anchor?.seen.has(t.id))
+  const pending = tracks.filter((t) => !previous?.has(t.id))
   const changes: Change[] = []
   for (const source of pending) {
     signal.throwIfAborted()
@@ -135,7 +163,7 @@ export async function previewPlaylistSync(
       changes.push({ source, status: 'review', reason })
       continue
     }
-    const candidates = await spotifyMatches(access.token, source, signal)
+    const candidates = await spotifyMatches(token, source, signal)
     const pick = choosePlaylistSync(source, candidates)
     if (!pick) {
       const exact = candidates.filter((t) => code(t) === key)
@@ -156,23 +184,7 @@ export async function previewPlaylistSync(
       reason: source.explicit === null ? 'Exact album · Apple unrated · Spotify non-explicit' : undefined,
     })
   }
-  const plan: Plan = { apple, spotify, changes }
-  if (!anchor && access.publicId && apple.artwork) {
-    try {
-      plan.jpeg = await coverJPEG(apple.artwork, signal)
-    } catch {
-      signal.throwIfAborted()
-      const source = URL.parse(apple.artwork)
-      const host = source?.hostname
-      const label =
-        host &&
-        (host.endsWith('.apple.com') || host.endsWith('.mzstatic.com') || host.endsWith('.icloud.com'))
-          ? host
-          : 'this Apple artwork source'
-      plan.coverNotice = 'No usable image from ' + label + '. Spotify artwork stays unchanged.'
-    }
-  }
-  return plan
+  return changes
 }
 
 export type DetailChoices = { description?: boolean; cover?: boolean }
@@ -214,4 +226,17 @@ export async function applyPlaylistSync(
     ownerId: spotify.ownerId,
     seen: new Set(apple.tracks.map((t) => t.id)),
   }
+}
+
+// Confirm playlist identity only. Existing tracks are never candidates for a write.
+export function startingPlaylist(library: Track[], shared: Track[]) {
+  if (!library.length || library.length !== shared.length) return false
+  const title = (t: Track) => words(t.title.split('(')[0]!)
+  let exact = 0
+  for (const [i, track] of library.entries()) {
+    const other = shared[i]!
+    if (track.id === other.id) exact++
+    else if (code(track) || !title(track) || title(track) !== title(other)) return false
+  }
+  return exact / library.length >= 0.95
 }

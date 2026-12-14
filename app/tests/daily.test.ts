@@ -1,0 +1,241 @@
+import { startingPlaylist } from '../engine/sync'
+import { it, expect, vi, afterEach } from 'vitest'
+import { convexTest } from 'convex-test'
+import { createHash, generateKeyPairSync } from 'node:crypto'
+import { internal } from '../convex/_generated/api'
+import schema from '../convex/schema'
+import { encryptedGrant, exchange } from '../src/personal/auth'
+const modules = import.meta.glob('../convex/**/*.ts')
+const target = 'x'.repeat(22)
+const binding = { target, market: 'us', source: 'pl.u-test' }
+const daily = internal.daily
+const runner = internal.dialRunner
+const key = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  .privateKey.export({ type: 'pkcs8', format: 'der' })
+  .toString('base64')
+const ec = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  .privateKey.export({ type: 'pkcs8', format: 'pem' })
+  .toString()
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
+async function setup() {
+  vi.useFakeTimers()
+  vi.stubEnv('DIAL_ENCRYPTION_KEY', key)
+  vi.stubEnv('APPLE_MUSIC_TEAM_ID', 'demo')
+  vi.stubEnv('APPLE_MUSIC_KEY_ID', 'demo')
+  vi.stubEnv('APPLE_MUSIC_PRIVATE_KEY', ec)
+  const t = convexTest(schema, modules)
+  const fixture = {
+    owner: 'me',
+    source: ['11'],
+    dest: ['11'],
+    calls: [] as string[],
+    writes: 0,
+    timeout: false,
+    limited: false,
+    losePlayback: false,
+    explicit: true,
+    rotations: 0,
+  }
+  const apple = (id: string) => ({
+    id,
+    type: 'songs',
+    attributes: {
+      playParams:
+        fixture.losePlayback && fixture.calls.filter((p) => p.endsWith('/tracks')).length > 1
+          ? undefined
+          : { id },
+      artistName: 'Joy',
+      name: 'Hello ' + id,
+      albumName: 'Seasons',
+      isrc: 'USAAA24000' + id,
+      durationInMillis: 200000,
+      contentRating: 'explicit',
+    },
+    relationships: { albums: { data: [{ attributes: { artistName: 'Joy', isCompilation: false } }] } },
+  })
+  const track = (id: string) => ({
+    id,
+    type: 'track',
+    name: 'Hello ' + id,
+    artists: [{ name: 'Joy' }],
+    external_ids: { isrc: 'USAAA24000' + id },
+    album: { name: 'Seasons', album_type: 'album', artists: [{ name: 'Joy' }] },
+    explicit: fixture.explicit,
+    duration_ms: 200000,
+  })
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k: string) =>
+      k === 'pts.publicId'
+        ? target
+        : JSON.stringify({
+            sync: true,
+            daily: true,
+            state: 'ok',
+            at: Date.now(),
+            verifier: 'pkce',
+            publicId: target,
+          }),
+    removeItem: () => {},
+  })
+  vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit) => {
+    const u = new URL(input)
+    const p = u.pathname
+    fixture.calls.push(p)
+    const ok = (data: unknown) => Response.json(data)
+    if (p === '/api/token') {
+      const body = init.body as URLSearchParams
+      if (body.get('grant_type') === 'refresh_token') {
+        if (body.get('refresh_token') !== 'test-refresh-' + fixture.rotations)
+          return new Response(null, { status: 401 })
+        fixture.rotations++
+      }
+      return ok({
+        access_token: 'token',
+        refresh_token: 'test-refresh-' + fixture.rotations,
+        scope: 'playlist-modify-public',
+      })
+    }
+    if (p === '/v1/catalog/us/playlists/pl.u-test/tracks') {
+      if (fixture.limited) return new Response(null, { status: 429, headers: { 'Retry-After': '3600' } })
+      return ok({ data: fixture.source.map(apple) })
+    }
+    if (p === '/v1/catalog/us/songs') return ok({ data: [apple('12')] })
+    if (p === '/v1/me') return ok({ id: 'me' })
+    if (p === '/v1/playlists/' + target)
+      return ok({
+        id: target,
+        public: true,
+        collaborative: false,
+        owner: { id: fixture.owner },
+        name: 'dial',
+        description: '',
+        images: [],
+      })
+    if (p === '/v1/search') return ok({ tracks: { items: [track('12')] } })
+    if (p === '/v1/playlists/' + target + '/items') {
+      if (init.method === 'POST') {
+        fixture.writes++
+        if (fixture.timeout) throw Error('lost response')
+        if (JSON.parse(String(init.body)).uris.join() !== 'spotify:track:12') throw Error('Wrong addition')
+        fixture.dest.push('12')
+        return ok({})
+      }
+      return ok({
+        items: fixture.dest.map((id) => ({ item: track(id) })),
+        offset: 0,
+        total: fixture.dest.length,
+        next: null,
+      })
+    }
+    throw Error('Unexpected request ' + p)
+  })
+  await exchange('client', new URLSearchParams('state=ok&code=fake'), true)
+  const grant = await encryptedGrant('client', await t.action(runner.publicKey, {}))
+  const fingerprint = createHash('sha256').update(JSON.stringify(fixture.source)).digest('hex')
+  expect(await t.action(runner.enroll, { ...binding, grant, fingerprint })).toBe('connected')
+  fixture.calls = []
+  const request = () => t.mutation(daily.request, { manual: true })
+  const status = () => t.query(daily.status, {})
+  async function run() {
+    expect(await request()).toBe('queued')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    return status()
+  }
+  return { t, fixture, request, status, run }
+}
+it('skips Spotify and full libraries when unchanged and shares a single lease across triggers', async () => {
+  const { t, fixture, request, status } = await setup()
+  expect(await t.mutation(daily.request, { manual: false })).toBe('recent')
+  vi.advanceTimersByTime(86400000)
+  expect(await t.mutation(daily.request, { manual: false })).toBe('queued')
+  expect(await request()).toBe('busy')
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(await status()).toMatchObject({ outcome: 'unchanged', enabled: true, running: false })
+  expect(fixture.calls).toEqual(['/v1/catalog/us/playlists/pl.u-test/tracks'])
+  expect(JSON.stringify(await status())).not.toContain('grant')
+})
+it('only appends verified new tracks once, confirms order and stores a rotated grant', async () => {
+  const { fixture, run } = await setup()
+  fixture.source.push('12')
+  expect(await run()).toMatchObject({ outcome: 'verified', size: 2, added: 1 })
+  expect(fixture.dest).toEqual(['11', '12'])
+  expect(await run()).toMatchObject({ outcome: 'unchanged' })
+  fixture.source.push('13')
+  expect(await run()).toMatchObject({ outcome: 'verified', held: 1, added: 0 })
+  expect(fixture.writes).toBe(1)
+  expect(fixture.rotations).toBe(3)
+})
+it('never retries an uncertain write, including after resume', async () => {
+  const { t, fixture, run, request } = await setup()
+  fixture.source.push('12')
+  fixture.timeout = true
+  expect(await run()).toMatchObject({ pending: true, enabled: false, outcome: 'unconfirmed', size: 1 })
+  expect(await t.mutation(daily.control, { command: 'resume' })).toBe(false)
+  expect(await request()).toBe('paused')
+  expect(fixture.writes).toBe(1)
+})
+it('refuses another owner and never promotes uncertain versions', async () => {
+  const { fixture, run } = await setup()
+  fixture.source.push('12')
+  fixture.owner = 'different'
+  expect((await run())?.size).toBe(1)
+  fixture.owner = 'me'
+  fixture.explicit = false
+  expect(await run()).toMatchObject({ held: 1, added: 0 })
+  expect(fixture.writes).toBe(0)
+})
+it('persists rate limits for manual checks and supports pause, resume, and disconnect', async () => {
+  const { t, fixture, run, request, status } = await setup()
+  fixture.limited = true
+  expect(await run()).toMatchObject({ outcome: 'cooldown' })
+  expect(await request()).toBe('cooldown')
+  expect(await t.mutation(daily.control, { command: 'pause' })).toBe(true)
+  expect(await request()).toBe('paused')
+  expect(await t.mutation(daily.control, { command: 'resume' })).toBe(true)
+  expect(await request()).toBe('cooldown')
+  await t.mutation(daily.control, { command: 'disconnect' })
+  expect(await status()).toBeNull()
+})
+it('requires a consistent starting order and only tolerates missing metadata on existing entries', () => {
+  const tracks = Array.from({ length: 20 }, (_, i) => ({
+    id: String(i),
+    isrc: '',
+    title: 'Song ' + i,
+  })) as import('../engine/types').Track[]
+  const shared = tracks.map((t) => ({ ...t }))
+  shared[0]!.id = 'another'
+  shared[0]!.title = 'Song 0 (Extended)'
+  expect(startingPlaylist(tracks, shared)).toBe(true)
+  expect(startingPlaylist(tracks, [...shared].reverse())).toBe(false)
+  expect(startingPlaylist(tracks, shared.slice(1))).toBe(false)
+  tracks[0]!.isrc = 'USAAA2400001'
+  expect(startingPlaylist(tracks, shared)).toBe(false)
+})
+it('rechecks availability at the write boundary', async () => {
+  const { fixture, run } = await setup()
+  fixture.source.push('12')
+  fixture.losePlayback = true
+  expect(await run()).toMatchObject({ enabled: false, outcome: 'changed' })
+  expect(fixture.writes).toBe(0)
+})
+it('holds oversized batches until explicitly reset', async () => {
+  const { fixture, t, run } = await setup()
+  fixture.source.push(...Array.from({ length: 26 }, (_, i) => String(i + 12)))
+  expect(await run()).toMatchObject({ enabled: false, outcome: 'batch' })
+  expect(await t.mutation(daily.control, { command: 'resume' })).toBe(false)
+  expect(fixture.writes).toBe(0)
+})
+it('excludes browser appends to the enrolled playlist and blocks overlapping enrollment', async () => {
+  const { t } = await setup()
+  expect(await t.mutation(daily.reserve, { target })).toBeNull()
+  await t.mutation(daily.control, { command: 'disconnect' })
+  const lease = await t.mutation(daily.reserve, { target })
+  expect(lease).toBeTruthy()
+  expect(await t.mutation(daily.connect, { ...binding, owner: 'me', grant: 'mock', seen: [] })).toBe(false)
+  await t.mutation(daily.release, { lease: lease! })
+  expect(await t.mutation(daily.connect, { ...binding, owner: 'me', grant: 'mock', seen: [] })).toBe(true)
+})

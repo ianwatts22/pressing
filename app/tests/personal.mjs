@@ -7,7 +7,8 @@ const browser = await chromium.launch(
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
   const base = 'http://127.0.0.1:4357'
-  let writes = 0
+  let writes = 0,
+    manual = 0
   let scope = 'user-library-read playlist-read-private'
   const track = {
     duration_ms: 205000,
@@ -75,6 +76,25 @@ try {
       return ok({ status: 1 })
     }
     if (url.origin === base) {
+      if (url.pathname === '/daily') {
+        const { command } = req.postDataJSON()
+        if (command === 'reserve') return ok({ result: 'reservation' })
+        if (command === 'release') return ok({ result: null })
+        if (command === 'sync') {
+          manual++
+          return ok({ result: 'queued' })
+        }
+        expect(command).toBe('status')
+        return ok({
+          result: {
+            target: 'x'.repeat(22),
+            enabled: true,
+            checkedAt: Date.now(),
+            outcome: manual ? 'unchanged' : 'connected',
+            size: 109,
+          },
+        })
+      }
       if (url.pathname === '/catalog') {
         expect(req.postData()).toBe('USAAA2400001')
         return ok({
@@ -338,6 +358,10 @@ try {
   await expect(page.getByText(/Description verified.*Cover accepted/)).toBeVisible()
   expect(edits).toEqual(['description', 'cover', 'tracks'])
   expect(writes).toBe(2)
+  await page.goto(base + '/?daily=1')
+  await page.getByRole('button', { name: 'Sync now' }).click()
+  await expect(page.getByText(/No new Apple tracks/)).toBeVisible()
+  expect(manual).toBe(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   console.log(
     'Passed simulated consent, invalid state, read-only requests, parallel reads, cancellation, local export, compilation and playlist cleanup preview on mobile.',
