@@ -1,0 +1,136 @@
+@import '@fontsource-variable/archivo';
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: auto;
+  width: min(910px, 90%);
+  font:
+    16px/1.5 'Archivo Variable',
+    sans-serif;
+  color: #201f1c;
+  background: #f8f6ee;
+  padding-bottom: 90px;
+}
+header,
+.actions,
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+  padding: 26px 0;
+  border-bottom: 1px solid #ccc8bc;
+  font-size: 23px;
+  letter-spacing: -0.04em;
+}
+header span,
+small {
+  font: 600 12px/1.5 monospace;
+  display: block;
+  color: #615e56;
+  letter-spacing: 0;
+}
+header span {
+  color: #146048;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+h1 {
+  margin: 60px 0 16px;
+  letter-spacing: -0.065em;
+  font-size: clamp(44px, 8vw, 86px);
+  line-height: 1;
+}
+p {
+  max-width: 660px;
+  color: #56534c;
+}
+h2 {
+  letter-spacing: -0.045em;
+  margin: 0 0 17px;
+}
+svg {
+  width: 26px;
+  height: 26px;
+}
+.connections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(275px, 100%), 1fr));
+  gap: 14px;
+  margin: 30px 0 18px;
+}
+.connections > div {
+  padding: 22px;
+  border: 1px solid #cecabe;
+  border-radius: 14px;
+  min-width: 0;
+  background: #fffef9;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  border-radius: 9px;
+  padding: 12px 15px;
+  border: 1px solid #d7d4cb;
+  background: #fffef9;
+}
+button {
+  background: #211f1c;
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+  border-color: transparent;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.connections button,
+select,
+input {
+  width: 100%;
+}
+button.light,
+button[aria-pressed='false'] {
+  color: #201f1c;
+  background: transparent;
+  border-color: #cecabe;
+}
+button:enabled:hover {
+  background: #fb6846;
+  color: #211f1c;
+}
+.actions {
+  margin: 22px 0;
+}
+article,
+#report {
+  border-top: 1px solid #d7d4ca;
+  padding-top: 26px;
+  margin-top: 25px;
+  overflow-wrap: anywhere;
+}
+article strong {
+  color: #a2321c;
+}
+article > small,
+article > div {
+  margin-top: 9px;
+}
+a {
+  color: #146048;
+  font-weight: 600;
+}
+[role='status'] {
+  color: #146048;
+  font-weight: 660;
+}
+[role='alert'] {
+  color: #9f3422;
+}

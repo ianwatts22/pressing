@@ -1,0 +1,57 @@
+import { createServer } from 'node:http'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+const origin = 'http://127.0.0.1:4357'
+const clientId = process.env.VITE_SPOTIFY_CLIENT_ID
+if (!clientId) throw Error('Set VITE_SPOTIFY_CLIENT_ID to your registered Spotify client ID')
+async function issue() {
+  const { stdout } = await promisify(execFile)(
+    'pnpm',
+    ['exec', 'convex', 'run', '--prod', 'musicKit:localDeveloperToken', '{}'],
+    { cwd: fileURLToPath(new URL('.', import.meta.url)), timeout: 45000 },
+  )
+  const token = JSON.parse(stdout)
+  if (typeof token !== 'string' || token.split('.').length !== 3) throw Error('MusicKit unavailable')
+  return token
+}
+let pending,
+  expires = 0
+function developer() {
+  if (!pending || Date.now() >= expires) {
+    expires = Date.now() + 45 * 60 * 1000
+    pending = issue().catch(() => {
+      pending = null
+      throw Error('MusicKit unavailable')
+    })
+  }
+  return pending
+}
+const types = { html: 'text/html', css: 'text/css', js: 'text/javascript', woff2: 'font/woff2' }
+createServer(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+  const end = (status) => res.writeHead(status).end()
+  if (req.headers.host !== '127.0.0.1:4357' || !req.url?.startsWith('/')) return end(403)
+  const path = req.url.split('?')[0]
+  try {
+    if (path === '/config') {
+      if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
+        return end(403)
+      return res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ clientId, developer: await developer() }))
+    }
+    if (req.method !== 'GET') return end(405)
+    const file = path === '/' || path === '/auth/spotify/callback' ? '/index.html' : path
+    if (file !== '/index.html' && !/^\/assets\/[a-zA-Z0-9_.-]+\.(js|css|woff2)$/.test(file)) return end(404)
+    const content = await readFile(new URL('./dist/personal' + file, import.meta.url))
+    res.writeHead(200, { 'Content-Type': types[file.split('.').pop()] }).end(content)
+  } catch {
+    end(503)
+  }
+}).listen(4357, '127.0.0.1', () => console.log('Pass the Set personal audit at ' + origin))

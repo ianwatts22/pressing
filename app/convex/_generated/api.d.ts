@@ -9,6 +9,7 @@
  */
 
 import type * as adjudicate from "../adjudicate.js";
+import type * as musicKit from "../musicKit.js";
 import type * as shares from "../shares.js";
 
 import type {
@@ -19,6 +20,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   adjudicate: typeof adjudicate;
+  musicKit: typeof musicKit;
   shares: typeof shares;
 }>;
 

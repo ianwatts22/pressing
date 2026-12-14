@@ -1,0 +1,86 @@
+const storageKey = 'pass-the-set.spotify.pending'
+const redirect = 'http://127.0.0.1:4357/auth/spotify/callback'
+const scopes = ['user-library-read', 'playlist-read-private']
+function base64url(input: Uint8Array) {
+  return btoa(String.fromCharCode(...input))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '')
+}
+export async function authorizeSpotify(clientId: string) {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)))
+  const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: redirect,
+    scope: scopes.join(' '),
+    state,
+    code_challenge_method: 'S256',
+    code_challenge: base64url(new Uint8Array(digest)),
+  })
+  sessionStorage.setItem(storageKey, JSON.stringify({ state, verifier, at: Date.now() }))
+  location.assign('https://accounts.spotify.com/authorize?' + params)
+}
+export async function exchange(clientId: string, params: URLSearchParams) {
+  const pending = sessionStorage.getItem(storageKey)
+  sessionStorage.removeItem(storageKey)
+  const { state, verifier, at } = JSON.parse(pending || '{}')
+  const code = params.get('code')
+  if (!state || state !== params.get('state') || !verifier || !at || Date.now() - at > 1800000)
+    throw Error('This sign-in expired. Connect Spotify again in this tab.')
+  if (!code || params.has('error')) throw Error('Spotify access wasn’t granted. Connect again to continue.')
+  const response = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    credentials: 'omit',
+    redirect: 'error',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code,
+      redirect_uri: redirect,
+      code_verifier: verifier,
+    }),
+    signal: AbortSignal.timeout(20000),
+  })
+  if (!response.ok) throw Error('Spotify could not complete sign-in. Connect again.')
+  const data = await response.json()
+  if (
+    typeof data.access_token !== 'string' ||
+    !data.access_token ||
+    !scopes.every((s) => data.scope?.split(' ').includes(s))
+  )
+    throw Error('Please grant access to saved songs and private playlists.')
+  return data.access_token as string
+}
+type Player = { authorize(): Promise<string>; unauthorize(): Promise<void> }
+type MusicKit = {
+  configure(config: { developerToken: string; app: { name: string; build: string } }): Promise<Player>
+}
+export async function musicKit(developerToken: string) {
+  const api = () => (window as Window & { MusicKit?: MusicKit }).MusicKit
+  if (!api()) {
+    await new Promise<void>((resolve, reject) => {
+      const script = document.createElement('script')
+      const timeout = setTimeout(() => reject(Error('Apple Music took too long to load.')), 20000)
+      document.addEventListener(
+        'musickitloaded',
+        () => {
+          clearTimeout(timeout)
+          resolve()
+        },
+        { once: true },
+      )
+      script.onerror = () => {
+        clearTimeout(timeout)
+        reject(Error('Apple Music could not load.'))
+      }
+      script.src = 'https://js-cdn.music.apple.com/musickit/v3/musickit.js'
+      document.head.append(script)
+    })
+  }
+  const kit = api()
+  if (!kit) throw Error('MusicKit did not initialize.')
+  return kit.configure({ developerToken, app: { name: 'Pass the Set', build: '1.0.0' } })
+}

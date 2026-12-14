@@ -1,0 +1,142 @@
+import { useState } from 'react'
+import type { Summary } from './main'
+import type { AuditStatus } from '../../engine/audit'
+import type { Track } from '../../engine/types'
+const labels = {
+  compilation: 'Possible compilations',
+  version: 'Version conflicts',
+  libraryOnly: 'Only in library',
+  missing: 'No candidate',
+  uncertain: 'Needs review',
+  matched: 'Same release',
+  duplicates: 'Duplicate groups',
+}
+type Filter = AuditStatus | 'duplicates'
+function Song({ track, spotify = false }: { track: Track; spotify?: boolean }) {
+  const name = track.artist + ' · ' + track.title
+  return (
+    <div>
+      {spotify ? (
+        <a
+          href={'https://open.spotify.com/track/' + encodeURIComponent(track.id)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {name}
+        </a>
+      ) : (
+        <b>{name}</b>
+      )}
+      <small>
+        {track.album || 'Unknown album'} ·{' '}
+        {track.explicit === null ? 'Unrated' : track.explicit ? 'Explicit' : 'Non-explicit'} ·{' '}
+        {track.isrc || 'No ISRC'}
+      </small>
+    </div>
+  )
+}
+export function Results({ data }: { data: Summary }) {
+  const {
+    sizes,
+    skips,
+    source,
+    target,
+    report: { rows, duplicates, counts },
+  } = data
+  const total = { ...counts, duplicates: duplicates.length }
+  const filters = Object.keys(labels) as Filter[]
+  const [filter, choose] = useState<Filter>(filters.find((key) => total[key]) ?? 'matched')
+  const [limit, more] = useState(40)
+  const [query, search] = useState('')
+  const contains = (t?: Track) =>
+    t && [t.artist, t.album, t.title, t.isrc].join(' ').toLowerCase().includes(query.toLowerCase().trim())
+  const entries =
+    filter === 'duplicates'
+      ? duplicates.filter((g) => g.tracks.some(contains))
+      : rows.filter(
+          (r) => r.status === filter && (contains(r.source) || contains(r.target) || contains(r.alternative)),
+        )
+  return (
+    <section id="report">
+      <h2>
+        {source} → {target}
+      </h2>
+      <p>
+        {sizes
+          .map(
+            (n, i) =>
+              ['Spotify', 'Apple library', 'Apple playlist'][i] +
+              ' ' +
+              n.toLocaleString() +
+              ' (' +
+              skips[i] +
+              ' skipped)',
+          )
+          .join(' · ')}
+      </p>
+      <p>
+        Counts cover readable tracks in these collections today. Duplicate groups count separately for each
+        Apple collection. A difference alone can’t tell us who changed a track.
+      </p>
+      <div className="actions">
+        {filters.map((k) => (
+          <button
+            key={k}
+            aria-pressed={k === filter}
+            onClick={() => {
+              choose(k)
+              more(40)
+            }}
+          >
+            {labels[k]} · {total[k]}
+          </button>
+        ))}
+      </div>
+      <input
+        type="search"
+        aria-label="Search results"
+        placeholder="Search artists, songs, albums or ISRC"
+        value={query}
+        onChange={(e) => {
+          search(e.target.value)
+          more(40)
+        }}
+      />
+      {!entries.length && <p>No matching entries.</p>}
+      {entries.slice(0, limit).map((r, i) => (
+        <article key={i}>
+          {'scope' in r ? (
+            <>
+              <strong>
+                Apple {r.scope} · {r.kind === 'sameId' ? 'Repeated ID' : 'Same recording across releases'} ·{' '}
+                {r.tracks.length} entries
+              </strong>
+              {r.tracks.map((t, j) => (
+                <Song key={j} track={t} />
+              ))}
+            </>
+          ) : (
+            <>
+              <strong>{r.reason}</strong>
+              <small>Spotify</small>
+              <Song track={r.source} spotify />
+              {r.target && (
+                <>
+                  <small>Apple Music</small>
+                  <Song track={r.target} />
+                </>
+              )}
+              {r.alternative && (
+                <>
+                  <small>Also in your library</small>
+                  <Song track={r.alternative} />
+                </>
+              )}
+            </>
+          )}
+        </article>
+      ))}
+      {limit < entries.length && <button onClick={() => more(limit + 40)}>Show more</button>}
+    </section>
+  )
+}
