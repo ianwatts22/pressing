@@ -9,6 +9,8 @@
  */
 
 import type * as adjudicate from "../adjudicate.js";
+import type * as catalog from "../catalog.js";
+import type * as catalogData from "../catalogData.js";
 import type * as http from "../http.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpTools from "../mcpTools.js";
@@ -24,6 +26,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   adjudicate: typeof adjudicate;
+  catalog: typeof catalog;
+  catalogData: typeof catalogData;
   http: typeof http;
   mcp: typeof mcp;
   mcpTools: typeof mcpTools;

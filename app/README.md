@@ -69,3 +69,18 @@ Keep the tab open through verification. If a write is interrupted, inspect the d
 With the local launcher running, use `node tests/catalog-editions.mjs` from this directory to compare ten public US catalog album pairs in Chrome. The test pairs songs by title and duration and checks the top edition. It measures ranking given the candidates. It cannot establish retrieval coverage or listener preference.
 
 When Apple omits a rating on the source playlist, a Spotify addition requires one non-explicit match with the same recording code, track and album credits, title, album and version, duration within one second and no explicit recording with that code in the returned candidates. Apple’s rating stays unknown. See [optional private monitoring](ANALYTICS.md#private-sync-diagnostics) for error handling.
+
+## Independent recording catalog
+
+Convex stores [MusicBrainz core metadata](https://musicbrainz.org/doc/MusicBrainz_Database) separately from private release preferences. The internal action accepts a public ISRC. No provider account, song URL or library export is required. From a configured development checkout run
+
+```sh
+pnpm exec convex run catalog:refresh '{"isrc":"USAT22221476"}'
+pnpm exec convex run catalog:lookup '{"isrc":"USAT22221476"}'
+```
+
+Each ISRC lookup points to zero or more MusicBrainz recordings. Each recording links its track IDs, discs and positions to releases. Recordings and releases are keyed by MBID. Use the release group, type, secondary types, album credits, date and barcode to compare editions. Missing ratings remain unknown. The catalog provides evidence only. Keep existing library entries in place, including singles when an album is available. No playlist writes or account imports run here.
+
+A positive lookup stays fresh for 30 days and a miss for one day. Use `force: true` for an explicit refresh. Validate freshness before use. Hold ambiguous results for review. More than four recordings returns `ambiguous`. A recording with 25 returned releases has `possiblyTruncated` set. Never infer that a missing edition is unavailable. Retry short throttles once and honor `retryAt` for longer waits. Transport and parse failures leave the previous snapshot intact.
+
+The [hosted API](https://musicbrainz.org/doc/MusicBrainz_API) is for the personal pilot. Only run one importing deployment at a time. Before commercial use, arrange service access or load independently licensed data from a dump. Never send streaming-service library data to MusicBrainz.
