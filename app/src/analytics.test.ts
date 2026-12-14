@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { capture, safeProperties } from './analytics'
+import { capture, deliver, safeProperties } from './analytics'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -97,4 +97,42 @@ describe('analytics allowlist', () => {
     capture('landing_viewed')
     expect(fetch).not.toHaveBeenCalled()
   })
+})
+
+it('reports only fixed operation names and categories on exceptions', () => {
+  vi.stubEnv('VITE_POSTHOG_KEY', 'phc_test')
+  vi.stubEnv('VITE_POSTHOG_HOST', 'https://example.test')
+  vi.stubGlobal('window', {})
+  const send = vi.fn().mockResolvedValue({ ok: true })
+  vi.stubGlobal('fetch', send)
+  capture('$exception', {
+    service: 'Spotify',
+    phase: 'verify',
+    outcome: 'unconfirmed',
+    backoff: 'over_30s',
+    retry: false,
+    origin: 'private',
+    action: 'sensitive name',
+  })
+  const event = JSON.parse(send.mock.calls[0]![1].body)
+  expect(event.properties.$exception_list[0].value).toBe('Spotify / verify / unconfirmed')
+  expect(event.properties.retry).toBe(false)
+  expect(JSON.stringify(event)).not.toMatch(/private|sensitive/)
+})
+
+it('distinguishes a delivered health check from blocked or rejected reporting', async () => {
+  vi.stubEnv('VITE_POSTHOG_KEY', 'phc_test')
+  vi.stubEnv('VITE_POSTHOG_HOST', 'https://example.test')
+  vi.stubGlobal('window', {})
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('blocked'))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 })),
+  )
+  expect(await deliver('monitoring_ready')).toBe(false)
+  expect(await deliver('monitoring_ready')).toBe(false)
+  expect(await deliver('monitoring_ready')).toBe(true)
 })

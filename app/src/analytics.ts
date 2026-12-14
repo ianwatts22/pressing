@@ -1,4 +1,9 @@
 type Event =
+  | 'monitoring_ready'
+  | 'provider_incident'
+  | 'provider_recovered'
+  | 'sync_verified'
+  | '$exception'
   | 'landing_viewed'
   | 'studio_opened'
   | 'brand_preview_viewed'
@@ -22,6 +27,10 @@ type Event =
   | 'demo_switched'
 
 type Details = {
+  phase?: string
+  outcome?: string
+  backoff?: string
+  retry?: boolean
   mode?: string
   kind?: string
   origin?: string
@@ -51,11 +60,46 @@ const choices = {
   mode: ['snapshot', 'sync', 'update'],
   kind: ['playlist', 'set'],
   origin: ['home', 'demo', 'new', 'shared', 'direct', 'library'],
-  service: ['Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music'],
+  service: ['Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music', 'Local'],
+  phase: [
+    'authorize',
+    'directory',
+    'library',
+    'catalog',
+    'playlist',
+    'write',
+    'verify',
+    'preview',
+    'background',
+    'audit',
+    'runtime',
+  ],
+  outcome: [
+    'rate_limit',
+    'quota',
+    'network',
+    'server',
+    'denied',
+    'invalid',
+    'unconfirmed',
+    'recovered',
+    'complete',
+  ],
+  backoff: ['none', 'under_5s', '5_to_30s', 'over_30s'],
   from: services,
   to: services,
   action: ['select', 'skip', 'clear'],
-  result: ['success', 'validation', 'storage', 'network', 'rejected', 'unavailable', 'too_large', 'decode', 'decrypt'],
+  result: [
+    'success',
+    'validation',
+    'storage',
+    'network',
+    'rejected',
+    'unavailable',
+    'too_large',
+    'decode',
+    'decrypt',
+  ],
 } as const
 
 function bucket(size: number) {
@@ -71,8 +115,10 @@ export function safeProperties(details: Details = {}) {
   const properties: Record<string, string | boolean> = {}
   for (const field of Object.keys(choices) as Array<keyof typeof choices>) {
     const value = details[field]
-    if (typeof value === 'string' && (choices[field] as readonly string[]).includes(value)) properties[field] = value
+    if (typeof value === 'string' && (choices[field] as readonly string[]).includes(value))
+      properties[field] = value
   }
+  if (typeof details.retry === 'boolean') properties.retry = details.retry
   if (typeof details.existing === 'boolean') properties.existing = details.existing
   for (const field of ['size', 'add', 'reuse', 'present', 'review'] as const) {
     const value = details[field]
@@ -115,7 +161,14 @@ function endpoint() {
   if (!host || !key) return null
   try {
     const url = new URL(host)
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/')
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      url.pathname !== '/'
+    )
       return null
     return { url: url.origin + '/i/v0/e/', key }
   } catch {
@@ -124,11 +177,28 @@ function endpoint() {
 }
 
 export function capture(event: Event, details?: Details) {
-  if (typeof window === 'undefined') return
+  void deliver(event, details)
+}
+
+export async function deliver(event: Event, details?: Details): Promise<boolean> {
+  if (typeof window === 'undefined') return false
   const config = endpoint()
-  if (!config) return
+  if (!config) return false
   const distinctId = anonymousSession()
-  if (!distinctId) return
+  if (!distinctId) return false
+  const safe = safeProperties(details)
+  const exception =
+    event === '$exception'
+      ? {
+          $exception_list: [
+            {
+              type: 'PlaylistOperationError',
+              value: [safe.service, safe.phase, safe.outcome].join(' / '),
+              mechanism: { type: 'generic', handled: true },
+            },
+          ],
+        }
+      : {}
   const body = {
     api_key: config.key,
     event,
@@ -138,11 +208,12 @@ export function capture(event: Event, details?: Details) {
       $process_person_profile: false,
       $geoip_disable: true,
       app: 'pass-the-set',
-      ...safeProperties(details),
+      ...safe,
+      ...exception,
     },
   }
   try {
-    void fetch(config.url, {
+    const response = await fetch(config.url, {
       method: 'POST',
       mode: 'cors',
       credentials: 'omit',
@@ -150,8 +221,10 @@ export function capture(event: Event, details?: Details) {
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    }).catch(() => {})
+      signal: AbortSignal.timeout(10000),
+    })
+    return response.ok
   } catch {
-    /* Analytics cannot interrupt a user action. */
+    return false
   }
 }

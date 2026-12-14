@@ -1,10 +1,11 @@
+import { editionName, editionRank, normalizeEdition } from './editions'
 import { sameAlbum } from './audit'
 import { albumCredit, code, identity, isCompilation, compareCatalogRelease, words } from './matcher'
 import type { Track } from './types'
 
 export type Collection = { library: Set<string>; playlist: Set<string> }
 
-export function rankReleases(source: Track, tracks: Track[], collection: Collection) {
+export function rankReleases(source: Track, tracks: Track[], collection: Collection, preferEditions = false) {
   const destination = tracks.map((track) => ({
     ...track,
     library: collection.library.has(track.id),
@@ -12,7 +13,10 @@ export function rankReleases(source: Track, tracks: Track[], collection: Collect
   }))
   const sourceArtist = words(source.artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!)
   const releases = destination.map((track) => {
-    const { compatible, reasons, creditsAgree, recording } = compareCatalogRelease(source, track)
+    const { compatible, reasons, creditsAgree, recording } = compareCatalogRelease(
+      preferEditions ? normalizeEdition(source) : source,
+      preferEditions ? normalizeEdition(track) : track,
+    )
     const album = sameAlbum(source, track)
     const sameCode = !!code(track) && code(source) === code(track)
     const credited = !!albumCredit(track) && [sourceArtist, albumCredit(source)].includes(albumCredit(track))
@@ -39,7 +43,48 @@ export function rankReleases(source: Track, tracks: Track[], collection: Collect
           'Length differs by more than 3 seconds',
         ].includes(r),
       )
-    const tier = canChoose ? (album ? 0 : 1) : compilation ? 4 : conflict ? 3 : 2
+    const explicitAlternative =
+      preferEditions &&
+      source.explicit === false &&
+      track.explicit === true &&
+      source.available &&
+      track.available &&
+      creditsAgree &&
+      credited &&
+      !isCompilation(track) &&
+      !!words(track.album) &&
+      !!code(track) &&
+      !!code(source) &&
+      !!source.seconds &&
+      !!track.seconds &&
+      Math.abs(source.seconds - track.seconds) <= 2 &&
+      reasons.every((reason) =>
+        [
+          'Explicit and clean versions differ',
+          'Recording codes differ',
+          'No shared recording code',
+          'Album unconfirmed',
+        ].includes(reason),
+      )
+    const tier = preferEditions
+      ? explicitAlternative
+        ? editionRank(track) - 5
+        : canChoose
+          ? editionRank(track)
+          : compilation
+            ? 8
+            : conflict
+              ? 7
+              : 6
+      : canChoose
+        ? album
+          ? 0
+          : 1
+        : compilation
+          ? 4
+          : conflict
+            ? 3
+            : 2
     const label = canChoose
       ? album
         ? 'Same recording and album'
@@ -48,7 +93,22 @@ export function rankReleases(source: Track, tracks: Track[], collection: Collect
         ? 'Possible compilation'
         : reasons.filter((r) => r !== 'Album unconfirmed' && r !== 'No shared recording code').join(' · ') ||
           'Check credits, recording code and duration'
-    return { track, canChoose, tier, label, credited, recording, album, sameCode }
+    const description = explicitAlternative
+      ? 'Explicit edit · review audio change'
+      : preferEditions && canChoose
+        ? editionName(track) + ' · ' + label
+        : label
+    return {
+      track,
+      canChoose,
+      tier,
+      label: description,
+      credited,
+      recording,
+      album,
+      sameCode,
+      explicitAlternative,
+    }
   })
   return releases.sort(
     (a, b) =>

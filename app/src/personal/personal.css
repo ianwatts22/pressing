@@ -624,3 +624,22 @@ article .releases {
   flex: 1 1 265px;
   min-width: 0;
 }
+.playlistName {
+  display: block;
+  margin: 24px 0;
+  font-weight: 650;
+}
+.playlistName input {
+  display: block;
+  width: 100%;
+  font: inherit;
+  padding: 14px 16px;
+  background: #fffdf6;
+  color: inherit;
+  border: 1px solid #cdcbbf;
+  border-radius: 10px;
+  margin: 8px 0;
+}
+.playlistName small {
+  font-weight: 450;
+}

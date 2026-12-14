@@ -1,0 +1,307 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { parseTracks } from './import'
+import { appendPlaylistSync, spotifySnapshot, spotifyMatches } from './spotifySync'
+
+const playlist = { name: ' Evening ', id: 'p', public: false, collaborative: false, owner: { id: 'me' } }
+const empty = { name: 'evening', id: null, ownerId: 'me', tracks: [], skipped: 0 }
+const existing = { ...empty, id: 'p' }
+const signal = () => new AbortController().signal
+
+function raw(i: number) {
+  return {
+    id: 't' + i,
+    type: 'track',
+    name: 'Song ' + i,
+    artists: [{ name: 'Artist' }],
+    album: { name: 'Album', artists: [{ name: 'Artist' }], album_type: 'album' },
+    duration_ms: 184000,
+    explicit: true,
+    external_ids: { isrc: 'USAAA' + String(i).padStart(7, '0') },
+  }
+}
+function song(i: number) {
+  return parseTracks(JSON.stringify([raw(i)]))[0]!
+}
+const page = (items: unknown[]) => ({ items, total: items.length, next: null, offset: 0 })
+const me = { id: 'me' }
+const listed = page([playlist])
+const row = (i: number) => ({ item: raw(i) })
+
+function mock(...responses: unknown[]) {
+  const store = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k),
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  })
+  const calls: { path: string; params: URLSearchParams; method: string; body: unknown }[] = []
+  vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit) => {
+    const url = new URL(input)
+    expect(url.origin).toBe('https://api.spotify.com')
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer fixture' })
+    calls.push({
+      path: url.pathname,
+      params: url.searchParams,
+      method: init.method!,
+      body: init.body ? JSON.parse(init.body as string) : undefined,
+    })
+    if (!responses.length) throw Error('Unexpected request')
+    const response = responses.shift()
+    if (response instanceof Error) throw response
+    return response instanceof Response ? response : Response.json(response)
+  })
+  return { calls, posts: () => calls.filter((c) => c.method === 'POST') }
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('checks every playlist page and reads only the owned private playlist, preserving repeated tracks and reporting skips', async () => {
+  const { calls } = mock(
+    me,
+    { offset: 0, total: 2, items: [{ id: 'other', name: 'Evenings' }], next: 'next' },
+    { offset: 1, total: 2, items: [playlist], next: null },
+    page([row(1), { item: null }, row(1)]),
+  )
+  const result = await spotifySnapshot('fixture', signal(), 'evening')
+  expect(result).toMatchObject({ id: 'p', ownerId: 'me', skipped: 1 })
+  expect(result.tracks.map((t) => t.id)).toEqual(['t1', 't1'])
+  expect(calls[2]!.params.get('offset')).toBe('1')
+  expect(calls[3]!.path).toBe('/v1/playlists/p/items')
+})
+
+it.each([
+  page([{ ...playlist, public: true }]),
+  page([{ ...playlist, public: null }]),
+  page([{ ...playlist, collaborative: true }]),
+  page([{ ...playlist, owner: { id: 'other' } }]),
+  page([playlist, { ...playlist, id: 'other', name: 'evening' }]),
+  page([null]),
+  { ...listed, total: 2 },
+  new Response(null, { status: 403 }),
+])('never creates a second playlist when ownership or coverage is uncertain %#', async (response) => {
+  const { posts } = mock(me, response)
+  await expect(appendPlaylistSync('fixture', empty, [song(1)], signal())).rejects.toThrow()
+  expect(posts()).toHaveLength(0)
+})
+
+it('backs off on GET 429 and finds a normalized available ISRC match and checks for a deluxe release', async () => {
+  const { calls } = mock(
+    new Response(null, { status: 429, headers: { 'Retry-After': '0' } }),
+    {
+      tracks: { items: [raw(1), null, { ...raw(2), is_playable: false }] },
+    },
+    { tracks: { items: [] } },
+  )
+  const result = await spotifyMatches('fixture', song(1), signal())
+  expect(result).toEqual([{ ...song(1), isSingle: false }])
+  expect(calls.map((c) => c.params.get('q'))).toEqual([
+    'isrc:USAAA0000001',
+    'isrc:USAAA0000001',
+    'track:song 1 artist:artist',
+  ])
+  expect(calls[0]!.params.get('limit')).toBe('10')
+})
+
+it('searches again for a compilation and merges results by Spotify ID', async () => {
+  const compilation = { ...raw(1), album: { name: 'Party', album_type: 'compilation' } }
+  const { calls } = mock({ tracks: { items: [compilation] } }, { tracks: { items: [compilation, raw(2)] } })
+  const result = await spotifyMatches('fixture', song(1), signal())
+  expect(result.map((t) => t.id)).toEqual(['t1', 't2'])
+  expect(calls[1]!.params.get('q')).toBe('track:song 1 artist:artist')
+})
+
+it('bounds long searches without a recording code', async () => {
+  const { calls } = mock({ tracks: { items: [] } })
+  await spotifyMatches(
+    'fixture',
+    { ...song(1), title: 'x'.repeat(300), artist: 'y'.repeat(300), isrc: '' },
+    signal(),
+  )
+  expect(calls).toHaveLength(1)
+  expect(calls[0]!.params.get('q')!.length).toBeLessThanOrEqual(250)
+})
+
+it('creates only private playlist and checks each batch in order before proceeding', async () => {
+  const songs = Array.from({ length: 101 }, (_, i) => song(i))
+  const rows = songs.map((_, i) => row(i))
+  const { posts, calls } = mock(
+    me,
+    page([]),
+    { id: 'p' },
+    me,
+    listed,
+    page([]),
+    {},
+    me,
+    listed,
+    page(rows.slice(0, 100)),
+    {},
+    me,
+    listed,
+    {
+      items: rows.slice(0, 50),
+      offset: 0,
+      total: 101,
+      next: 'https://api.spotify.com/v1/playlists/p/items?offset=50&limit=50',
+    },
+    {
+      items: rows.slice(50, 100),
+      offset: 50,
+      total: 101,
+      next: 'https://api.spotify.com/v1/playlists/p/items?offset=100&limit=50',
+    },
+    { items: rows.slice(100), offset: 100, total: 101, next: null },
+  )
+  await expect(appendPlaylistSync('fixture', empty, songs, signal())).resolves.toBe('p')
+  expect(posts().map((p) => p.path)).toEqual([
+    '/v1/me/playlists',
+    '/v1/playlists/p/items',
+    '/v1/playlists/p/items',
+  ])
+  expect(posts().map((p) => p.body)).toEqual([
+    { name: 'evening', public: false, collaborative: false },
+    { uris: songs.slice(0, 100).map((s) => 'spotify:track:' + s.id) },
+    { uris: ['spotify:track:t100'] },
+  ])
+  expect(calls.every((c) => c.method === 'GET' || c.method === 'POST')).toBe(true)
+})
+
+it('blocks stale playlist order, changed owner and unreadable tracks before writing', async () => {
+  const { posts } = mock(
+    me,
+    listed,
+    page([row(2), row(1)]),
+    { id: 'changed' },
+    page([]),
+    me,
+    listed,
+    page([{ item: null }]),
+  )
+  await expect(
+    appendPlaylistSync('fixture', { ...existing, tracks: [song(1), song(2)] }, [song(3)], signal()),
+  ).rejects.toThrow(/changed/)
+  await expect(appendPlaylistSync('fixture', empty, [song(3)], signal())).rejects.toThrow(/changed/)
+  await expect(appendPlaylistSync('fixture', existing, [song(3)], signal())).rejects.toThrow(/changed/)
+  expect(posts()).toHaveLength(0)
+})
+
+it('blocks duplicate ISRCs, IDs, and empty creation before writes', async () => {
+  const { calls } = mock()
+  await expect(
+    appendPlaylistSync(
+      'fixture',
+      { ...existing, tracks: [song(1)] },
+      [{ ...song(1), id: 'other' }],
+      signal(),
+    ),
+  ).rejects.toThrow(/Duplicate/)
+  await expect(appendPlaylistSync('fixture', existing, [song(1), song(1)], signal())).rejects.toThrow(
+    /Duplicate/,
+  )
+  await expect(appendPlaylistSync('fixture', empty, [], signal())).rejects.toThrow(/No confirmed/)
+  expect(calls).toHaveLength(0)
+})
+
+it.each([
+  new TypeError('Network failed'),
+  new Response(null, { status: 429 }),
+  new Response(null, { status: 500 }),
+])('never retries an ambiguous or limited POST %#', async (response) => {
+  const { posts } = mock(me, listed, page([]), response)
+  await expect(appendPlaylistSync('fixture', existing, [song(2)], signal())).rejects.toThrow(/refresh/i)
+  expect(posts()).toHaveLength(1)
+})
+
+it('stops on a failed readback instead of replaying the batch', async () => {
+  const { posts } = mock(me, listed, page([row(1)]), {}, me, listed, page([row(2), row(1)]))
+  await expect(
+    appendPlaylistSync('fixture', { ...existing, tracks: [song(1)] }, [song(2)], signal()),
+  ).rejects.toThrow(/changed/)
+  expect(posts()).toHaveLength(1)
+})
+
+it('serializes simultaneous syncs and rejects a second stale plan before appending', async () => {
+  const { posts } = mock(me, listed, page([]), {}, me, listed, page([row(1)]), me, listed, page([row(1)]))
+  const attempts = await Promise.allSettled([
+    appendPlaylistSync('fixture', existing, [song(1)], signal()),
+    appendPlaylistSync('fixture', existing, [song(1)], signal()),
+  ])
+  expect(attempts.map((result) => result.status)).toEqual(['fulfilled', 'rejected'])
+  expect(posts()).toHaveLength(1)
+})
+
+it('tries title and artist when a recording code only returns a single', async () => {
+  const single = { ...raw(1), album: { name: 'Lead Release', album_type: 'single' } }
+  const { calls } = mock({ tracks: { items: [single] } }, { tracks: { items: [raw(2)] } })
+  await spotifyMatches('fixture', song(1), signal())
+  expect(calls).toHaveLength(2)
+})
+
+it('stops if playlist creation cannot be verified as owned and private', async () => {
+  const { posts } = mock(me, page([]), { id: 'p' }, me, page([{ ...playlist, public: true }]), {
+    ...playlist,
+    public: true,
+  })
+  await expect(appendPlaylistSync('fixture', empty, [song(1)], signal())).rejects.toThrow(/private/)
+  expect(posts()).toHaveLength(1)
+})
+
+it('holds a new attempt after a timed-out create until readback confirms it', async () => {
+  const { posts } = mock(me, page([]), new TypeError('timeout'), me, page([]))
+  await expect(appendPlaylistSync('fixture', empty, [song(1)], signal())).rejects.toThrow(/Refresh/)
+  await expect(appendPlaylistSync('fixture', empty, [song(1)], signal())).rejects.toThrow(/unconfirmed/)
+  expect(posts()).toHaveLength(1)
+})
+
+it('handles a blank unrelated name without weakening ownership checks on the matching playlist', async () => {
+  mock(me, page([{ name: ' ', id: 'unrelated', owner: null }, playlist]), page([]))
+  expect((await spotifySnapshot('fixture', signal(), 'evening')).id).toBe('p')
+})
+
+it('accepts repeated IDs only after two identical full directory reads', async () => {
+  const list = page([playlist, playlist])
+  mock(me, list, list, page([]))
+  expect((await spotifySnapshot('fixture', signal(), 'evening')).id).toBe('p')
+  mock(me, list, listed)
+  await expect(spotifySnapshot('fixture', signal(), 'evening')).rejects.toThrow(/changed/)
+  mock(me, page([playlist, { ...playlist, public: true }]))
+  await expect(spotifySnapshot('fixture', signal(), 'evening')).rejects.toThrow(/Inconsistent/)
+})
+
+it('checks private ownership from the exact playlist when the list omits a field', async () => {
+  mock(me, page([{ ...playlist, public: null }]), playlist, page([]))
+  expect((await spotifySnapshot('fixture', signal(), 'evening')).id).toBe('p')
+  mock(me, page([{ ...playlist, public: null }]), { ...playlist, public: true })
+  await expect(spotifySnapshot('fixture', signal(), 'evening')).rejects.toThrow(/private/)
+})
+it('preserves same-code explicit conflict evidence even if not playable', async () => {
+  mock({
+    tracks: {
+      items: [
+        { ...raw(1), explicit: false },
+        { ...raw(1), id: 'restricted', is_playable: false },
+      ],
+    },
+  })
+  const matches = await spotifyMatches('fixture', { ...song(1), explicit: null }, signal())
+  expect(matches).toHaveLength(2)
+  expect(matches[1]).toMatchObject({ explicit: true, available: false })
+})
+
+it.each([
+  [{ public: true }, { public: true }, 'as public'],
+  [{ collaborative: true }, { collaborative: true }, 'as collaborative'],
+  [{ public: true }, { public: false }, 'conflicting'],
+  [{ public: null }, { public: true }, 'conflicting'],
+])(
+  'checks playlist detail and stops on unsafe or conflicting visibility %#',
+  async (listing, detail, message) => {
+    const { posts, calls } = mock(me, page([{ ...playlist, ...listing }]), {
+      ...playlist,
+      ...detail,
+    })
+    await expect(appendPlaylistSync('fixture', existing, [song(1)], signal())).rejects.toThrow(message)
+    expect(calls[2]?.path).toBe('/v1/playlists/p')
+    expect(posts()).toHaveLength(0)
+  },
+)

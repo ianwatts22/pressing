@@ -1,7 +1,10 @@
+import { Diagnostics, startMonitoring } from './Diagnostics'
+import { report } from '../../engine/operations'
 import { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { siSpotify, siApplemusic } from 'simple-icons'
-import { authorizeSpotify, exchange, musicKit } from './auth'
+import { PlaylistSync } from './PlaylistSync'
+import { isPlaylistSyncCallback, authorizeSpotify, exchange, musicKit } from './auth'
 import { ArrowRight, Check, Disc3, LockKeyhole, RefreshCw, X, ChevronDown } from 'lucide-react'
 import { Progress, elapsed, type Scan } from './Progress'
 import {
@@ -12,15 +15,19 @@ import {
   appleTracks,
 } from '../../engine/readers'
 import { audit } from '../../engine/audit'
-import { Results, sourceSummary, SpotifyResults } from './Results'
+import { previewEditions, Results, sourceSummary, SpotifyResults } from './Results'
 import './personal.css'
 
+startMonitoring()
 const callback = location.pathname === '/auth/spotify/callback' ? new URLSearchParams(location.search) : null
-if (callback) history.replaceState(null, '', '/')
+const sync = callback ? isPlaylistSyncCallback() : new URLSearchParams(location.search).get('sync') === '1'
+if (callback) history.replaceState(null, '', sync ? '/?sync=1' : '/')
 type Playlist = { name: string; id: string }
 type Kit = Awaited<ReturnType<typeof musicKit>>
 
 export type Summary = {
+  savedSongs?: import('../../engine/types').Track[]
+  likedSongs?: import('../../engine/types').Track[]
   collection: import('../../engine/releases').Collection
   report: ReturnType<typeof audit>
   source: string
@@ -47,6 +54,7 @@ function App() {
   const [targets, setTargets] = useState<Playlist[]>([])
   const [source, setSource] = useState('')
   const [target, setTarget] = useState('')
+  const [saving, setSaving] = useState(false)
   const [busy, status] = useState('Preparing connections…')
   const [error, fail] = useState('')
   const [result, show] = useState<Summary>()
@@ -66,11 +74,12 @@ function App() {
       setDeveloper(jwt)
       if (callback) {
         status('Connecting Spotify…')
-        const token = await exchange(clientId, callback)
+        const token = await exchange(clientId, callback, sync)
         setSpotify(token)
         await prepare(token, jwt)
       }
     } catch (e) {
+      report(callback ? 'Spotify' : 'Local', 'authorize', 'invalid')
       fail(
         e instanceof Error && e.message.startsWith('This sign-in')
           ? e.message
@@ -87,11 +96,15 @@ function App() {
     status('Preparing Apple Music…')
     fail('')
     try {
-      const [kit, lists] = await Promise.all([musicKit(jwt), spotifyPlaylists(token).catch(() => null)])
+      const [kit, lists] = await Promise.all([
+        musicKit(jwt),
+        sync ? null : spotifyPlaylists(token).catch(() => null),
+      ])
       setPlayer(kit)
       if (lists) setSources(lists)
-      else note('Spotify playlist names were unavailable. Using Liked Songs.')
+      else if (!sync) note('Spotify playlist names were unavailable. Using Liked Songs.')
     } catch {
+      report('Apple Music', 'authorize', 'invalid')
       fail('Apple Music could not start. Check your connection and retry.')
     } finally {
       status('')
@@ -107,6 +120,10 @@ function App() {
       const user = await player.authorize()
       if (!user) throw Error()
       setApple(user)
+      if (sync) {
+        status('')
+        return
+      }
       status('Finding your transfer playlist…')
       const lists = await applePlaylists(developer, user).catch(() => null)
       if (!lists) {
@@ -122,6 +139,7 @@ function App() {
       setTarget(id)
       await run(user, id, lists ?? [])
     } catch {
+      report('Apple Music', 'authorize', 'denied')
       fail(
         'Apple Music didn’t return access to this tab. Keep the sign-in window open through approval and retry.',
       )
@@ -174,6 +192,8 @@ function App() {
             library: new Set(b.tracks.map((t) => t.id)),
             playlist: new Set(c?.tracks.map((t) => t.id)),
           },
+          savedSongs: b.tracks,
+          likedSongs: source ? undefined : a.tracks,
           report: audit(a.tracks, b.tracks, c?.tracks),
           sizes: snapshots.map((s) => s.tracks.length),
           skips: snapshots.map((s) => s.skipped),
@@ -188,6 +208,7 @@ function App() {
       setScan((prev) => prev && { ...prev, finished: Date.now() })
     } catch (e) {
       if (!controller.signal.aborted) {
+        report('Local', 'audit', 'invalid')
         controller.abort()
         fail(
           e instanceof Error && !(e instanceof SyntaxError)
@@ -216,6 +237,21 @@ function App() {
     fail('')
     note('')
   }
+  if (sync)
+    return (
+      <PlaylistSync
+        client={client}
+        spotify={!!spotify}
+        apple={apple}
+        busy={busy}
+        error={error}
+        signIn={() =>
+          authorizeSpotify(client, true).catch(() => fail('Please allow tab storage and reconnect.'))
+        }
+        connect={() => (player ? connect() : prepare(spotify, developer))}
+        ready={!!player}
+      />
+    )
   const scanning = busy === 'Reading' && scan
   const reportReady = !!(preview || result)
   return (
@@ -225,7 +261,8 @@ function App() {
           <Disc3 strokeWidth={2.3} size={29} /> Pass the Set
         </strong>
         <span>
-          <LockKeyhole size={13} /> Read only
+          <LockKeyhole size={13} />{' '}
+          {previewEditions && result?.likedSongs ? 'New playlist by request' : 'Read only'}
         </span>
       </header>
       <section className="intro">
@@ -265,7 +302,7 @@ function App() {
                 <div className="picker">
                   <select
                     aria-label={i ? 'Apple destination' : 'Spotify source'}
-                    disabled={!!busy}
+                    disabled={saving || !!busy}
                     value={i ? target : source}
                     onChange={(e) => {
                       if (i) setTarget(e.target.value)
@@ -319,7 +356,7 @@ function App() {
           {reportReady ? ' The previous result is still shown.' : ''}
         </p>
       )}
-      {!busy && (spotify || error) && (
+      {!saving && !busy && (spotify || error) && (
         <div className="actions toolbar">
           {spotify && (
             <button onClick={() => run(apple, target, targets)}>
@@ -342,8 +379,15 @@ function App() {
         </div>
       )}
       {!scanning && preview && <SpotifyResults data={preview} />}
-      {!scanning && result && <Results data={result} user={apple} developer={developer} />}
+      {!scanning && result && (
+        <Results onSaving={setSaving} data={result} user={apple} developer={developer} />
+      )}
     </>
   )
 }
-createRoot(document.getElementById('audit')!).render(<App />)
+createRoot(document.getElementById('audit')!).render(
+  <>
+    <App />
+    <Diagnostics />
+  </>,
+)

@@ -7,7 +7,8 @@ const browser = await chromium.launch(
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
   const base = 'http://127.0.0.1:4357'
-  const scope = 'user-library-read playlist-read-private'
+  let writes = 0
+  let scope = 'user-library-read playlist-read-private'
   const track = {
     duration_ms: 205000,
     id: 'test',
@@ -41,6 +42,7 @@ try {
   }
   let preference = null
   let lookups = 0
+  pages['/v1/catalog/us/search'] = { results: {} }
   pages['/v1/me/storefront'] = { data: [{ id: 'us' }] }
   pages['/v1/catalog/us/songs'] = {
     data: ['Overnight Hits', 'Studio'].map((name, i) => ({
@@ -65,6 +67,13 @@ try {
     const req = route.request()
     const url = new URL(req.url())
     const ok = (json) => route.fulfill({ json })
+    if (url.hostname === 'us.i.posthog.com') {
+      const { properties } = req.postDataJSON()
+      expect(JSON.stringify(properties)).not.toMatch(
+        /Night|Citrine|Studio|Bearer|playlistId|callback|127\.0\.0\.1/,
+      )
+      return ok({ status: 1 })
+    }
     if (url.origin === base) {
       if (url.pathname === '/preference') {
         const body = req.postDataJSON()
@@ -110,6 +119,25 @@ try {
           }))
         }})}; document.dispatchEvent(new Event('musickitloaded'))`,
       })
+    if (url.hostname === 'api.spotify.com' && req.method() === 'POST') {
+      expect(scope).toBe('playlist-read-private playlist-modify-private')
+      writes++
+      if (url.pathname === '/v1/me/playlists') {
+        expect(req.postDataJSON()).toEqual({ name: 'Night', public: false, collaborative: false })
+        pages['/v1/me/playlists'] = {
+          offset: 0,
+          total: 1,
+          next: null,
+          items: [{ name: 'Night', id: 'night', owner: { id: 'me' }, public: false, collaborative: false }],
+        }
+        pages['/v1/playlists/night/items'] = { items: [], offset: 0, total: 0, next: null }
+        return ok({ id: 'night' })
+      }
+      expect(url.pathname).toBe('/v1/playlists/night/items')
+      expect(req.postDataJSON()).toEqual({ uris: ['spotify:track:test'] })
+      pages['/v1/playlists/night/items'] = { items: [{ item: track }], offset: 0, total: 1, next: null }
+      return ok({ snapshot_id: 'snapshot' })
+    }
     expect(req.method()).toBe('GET')
     if (url.pathname === '/v1/catalog/us/songs') lookups++
     if (pause && pages[url.pathname] && !url.pathname.endsWith('/playlists')) {
@@ -171,12 +199,36 @@ try {
   const sample = JSON.parse(await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'))
   expect(sample.decisions[0].review).toBeNull()
   expect(sample.decisions[0].alternative.id).toBe('i.album')
-  await page.locator('summary').click()
-  await expect(page.locator('details')).toContainText('Would replace entries 1, 2')
+  await page.locator('#report summary').click()
+  await expect(page.locator('#report details')).toContainText('Would replace entries 1, 2')
   await page.getByRole('button', { name: 'Check all Apple playlists' }).click()
-  await expect(page.locator('details')).toContainText('accessible playlists checked')
+  await expect(page.locator('#report details')).toContainText('accessible playlists checked')
   await page.getByRole('button', { name: /Duplicate groups ·/ }).click()
   await expect(page.locator('article').filter({ hasText: 'Repeated ID' })).toHaveCount(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(writes).toBe(0)
+  scope = 'playlist-read-private playlist-modify-private'
+  pages['/v1/me'] = { id: 'me' }
+  pages['/v1/me/playlists'] = { items: [], offset: 0, total: 0, next: null }
+  pages['/v1/me/library/playlists'] = { data: [{ id: 'p.night', attributes: { name: 'Night' } }] }
+  pages['/v1/me/library/playlists/p.night/tracks'] = { data: [song('i.one', 'Studio')] }
+  pages['/v1/search'] = {
+    tracks: {
+      items: [{ ...track, album: { name: 'Studio (Deluxe)', album_type: 'album', artists: track.artists } }],
+    },
+  }
+  await page.goto(base + '/?sync=1')
+  await page.locator('input').fill('Night')
+  await page.getByText('Connect Spotify for sync').click()
+  await page.getByText('Connect Apple Music', { exact: true }).click()
+  await page.getByText('Preview playlist').click()
+  await expect(page.getByText('Preview ready. No changes made.')).toBeVisible()
+  expect(writes).toBe(0)
+  await page.getByRole('button', { name: /Create private playlist with 1/ }).click()
+  await expect(page.getByText(/Verified 1 additions/)).toBeVisible()
+  expect(writes).toBe(2)
+  await page.getByText('Enable automatic additions').click()
+  await page.getByText('Pause automatic additions').click()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   console.log(
     'Passed simulated consent, invalid state, read-only requests, parallel reads, cancellation, local export, compilation and playlist cleanup preview on mobile.',

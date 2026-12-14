@@ -1,0 +1,137 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { demo } from './sample'
+import { applyPlaylistSync, choosePlaylistSync, previewPlaylistSync } from './sync'
+import { applePlaylists, appleTracks } from './readers'
+import { spotifySnapshot, spotifyMatches, appendPlaylistSync } from './spotifySync'
+import { rankReleases } from './releases'
+
+vi.mock('./spotifySync', () => ({
+  spotifySnapshot: vi.fn(),
+  spotifyMatches: vi.fn(),
+  appendPlaylistSync: vi.fn(),
+}))
+vi.mock('./readers', () => ({ applePlaylists: vi.fn(), appleTracks: vi.fn(), createReadSession: vi.fn() }))
+const access = { name: 'evening', token: 'test', user: 'test', developer: 'test' }
+const source = { ...demo().source[0]!, albumArtist: 'T-Pain' }
+const standard = { ...source, id: 'std' }
+const deluxe = { ...source, id: 'dx', album: source.album + ' (Deluxe Version)' }
+const single = { ...source, id: 'sg', album: 'Track', isSingle: true }
+const signal = new AbortController().signal
+const preview = () => previewPlaylistSync(access, signal, () => {})
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(applePlaylists).mockResolvedValue([{ id: 'a', name: ' evening ' }])
+  vi.mocked(appleTracks).mockResolvedValue({ tracks: [source, source], skipped: 0 })
+  vi.mocked(spotifySnapshot).mockResolvedValue({
+    tracks: [],
+    skipped: 0,
+    id: null,
+    name: 'evening',
+    ownerId: 'owner',
+  })
+  vi.mocked(spotifyMatches).mockResolvedValue([standard, single, deluxe])
+  vi.mocked(appendPlaylistSync).mockResolvedValue('b')
+})
+it('ranks verified deluxe editions, albums, then singles and refuses ties', () => {
+  expect(choosePlaylistSync(source, [standard, deluxe, single])?.id).toBe('dx')
+  expect(choosePlaylistSync(source, [single, standard])?.id).toBe('std')
+  expect(choosePlaylistSync(source, [single])?.id).toBe('sg')
+  expect(choosePlaylistSync(source, [standard, { ...standard, id: 'other' }])).toBeUndefined()
+  for (const change of [
+    { explicit: false },
+    { explicit: null },
+    { compilation: true },
+    { artist: 'Other' },
+    { version: 'Remix' },
+    { album: 'Live (Deluxe Version)' },
+    { isrc: '' },
+  ]) {
+    expect(choosePlaylistSync(source, [{ ...deluxe, ...change }])).toBeUndefined()
+  }
+})
+it('never promotes a possible rating change to a verified replacement', () => {
+  const clean = { ...source, explicit: false, isrc: 'USAAA2400002' }
+  const items = rankReleases(clean, [clean, deluxe], { library: new Set(), playlist: new Set() }, true)
+  expect(items[0]).toMatchObject({ explicitAlternative: true, canChoose: false, track: { id: 'dx' } })
+  expect(choosePlaylistSync(clean, [deluxe])).toBeUndefined()
+})
+it('previews without writes, adds each recording once, then checks only new Apple tracks', async () => {
+  const plan = await preview()
+  expect(plan.changes.map((c) => c.status)).toEqual(['add', 'present'])
+  expect(appendPlaylistSync).not.toHaveBeenCalled()
+  const anchor = await applyPlaylistSync(access, plan, signal)
+  expect(appendPlaylistSync).toHaveBeenCalledWith(
+    'test',
+    plan.spotify,
+    [expect.objectContaining({ id: 'dx' })],
+    signal,
+  )
+  vi.mocked(spotifySnapshot).mockResolvedValue({
+    tracks: [],
+    skipped: 0,
+    id: 'b',
+    name: 'evening',
+    ownerId: 'owner',
+  })
+  expect((await previewPlaylistSync(access, signal, () => {}, anchor)).changes).toHaveLength(0)
+  expect(spotifyMatches).toHaveBeenCalledTimes(1)
+  vi.mocked(spotifySnapshot).mockResolvedValue({
+    tracks: [],
+    skipped: 0,
+    id: 'wrong',
+    name: 'evening',
+    ownerId: 'owner',
+  })
+  await expect(previewPlaylistSync(access, signal, () => {}, anchor)).rejects.toThrow('changed')
+})
+it('blocks ambiguous names, skipped tracks, and changes after preview', async () => {
+  const plan = await preview()
+  vi.mocked(applePlaylists).mockResolvedValueOnce([
+    { id: 'a', name: 'evening' },
+    { id: 'b', name: 'EVENING' },
+  ])
+  await expect(preview()).rejects.toThrow('Expected one')
+  vi.mocked(appleTracks).mockResolvedValueOnce({ tracks: [], skipped: 1 })
+  await expect(preview()).rejects.toThrow('incomplete')
+  vi.mocked(appleTracks).mockResolvedValueOnce({ tracks: [source], skipped: 0 })
+  await expect(applyPlaylistSync(access, plan, signal)).rejects.toThrow('changed')
+  vi.mocked(appleTracks).mockResolvedValueOnce({
+    tracks: [{ ...source, available: false }, source],
+    skipped: 0,
+  })
+  await expect(applyPlaylistSync(access, plan, signal)).rejects.toThrow('changed')
+  expect(appendPlaylistSync).not.toHaveBeenCalled()
+})
+it('holds same-title alternatives already on Spotify', async () => {
+  vi.mocked(spotifySnapshot).mockResolvedValue({
+    tracks: [{ ...source, isrc: 'USAAA2400002' }],
+    skipped: 0,
+    id: 'b',
+    name: 'evening',
+    ownerId: 'owner',
+  })
+  expect((await preview()).changes.every((c) => c.status === 'review')).toBe(true)
+  expect(spotifyMatches).not.toHaveBeenCalled()
+})
+
+it('requires unique exact album evidence for an unrated Apple source and refuses any explicit collision', () => {
+  const unrated = { ...source, explicit: null }
+  const original = { ...standard, explicit: false }
+  expect(choosePlaylistSync(unrated, [original])).toEqual(original)
+  for (const variant of [
+    { album: 'Different' },
+    { albumArtist: '' },
+    { explicit: true },
+    { explicit: null },
+    { version: 'Remix' },
+    { compilation: true },
+    { available: false },
+    { isrc: '' },
+    { seconds: source.seconds! + 1.2 },
+    { artist: 'Else' },
+  ]) {
+    expect(choosePlaylistSync(unrated, [{ ...original, ...variant }])).toBeUndefined()
+  }
+  expect(choosePlaylistSync(unrated, [original, deluxe])).toBeUndefined()
+  expect(choosePlaylistSync(unrated, [original, { ...original, id: 'second' }])).toBeUndefined()
+})

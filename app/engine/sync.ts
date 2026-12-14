@@ -1,0 +1,160 @@
+import { code, identity, words, isCompilation, compareCatalogRelease } from './matcher'
+import { applePlaylists, appleTracks, createReadSession } from './readers'
+import { rankReleases } from './releases'
+import { spotifySnapshot, spotifyMatches, appendPlaylistSync, type SpotifySnapshot } from './spotifySync'
+import type { Track } from './types'
+
+type Access = { name: string; developer: string; user: string; token: string }
+type Origin = { id: string; tracks: Track[] }
+type Change = { reason?: string; source: Track; pick?: Track; status: 'present' | 'review' | 'add' }
+export type Plan = { apple: Origin; spotify: SpotifySnapshot; changes: Change[] }
+export type Anchor = { appleId: string; spotifyId: string; ownerId: string; seen: Set<string> }
+
+async function readSource({ developer, user, name }: Access, signal: AbortSignal): Promise<Origin> {
+  const session = createReadSession(signal)
+  const lists = await applePlaylists(developer, user, session, true)
+  const sync = lists.filter((p) => p.name.trim().toLowerCase() === name.toLowerCase())
+  if (sync.length !== 1)
+    throw Error('Expected one Apple Music playlist with this name. Check the name and reconnect.')
+  const id = sync[0]!.id
+  const result = await appleTracks(developer, user, id, () => {}, session)
+  if (result.skipped || result.degradedCatalog)
+    throw Error('Apple Music returned an incomplete playlist. Retry before syncing.')
+  return { id, tracks: result.tracks }
+}
+
+const titleKey = (track: Track) =>
+  words(track.artist.split(';')[0]!) + '|' + words(track.title.split(/[(\[]feat\.?\s/i)[0]!)
+export function choosePlaylistSync(source: Track, candidates: Track[]) {
+  // Apple omits the rating on many releases. Accept only the same album
+  // with independent recording evidence and no conflicting edit in the pool.
+  if (source.explicit === null) {
+    if (
+      !code(source) ||
+      !source.available ||
+      !source.seconds ||
+      !words(source.album) ||
+      !words(source.albumArtist) ||
+      isCompilation(source)
+    )
+      return
+    const same = candidates.filter((t) => code(t) === code(source))
+    if (same.some((t) => t.explicit === true)) return
+    const exact = same.filter((t) => {
+      if (
+        t.explicit !== false ||
+        isCompilation(t) ||
+        !t.seconds ||
+        Math.abs(t.seconds - source.seconds!) > 1 ||
+        words(t.album) !== words(source.album) ||
+        words(t.albumArtist) !== words(source.albumArtist)
+      )
+        return false
+      const comparison = compareCatalogRelease(source, t)
+      return (
+        comparison.creditsAgree &&
+        comparison.reasons.length === 1 &&
+        comparison.reasons[0] === 'Content rating unknown'
+      )
+    })
+    return exact.length === 1 ? exact[0] : undefined
+  }
+  const ranked = rankReleases(source, candidates, { library: new Set(), playlist: new Set() }, true).filter(
+    (r) => r.canChoose && r.sameCode && r.recording && !isCompilation(r.track),
+  )
+  const first = ranked[0]
+  return first && ranked[1]?.tier !== first.tier ? first.track : undefined
+}
+
+export async function previewPlaylistSync(
+  access: Access,
+  signal: AbortSignal,
+  progress: (n: number, total: number) => void,
+  anchor?: Anchor,
+): Promise<Plan> {
+  const [apple, spotify] = await Promise.all([
+    readSource(access, signal),
+    spotifySnapshot(access.token, signal, access.name),
+  ])
+  if (spotify.skipped || !spotify.ownerId) throw Error('Could not verify the entire Spotify playlist.')
+  if (
+    anchor &&
+    (apple.id !== anchor.appleId || spotify.id !== anchor.spotifyId || spotify.ownerId !== anchor.ownerId)
+  )
+    throw Error('The connected playlists changed. Preview again.')
+  const seen = new Map(spotify.tracks.map((t) => [code(t), t]))
+  const titles = new Set(spotify.tracks.map(titleKey))
+  const pending = apple.tracks.filter((t) => !anchor?.seen.has(t.id))
+  const changes: Change[] = []
+  for (const source of pending) {
+    signal.throwIfAborted()
+    const key = code(source)
+    const title = titleKey(source)
+    progress(changes.length + 1, pending.length)
+    if (key && seen.has(key)) {
+      changes.push({ source, status: choosePlaylistSync(source, [seen.get(key)!]) ? 'present' : 'review' })
+      continue
+    }
+    const reason = !key
+      ? 'Missing Apple recording code'
+      : !source.available
+        ? 'Unavailable on Apple Music'
+        : !source.seconds
+          ? 'Missing duration'
+          : titles.has(title)
+            ? 'Possible existing edition'
+            : isCompilation(source)
+              ? 'Compilation source'
+              : source.explicit === null && (!words(source.album) || !words(source.albumArtist))
+                ? 'Missing album evidence'
+                : undefined
+    if (reason) {
+      changes.push({ source, status: 'review', reason })
+      continue
+    }
+    const candidates = await spotifyMatches(access.token, source, signal)
+    const pick = choosePlaylistSync(source, candidates)
+    if (!pick) {
+      const exact = candidates.filter((t) => code(t) === key)
+      const best = rankReleases(source, exact, { library: new Set(), playlist: new Set() }, true)[0]
+      changes.push({
+        source,
+        status: 'review',
+        reason: !best ? 'No Spotify recording code match' : best.canChoose ? 'Multiple editions' : best.label,
+      })
+      continue
+    }
+    seen.set(key, pick)
+    titles.add(title)
+    changes.push({
+      source,
+      pick,
+      status: 'add',
+      reason: source.explicit === null ? 'Exact album · Apple unrated · Spotify non-explicit' : undefined,
+    })
+  }
+  return { apple, spotify, changes }
+}
+
+export async function applyPlaylistSync(access: Access, plan: Plan, signal: AbortSignal): Promise<Anchor> {
+  const { apple, spotify, changes } = plan
+  const current = await readSource(access, signal)
+  if (
+    spotify.name !== access.name ||
+    !spotify.ownerId ||
+    current.id !== apple.id ||
+    current.tracks.length !== apple.tracks.length ||
+    current.tracks.some(
+      (t, i) => t.available !== apple.tracks[i]!.available || identity(t) !== identity(apple.tracks[i]!),
+    )
+  )
+    throw Error('The Apple playlist changed. Preview again before syncing.')
+  const additions = changes.flatMap((c) => (c.pick ? [c.pick] : []))
+  const id = await appendPlaylistSync(access.token, spotify, additions, signal)
+  return {
+    appleId: apple.id,
+    spotifyId: id,
+    ownerId: spotify.ownerId,
+    seen: new Set(apple.tracks.map((t) => t.id)),
+  }
+}

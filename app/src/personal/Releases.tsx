@@ -8,8 +8,8 @@ export function catalogForReport(user: string, developer: string, collection: Co
   const controller = new AbortController()
   const session = createReadSession(controller.signal)
   async function lookup(source: Track) {
-    const { tracks, market, incomplete } = await appleCandidates(source, developer, user, session)
-    return { market, incomplete, items: rankReleases(source, tracks, collection) }
+    const { tracks, market, incomplete } = await appleCandidates(source, developer, user, session, true)
+    return { market, incomplete, items: rankReleases(source, tracks, collection, true) }
   }
   const cache = new Map<string, ReturnType<typeof lookup>>()
   return {
