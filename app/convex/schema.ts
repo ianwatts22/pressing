@@ -5,6 +5,7 @@ import { v } from 'convex/values'
 export const mode = v.union(v.literal('snapshot'), v.literal('sync'))
 
 export default defineSchema({
+  browserWrite: defineTable({ until: v.number() }),
   dailySync: defineTable({
     name: v.string(),
     source: v.string(),

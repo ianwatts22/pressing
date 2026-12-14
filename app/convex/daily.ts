@@ -50,15 +50,41 @@ export const status = internalQuery({
   },
 })
 
+const reservation = (ctx: QueryCtx) => ctx.db.query('browserWrite').unique()
+
+// Serialize public browser writes with enrollment. Once connected, the worker
+// owns additions for this destination until the user disconnects.
+export const reserve = internalMutation({
+  args: { target: v.string() },
+  returns: v.union(v.id('browserWrite'), v.null()),
+  handler: async (ctx, { target }) => {
+    const lease = await reservation(ctx)
+    if (lease && lease.until > Date.now()) return null
+    if ((await current(ctx))?.target === target) return null
+    if (lease) await ctx.db.delete(lease._id)
+    return await ctx.db.insert('browserWrite', { until: Date.now() + 10 * 60 * 1000 })
+  },
+})
+export const release = internalMutation({
+  args: { lease: v.id('browserWrite') },
+  returns: v.null(),
+  handler: async (ctx, { lease }) => {
+    if (await ctx.db.get(lease)) await ctx.db.delete(lease)
+    return null
+  },
+})
+
 export const connect = internalMutation({
   args: { ...binding, seen: v.array(v.string()) },
   returns: v.boolean(),
   handler: async (ctx, data) => {
+    if (((await reservation(ctx))?.until ?? 0) > Date.now()) return false
     const row = await current(ctx)
     if (row) {
       if (
         row.runningUntil > Date.now() ||
         row.pending ||
+        row.outcome === 'batch' ||
         row.retryAt > Date.now() ||
         row.owner !== data.owner ||
         row.source !== data.source ||
@@ -100,7 +126,7 @@ export const control = internalMutation({
     if (!row || row.runningUntil > Date.now()) return false
     if (command === 'disconnect') await ctx.db.delete(row._id)
     else {
-      if (row.pending && command === 'resume') return false
+      if ((row.pending || row.outcome === 'batch') && command === 'resume') return false
       await ctx.db.patch(row._id, { enabled: command === 'resume' })
     }
     return true
@@ -163,7 +189,11 @@ export const finish = internalMutation({
   handler: async (ctx, { id, generation, ...result }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.runningUntil) return null
-    const enabled = !row.pending && result.outcome !== 'reconnect' && result.outcome !== 'changed'
+    const enabled =
+      !row.pending &&
+      result.outcome !== 'reconnect' &&
+      result.outcome !== 'changed' &&
+      result.outcome !== 'batch'
     await ctx.db.patch(id, {
       ...result,
       checkedAt: Date.now(),

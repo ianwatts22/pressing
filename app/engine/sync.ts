@@ -227,3 +227,16 @@ export async function applyPlaylistSync(
     seen: new Set(apple.tracks.map((t) => t.id)),
   }
 }
+
+// Confirm playlist identity only. Existing tracks are never candidates for a write.
+export function startingPlaylist(library: Track[], shared: Track[]) {
+  if (!library.length || library.length !== shared.length) return false
+  const title = (t: Track) => words(t.title.split('(')[0]!)
+  let exact = 0
+  for (const [i, track] of library.entries()) {
+    const other = shared[i]!
+    if (track.id === other.id) exact++
+    else if (code(track) || !title(track) || title(track) !== title(other)) return false
+  }
+  return exact / library.length >= 0.95
+}

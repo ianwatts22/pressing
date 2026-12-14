@@ -50,7 +50,7 @@ async function daily(req, res) {
     body += part
     if (body.length > 24000) return end(413)
   }
-  const { command, source, market, target, grant, fingerprint } = JSON.parse(body)
+  const { command, source, market, target, grant, fingerprint, lease } = JSON.parse(body)
   let result
   switch (command) {
     case 'status':
@@ -76,6 +76,14 @@ async function daily(req, res) {
         grant,
         fingerprint,
       })
+      break
+    case 'reserve':
+      if (!/^[a-zA-Z0-9]{22}$/.test(target)) return end(400)
+      result = await runPrivate('daily:reserve', { target })
+      break
+    case 'release':
+      if (!/^[a-zA-Z0-9]{1,64}$/.test(lease)) return end(400)
+      result = await runPrivate('daily:release', { lease })
       break
     case 'sync':
       result = await runPrivate('daily:request', { manual: true })

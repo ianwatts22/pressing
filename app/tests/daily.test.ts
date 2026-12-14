@@ -1,3 +1,4 @@
+import { startingPlaylist } from '../engine/sync'
 import { it, expect, vi, afterEach } from 'vitest'
 import { convexTest } from 'convex-test'
 import { createHash, generateKeyPairSync } from 'node:crypto'
@@ -35,6 +36,7 @@ async function setup() {
     writes: 0,
     timeout: false,
     limited: false,
+    losePlayback: false,
     explicit: true,
     rotations: 0,
   }
@@ -42,7 +44,10 @@ async function setup() {
     id,
     type: 'songs',
     attributes: {
-      playParams: { id },
+      playParams:
+        fixture.losePlayback && fixture.calls.filter((p) => p.endsWith('/tracks')).length > 1
+          ? undefined
+          : { id },
       artistName: 'Joy',
       name: 'Hello ' + id,
       albumName: 'Seasons',
@@ -194,4 +199,43 @@ it('persists rate limits for manual checks and supports pause, resume, and disco
   expect(await request()).toBe('cooldown')
   await t.mutation(daily.control, { command: 'disconnect' })
   expect(await status()).toBeNull()
+})
+it('requires a consistent starting order and only tolerates missing metadata on existing entries', () => {
+  const tracks = Array.from({ length: 20 }, (_, i) => ({
+    id: String(i),
+    isrc: '',
+    title: 'Song ' + i,
+  })) as import('../engine/types').Track[]
+  const shared = tracks.map((t) => ({ ...t }))
+  shared[0]!.id = 'another'
+  shared[0]!.title = 'Song 0 (Extended)'
+  expect(startingPlaylist(tracks, shared)).toBe(true)
+  expect(startingPlaylist(tracks, [...shared].reverse())).toBe(false)
+  expect(startingPlaylist(tracks, shared.slice(1))).toBe(false)
+  tracks[0]!.isrc = 'USAAA2400001'
+  expect(startingPlaylist(tracks, shared)).toBe(false)
+})
+it('rechecks availability at the write boundary', async () => {
+  const { fixture, run } = await setup()
+  fixture.source.push('12')
+  fixture.losePlayback = true
+  expect(await run()).toMatchObject({ enabled: false, outcome: 'changed' })
+  expect(fixture.writes).toBe(0)
+})
+it('holds oversized batches until explicitly reset', async () => {
+  const { fixture, t, run } = await setup()
+  fixture.source.push(...Array.from({ length: 26 }, (_, i) => String(i + 12)))
+  expect(await run()).toMatchObject({ enabled: false, outcome: 'batch' })
+  expect(await t.mutation(daily.control, { command: 'resume' })).toBe(false)
+  expect(fixture.writes).toBe(0)
+})
+it('excludes browser appends to the enrolled playlist and blocks overlapping enrollment', async () => {
+  const { t } = await setup()
+  expect(await t.mutation(daily.reserve, { target })).toBeNull()
+  await t.mutation(daily.control, { command: 'disconnect' })
+  const lease = await t.mutation(daily.reserve, { target })
+  expect(lease).toBeTruthy()
+  expect(await t.mutation(daily.connect, { ...binding, owner: 'me', grant: 'mock', seen: [] })).toBe(false)
+  await t.mutation(daily.release, { lease: lease! })
+  expect(await t.mutation(daily.connect, { ...binding, owner: 'me', grant: 'mock', seen: [] })).toBe(true)
 })

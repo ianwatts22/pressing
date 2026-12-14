@@ -1,3 +1,4 @@
+import { dailyCommand } from './dailyClient'
 import { coverIdentity } from '../../engine/playlistCover'
 import { report } from '../../engine/operations'
 import { useEffect, useRef, useState } from 'react'
@@ -41,6 +42,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
     const task = new AbortController()
     controller.current = task
     const signal = task.signal
+    let lease: string | undefined
     setActive(true)
     fail('')
     note('Checking both playlists…')
@@ -102,7 +104,15 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
         return
       }
       note('Verifying the source and Spotify track order…')
-      const next = await applyPlaylistSync(access, result, signal, { description, cover })
+      if (publicId && adds) {
+        lease = await dailyCommand('reserve', { target: publicId })
+        if (!lease)
+          throw Error(
+            'This playlist is managed by daily sync or another write is in progress. Use Sync now for dial.',
+          )
+      }
+      const deadline = lease ? AbortSignal.any([signal, AbortSignal.timeout(5 * 60 * 1000)]) : signal
+      const next = await applyPlaylistSync(access, result, deadline, { description, cover })
       signal.throwIfAborted()
       report('Spotify', mode === 'poll' ? 'background' : 'verify', 'complete')
       bind({
@@ -135,6 +145,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
         note('')
       }
     } finally {
+      if (lease) void dailyCommand('release', { lease }).catch(() => {})
       if (task === controller.current) {
         controller.current = null
         setActive(false)
