@@ -32,8 +32,9 @@ export function Import({
       if (current) source = current.source
       else if (file?.size) {
         failure = 'decode'
-        source = parseTracks(await decodeFile(file))
+        const decoded = await decodeFile(file)
         failure = 'validation'
+        source = parseTracks(decoded)
       } else source = parseTracks(str('set'))
       if (source.length > 10000) {
         failure = 'too_large'
@@ -42,8 +43,9 @@ export function Import({
       let destination: Batch['destination'] = []
       if (target.size) {
         failure = 'decode'
-        destination = parseTracks(await decodeFile(target), data.has('library') ? 'library' : 'catalog')
+        const decoded = await decodeFile(target)
         failure = 'validation'
+        destination = parseTracks(decoded, data.has('library') ? 'library' : 'catalog')
       }
       const name = current?.name ?? (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
       open({
