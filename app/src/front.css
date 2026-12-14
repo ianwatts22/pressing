@@ -1,19 +1,21 @@
 @font-face {
   font-family: Archivo;
-  src: url('@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2') format('woff2');
+  src: url("@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2")
+    format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
 @font-face {
   font-family: Fraunces;
-  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2') format('woff2');
+  src: url("@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2")
+    format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
 @font-face {
   font-family: Space;
-  src: url('@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2')
-    format('woff2');
+  src: url("@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2")
+    format("woff2");
   font-weight: 300 700;
   font-display: swap;
 }
@@ -172,14 +174,19 @@
   width: 70%;
   top: 7%;
   right: 0;
-  background: repeating-radial-gradient(#191918 0px, #161615 1px, #393937 1.5px, #161615 2px);
+  background: repeating-radial-gradient(
+    #191918 0px,
+    #161615 1px,
+    #393937 1.5px,
+    #161615 2px
+  );
   border: 2px solid #141411;
   box-shadow:
     0 2px 1px #000,
     0 2cqw 4cqw #28221142;
 }
 .vinyl:before {
-  content: '';
+  content: "";
   inset: 0;
   background: conic-gradient(
     from 30deg,
@@ -198,7 +205,12 @@
   width: 36%;
   top: 32%;
   left: 32%;
-  background: radial-gradient(circle, var(--bg) 2%, var(--hot) 3% 67%, var(--cover) 68%);
+  background: radial-gradient(
+    circle,
+    var(--bg) 2%,
+    var(--hot) 3% 67%,
+    var(--cover) 68%
+  );
 }
 .jacket {
   position: absolute;
@@ -342,6 +354,17 @@
   font-size: clamp(17px, 1.7vw, 24px);
   letter-spacing: -0.045em;
 }
+.front .service {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+}
+.front .service svg {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
 .front .platforms span,
 .front .micro {
   font:
@@ -381,7 +404,7 @@
   color: var(--fg);
 }
 .front li:before {
-  content: '0' counter(steps);
+  content: "0" counter(steps);
   font: 600 15px monospace;
   position: absolute;
   top: 0.22em;
@@ -482,7 +505,7 @@
   background: transparent;
   color: var(--bg);
 }
-.front .concept a[aria-current='page'] {
+.front .concept a[aria-current="page"] {
   color: var(--fg);
   background: var(--bg);
 }
@@ -545,6 +568,13 @@
     grid-template-columns: 1fr 1fr;
     text-align: center;
     font-size: 19px;
+  }
+  .front .service {
+    justify-content: center;
+  }
+  .front .service svg {
+    width: 24px;
+    height: 24px;
   }
   .front .platforms span {
     grid-column: 1/-1;
