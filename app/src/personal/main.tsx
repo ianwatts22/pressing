@@ -4,7 +4,7 @@ import { siSpotify, siApplemusic } from 'simple-icons'
 import { authorizeSpotify, exchange, musicKit } from './auth'
 import { spotifyPlaylists, spotifyTracks, applePlaylists, appleTracks } from '../../engine/readers'
 import { audit } from '../../engine/audit'
-import { Results } from './Results'
+import { Results, sourceSummary, SpotifyResults } from './Results'
 import './personal.css'
 
 const callback = location.pathname === '/auth/spotify/callback' ? new URLSearchParams(location.search) : null
@@ -39,10 +39,14 @@ function App() {
   const [busy, status] = useState('Preparing connections…')
   const [error, fail] = useState('')
   const [result, show] = useState<Summary>()
+  const [preview, setPreview] = useState<ReturnType<typeof sourceSummary>>()
   const [notice, note] = useState('')
   async function init() {
     try {
-      const config = await fetch('/config', { method: 'POST', headers: { 'X-Audit': 'local' } })
+      const config = await fetch('/config', {
+        method: 'POST',
+        headers: { 'X-Audit': 'local' },
+      })
       if (!config.ok) throw Error()
       const { clientId, developer: jwt } = await config.json()
       setClient(clientId)
@@ -82,6 +86,7 @@ function App() {
   }
   async function connect() {
     if (!player) return
+    setPreview(undefined)
     status('Waiting for Apple Music…')
     fail('')
     try {
@@ -104,6 +109,21 @@ function App() {
       await run(user, id, lists ?? [])
     } catch {
       fail('Apple Music didn’t connect. Allow the sign-in window and try again.')
+      status('')
+    }
+  }
+  async function checkSpotify() {
+    fail('')
+    setPreview(undefined)
+    status('Reading Spotify…')
+    try {
+      const { tracks, skipped } = await spotifyTracks(spotify, source || null, (n) =>
+        status('Spotify · ' + n.toLocaleString() + ' tracks read'),
+      )
+      setPreview(sourceSummary(tracks, skipped, !!source))
+    } catch (e) {
+      fail(e instanceof Error && !(e instanceof SyntaxError) ? e.message : 'Couldn’t finish reading Spotify.')
+    } finally {
       status('')
     }
   }
@@ -169,6 +189,7 @@ function App() {
               value={source}
               onChange={(e) => {
                 setSource(e.target.value)
+                setPreview(undefined)
                 show(undefined)
               }}
             >
@@ -227,6 +248,7 @@ function App() {
       {busy && <p role="status">{busy}</p>}
       {error && <p role="alert">{error}</p>}
       <div className="actions">
+        {spotify && !apple && !busy && <button onClick={checkSpotify}>Check Spotify only</button>}
         {apple && !busy && <button onClick={() => run(apple, target, targets)}>Run audit</button>}
         {!busy && (spotify || error) && (
           <button
@@ -243,6 +265,7 @@ function App() {
           </button>
         )}
       </div>
+      {preview && <SpotifyResults data={preview} />}
       {result && <Results data={result} />}
     </>
   )

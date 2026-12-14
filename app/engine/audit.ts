@@ -1,4 +1,4 @@
-import { code, plan, words } from './matcher'
+import { albumCredit, code, isCompilation, plan, words } from './matcher'
 import type { Candidate, Track } from './types'
 
 export type AuditStatus = 'matched' | 'compilation' | 'version' | 'libraryOnly' | 'missing' | 'uncertain'
@@ -38,7 +38,7 @@ function groups(tracks: Track[], key: (track: Track) => string) {
   return result
 }
 
-function duplicates(tracks: Track[], scope: Duplicate['scope']) {
+export function duplicates(tracks: Track[], scope: Duplicate['scope']) {
   const results: Duplicate[] = []
   const ids = groups(tracks, (t) => (t.id.startsWith('local-row-') ? '' : t.id))
   const releases = []
@@ -51,8 +51,8 @@ function duplicates(tracks: Track[], scope: Duplicate['scope']) {
     if (editions.length < 2) continue
     const durations = editions.flatMap((t) => (t.seconds ? [t.seconds] : []))
     if (Math.max(...durations) - Math.min(...durations) > 3) continue
-    const row = compare([editions[0]!], editions)[0]!
-    if (row.candidates.every((c) => c.compatible))
+    const rows = compare(editions, editions)
+    if (rows.every((row) => row.candidates.every((c) => c.compatible)))
       results.push({ scope, kind: 'sameRecording', tracks: editions })
   }
   return results
@@ -60,7 +60,10 @@ function duplicates(tracks: Track[], scope: Duplicate['scope']) {
 
 function sameAlbum(source: Track, track: Track) {
   const album = words(source.album)
-  return !!album && album === words(track.album)
+  if (!album || album !== words(track.album) || isCompilation(source) !== isCompilation(track)) return false
+  const a = albumCredit(source)
+  const b = albumCredit(track)
+  return !a || !b || a === b
 }
 
 function original(source: Track, candidates: Candidate[]) {
@@ -112,9 +115,16 @@ function classify(
         target: copy.track,
         reason: 'Recording in the library. No candidate found in this playlist.',
       }
+    if (library.length)
+      return {
+        source,
+        status: 'uncertain',
+        target: library[0]!.track,
+        reason: 'No candidate in this playlist. Check this different library copy.',
+      }
   }
 
-  const closest = candidates.find((c) => c.compatible) ?? candidates[0] ?? library[0]
+  const closest = candidates.find((c) => c.compatible) ?? candidates[0]
   if (!closest)
     return { source, status: 'missing', reason: 'No candidate found in the Apple Music tracks checked' }
 
@@ -123,7 +133,7 @@ function classify(
   const row = { source, target, alternative }
   const reasons = closest.reasons
   if (closest.compatible) {
-    if (reasons.includes('Compilation release') && source.album && target.album && !source.compilation)
+    if (reasons.includes('Compilation release') && source.album && target.album && !isCompilation(source))
       return {
         ...row,
         status: 'compilation',

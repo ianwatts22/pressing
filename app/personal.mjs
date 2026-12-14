@@ -42,9 +42,10 @@ createServer(async (req, res) => {
     if (path === '/config') {
       if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
         return end(403)
+      const token = await developer()
       return res
         .writeHead(200, { 'Content-Type': 'application/json' })
-        .end(JSON.stringify({ clientId, developer: await developer() }))
+        .end(JSON.stringify({ clientId, developer: token }))
     }
     if (req.method !== 'GET') return end(405)
     const file = path === '/' || path === '/auth/spotify/callback' ? '/index.html' : path

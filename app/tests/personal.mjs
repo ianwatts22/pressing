@@ -76,6 +76,8 @@ try {
   await expect(page.getByRole('alert')).toContainText('expired')
   expect(exchanges).toBe(0)
   await page.getByText('Connect Spotify', { exact: true }).click()
+  await page.getByText('Check Spotify only', { exact: true }).click()
+  await expect(page.locator('#spotify-check')).toContainText('1 readable · 0 skipped · 1 with ISRC')
   await page.getByText('Connect Apple Music', { exact: true }).click()
   await expect(page.locator('#report')).toContainText('Possible compilations · 1')
   await expect(page.locator('#report')).toContainText('Also in your library')

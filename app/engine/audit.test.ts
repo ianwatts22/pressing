@@ -4,13 +4,54 @@ import { demo } from './sample'
 
 const song = demo().source[0]!
 const original = { ...song, id: 'album' }
-const party = { ...original, id: 'party', album: 'Dance Party', albumArtist: 'Various Artists' }
-const remix = { ...original, id: 'remix', title: song.title + ' (Remix)', isrc: 'USABC2100001' }
+const party = {
+  ...original,
+  id: 'party',
+  album: 'Dance Party',
+  albumArtist: 'Various Artists',
+}
+const remix = {
+  ...original,
+  id: 'remix',
+  title: song.title + ' (Remix)',
+  isrc: 'USABC2100001',
+}
 
 describe('library audit', () => {
+  it('keeps an incompatible library candidate separate from an empty playlist', () => {
+    const clean = { ...original, explicit: false }
+    const row = audit([song], [clean], []).rows[0]!
+    expect(row.status).toBe('uncertain')
+    expect(row.reason).toContain('No candidate in this playlist')
+    expect(row.target).toEqual(clean)
+  })
+
+  it('checks release credits even when the album name matches', () => {
+    const studio = { ...song, albumArtist: song.artist }
+    const compilation = { ...party, album: studio.album, compilation: true }
+    expect(audit([studio], [compilation]).counts.compilation).toBe(1)
+    expect(audit([studio], [compilation], [party]).rows[0]?.alternative).toBeUndefined()
+    expect(audit([studio], [{ ...original, albumArtist: 'Another artist' }]).counts.uncertain).toBe(1)
+  })
+
+  it('rejects inconsistent featured credits in any order within a duplicate group', () => {
+    const a = { ...original, id: 'a', artist: song.artist + ';A' }
+    const b = { ...original, id: 'b', artist: song.artist + ';B' }
+    for (const tracks of [
+      [original, a, b],
+      [a, original, b],
+      [b, a, original],
+    ])
+      expect(audit([], tracks).duplicates).toEqual([])
+  })
+
   it('flags the playlist compilation even when the original is in the library', () => {
     const result = audit([song], [party, original], [party])
-    expect(result.rows[0]).toMatchObject({ status: 'compilation', target: party, alternative: original })
+    expect(result.rows[0]).toMatchObject({
+      status: 'compilation',
+      target: party,
+      alternative: original,
+    })
     expect(result.duplicates).toEqual([
       { scope: 'library', kind: 'sameRecording', tracks: [party, original] },
     ])

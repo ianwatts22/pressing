@@ -1,7 +1,53 @@
 import { useState } from 'react'
 import type { Summary } from './main'
-import type { AuditStatus } from '../../engine/audit'
+import { duplicates, type AuditStatus } from '../../engine/audit'
 import type { Track } from '../../engine/types'
+import { code, isCompilation } from '../../engine/matcher'
+
+export function sourceSummary(tracks: Track[], skipped: number, playlist: boolean) {
+  const groups = duplicates(tracks, playlist ? 'playlist' : 'library')
+  const compilations = tracks.filter((song) => isCompilation(song))
+  return {
+    tracks: tracks.length,
+    skipped,
+    codes: tracks.filter(code).length,
+    groups,
+    compilations,
+  }
+}
+
+export function SpotifyResults({ data }: { data: ReturnType<typeof sourceSummary> }) {
+  const { tracks, skipped, codes, groups, compilations } = data
+  const shared = groups.filter((g) => g.kind === 'sameRecording')
+  const differentAlbums = shared.filter((g) => new Set(g.tracks.map((t) => t.album)).size > 1)
+  return (
+    <section id="spotify-check">
+      <h2>Spotify only</h2>
+      <p>
+        {tracks} readable · {skipped} skipped · {codes} with ISRC ·{' '}
+        {groups.filter((g) => g.kind === 'sameId').length} repeated ID groups · {shared.length} recordings
+        with multiple IDs ({differentAlbums.length} with different album titles) · {compilations.length}{' '}
+        possible compilation tracks
+      </p>
+      {groups.map((g, i) => (
+        <article key={i}>
+          <strong>{g.kind === 'sameId' ? 'Repeated ID' : 'Same recording under different IDs'}</strong>
+          {g.tracks.map((track, j) => (
+            <Song key={j} track={track} spotify />
+          ))}
+        </article>
+      ))}
+      {compilations.length > 0 && (
+        <details>
+          <summary>Review possible compilations</summary>
+          {compilations.map((track, i) => (
+            <Song key={i} track={track} spotify />
+          ))}
+        </details>
+      )}
+    </section>
+  )
+}
 const labels = {
   compilation: 'Possible compilations',
   version: 'Version conflicts',
@@ -108,8 +154,8 @@ export function Results({ data }: { data: Summary }) {
           {'scope' in r ? (
             <>
               <strong>
-                Apple {r.scope} · {r.kind === 'sameId' ? 'Repeated ID' : 'Same recording across releases'} ·{' '}
-                {r.tracks.length} entries
+                Apple {r.scope} · {r.kind === 'sameId' ? 'Repeated ID' : 'Same recording under different IDs'}{' '}
+                · {r.tracks.length} entries
               </strong>
               {r.tracks.map((t, j) => (
                 <Song key={j} track={t} />

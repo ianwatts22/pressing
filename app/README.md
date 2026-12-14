@@ -31,6 +31,8 @@ From `app/`, build with `pnpm exec vite build --config audit.vite.ts` and run `n
 
 After consent, the audit compares Spotify Liked Songs against the Apple library and also checks the playlist named “liked (transfer)” when exactly one matches. Change either selection and run again to check other pairs. The results describe current membership. Skipped tracks and unmatched candidates need review. Repeated playlist entries and separate releases can be intentional. The audit cannot establish who added them or reconstruct a prior library state.
 
+Before connecting Apple Music, choose **Check Spotify only** to count repeated IDs, recordings with different IDs, possible compilations and recording code coverage in the source collection.
+
 With the launcher running, `node tests/personal.mjs` exercises the mobile flow using simulated providers. It requires no personal sign-in.
 
 ## Release
