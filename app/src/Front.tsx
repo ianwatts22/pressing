@@ -17,7 +17,7 @@ export const faq = [
   ],
   [
     'Can I sync Spotify and Apple Music playlists?',
-    'You can compare playlist exports, review versions and download a JSON plan of proposed additions. Pressing doesn’t sign in to streaming accounts or write to your library. A sync link updates when you publish a revised tracklist.',
+    'You can compare playlist exports, review versions and download a JSON plan of proposed additions. Pass the Set doesn’t sign in to streaming accounts or write to your library. A sync link updates when you publish a revised tracklist.',
   ],
   [
     'How do you catch the wrong album or a duplicate?',
@@ -35,7 +35,7 @@ export const faq = [
 
 const brands = [
   {
-    name: 'Pressing',
+    name: 'Pass the Set',
     icon: Disc3,
     style: 'record',
     line: 'Share the set.',

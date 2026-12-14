@@ -1,4 +1,4 @@
-# Pressing web app
+# Pass the Set web app
 
 The TypeScript engine runs locally in the browser so a listener never has to upload their whole library. TanStack Start prerenders the page shell. Convex provides transactional revisions, reactive updates and scheduled link expiry.
 
@@ -25,8 +25,8 @@ The browser book of followed links and editing keys is local to the origin. Avoi
 
 ## Release
 
-[Vercel](https://pressing-music.vercel.app/) builds `app/` on Node 24 with pnpm, runs `pnpm build` and serves `dist/client`. The landing page is prerendered at /, with /studio for private comparisons and links and /looks for the brand preview. Only / belongs in the sitemap. If you change the production domain update the canonical URL, social metadata, robots and sitemap. Keep VITE_CONVEX_URL scoped to the intended deployment in each environment. Never inject provider credentials or private deploy keys into the client build.
+[Vercel](https://passtheset.vercel.app/) builds `app/` on Node 24 with pnpm, runs `pnpm build` and serves `dist/client`. The landing page is prerendered at /, with /studio for private comparisons and links and /looks for the brand preview. Only / belongs in the sitemap. If you change the production domain update the canonical URL, social metadata, robots and sitemap. Keep VITE_CONVEX_URL scoped to the intended deployment in each environment. Never inject provider credentials or private deploy keys into the client build.
 
-Check changes against development first. Publish backend changes separately through the project's Convex CLI before deploying dependent client code. After a release run `PRESSING_SITE=https://pressing-music.vercel.app/studio node tests/browser.mjs` to verify both profiles.
+Check changes against development first. Publish backend changes separately through the project's Convex CLI before deploying dependent client code. After a release run `PRESSING_SITE=https://passtheset.vercel.app/studio node tests/browser.mjs` to verify both profiles.
 
 The repository's docs/ directory contains a frozen legacy Pages build. Its origin holds editing keys for earlier links. Preserve it for existing users. Do not copy the Vercel build into docs/. The offline build script at the repository root does not publish the site.
