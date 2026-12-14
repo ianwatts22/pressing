@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { onOperation, report } from '../../engine/operations'
-import { capture } from '../analytics'
+import { deliver } from '../analytics'
 
 const enabled =
   import.meta.env.VITE_PRIVATE_MONITORING === '1' &&
@@ -18,6 +18,14 @@ const labels = {
   unconfirmed: 'Verification needed',
   recovered: 'Recovered',
   complete: 'Verified',
+}
+let delivery = 'Checking anonymous reporting…'
+async function capture(...args: Parameters<typeof deliver>) {
+  const accepted = await deliver(...args)
+  delivery = accepted
+    ? 'PostHog accepted the last anonymous status. Names, IDs and music stay private.'
+    : 'PostHog delivery unconfirmed. Check recent activity in this tab.'
+  updates.forEach((update) => update())
 }
 export function startMonitoring() {
   if (enabled) capture('monitoring_ready', { service: 'Local', phase: 'runtime', outcome: 'complete' })
@@ -61,6 +69,7 @@ function subscribe(update: () => void) {
 }
 export function Diagnostics() {
   const events = useSyncExternalStore(subscribe, () => entries)
+  const deliveryStatus = useSyncExternalStore(subscribe, () => delivery)
   if (!enabled && !events.length) return null
   return (
     <section className="cleanup" aria-label="Connection diagnostics">
@@ -74,11 +83,7 @@ export function Diagnostics() {
           ))}
         </details>
       )}
-      <small>
-        {enabled
-          ? 'Anonymous status categories go to PostHog. Names, IDs and music stay private.'
-          : 'Visible only in this tab.'}
-      </small>
+      <small>{enabled ? deliveryStatus : 'Visible only in this tab.'}</small>
     </section>
   )
 }

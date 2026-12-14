@@ -238,7 +238,10 @@ it('tries title and artist when a recording code only returns a single', async (
 })
 
 it('stops if playlist creation cannot be verified as owned and private', async () => {
-  const { posts } = mock(me, page([]), { id: 'p' }, me, page([{ ...playlist, public: true }]))
+  const { posts } = mock(me, page([]), { id: 'p' }, me, page([{ ...playlist, public: true }]), {
+    ...playlist,
+    public: true,
+  })
   await expect(appendPlaylistSync('fixture', empty, [song(1)], signal())).rejects.toThrow(/private/)
   expect(posts()).toHaveLength(1)
 })
@@ -284,3 +287,21 @@ it('preserves same-code explicit conflict evidence even if not playable', async 
   expect(matches).toHaveLength(2)
   expect(matches[1]).toMatchObject({ explicit: true, available: false })
 })
+
+it.each([
+  [{ public: true }, { public: true }, 'as public'],
+  [{ collaborative: true }, { collaborative: true }, 'as collaborative'],
+  [{ public: true }, { public: false }, 'conflicting'],
+  [{ public: null }, { public: true }, 'conflicting'],
+])(
+  'checks playlist detail and stops on unsafe or conflicting visibility %#',
+  async (listing, detail, message) => {
+    const { posts, calls } = mock(me, page([{ ...playlist, ...listing }]), {
+      ...playlist,
+      ...detail,
+    })
+    await expect(appendPlaylistSync('fixture', existing, [song(1)], signal())).rejects.toThrow(message)
+    expect(calls[2]?.path).toBe('/v1/playlists/p')
+    expect(posts()).toHaveLength(0)
+  },
+)

@@ -177,11 +177,15 @@ function endpoint() {
 }
 
 export function capture(event: Event, details?: Details) {
-  if (typeof window === 'undefined') return
+  void deliver(event, details)
+}
+
+export async function deliver(event: Event, details?: Details): Promise<boolean> {
+  if (typeof window === 'undefined') return false
   const config = endpoint()
-  if (!config) return
+  if (!config) return false
   const distinctId = anonymousSession()
-  if (!distinctId) return
+  if (!distinctId) return false
   const safe = safeProperties(details)
   const exception =
     event === '$exception'
@@ -209,7 +213,7 @@ export function capture(event: Event, details?: Details) {
     },
   }
   try {
-    void fetch(config.url, {
+    const response = await fetch(config.url, {
       method: 'POST',
       mode: 'cors',
       credentials: 'omit',
@@ -217,8 +221,10 @@ export function capture(event: Event, details?: Details) {
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    }).catch(() => {})
+      signal: AbortSignal.timeout(10000),
+    })
+    return response.ok
   } catch {
-    /* Analytics cannot interrupt a user action. */
+    return false
   }
 }

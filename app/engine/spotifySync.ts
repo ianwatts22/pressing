@@ -91,9 +91,25 @@ export async function spotifySnapshot(
         if (id) throw Error('More than one Spotify playlist has that name. Choose a unique name first.')
         const match = ownedPlaylist.safeParse(item)
         if (!match.success || match.data.owner.id !== ownerId) {
-          if (item.public === true || item.collaborative === true || !spotifyId.safeParse(item.id).success)
-            throw Error('Choose a private, non-collaborative Spotify playlist.')
+          if (!spotifyId.safeParse(item.id).success) throw Error(incomplete + ' Invalid playlist ID.')
           const full = await get('playlists/' + item.id + '?fields=id,name,owner(id),public,collaborative')
+          if (
+            full.public === true ||
+            item.public === true ||
+            full.collaborative === true ||
+            item.collaborative === true
+          ) {
+            report('Spotify', 'directory', 'denied')
+            if (full.public !== item.public || full.collaborative !== item.collaborative)
+              throw Error(
+                'Spotify returned conflicting privacy settings. Could not verify a private playlist.',
+              )
+            if (full.public === true)
+              throw Error('Spotify lists this playlist as public. Sync requires a private destination.')
+            throw Error(
+              'Spotify lists this playlist as collaborative. Sync requires a non-collaborative destination.',
+            )
+          }
           const verified = ownedPlaylist.extend({ name: z.string().trim() }).safeParse(full)
           if (!verified.success)
             throw Error(
