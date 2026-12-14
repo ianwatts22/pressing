@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { parseTracks, decodeFile, type Batch } from '../engine'
 import { services } from './library'
 import { Modal } from './parts'
+import { capture } from './analytics'
 
 export function Import({
   current,
@@ -24,32 +25,52 @@ export function Import({
     const str = (k: string) => String(data.get(k) ?? '').trim()
     const file = data.get('source') as File | null
     const target = data.get('destination') as File
+    let failure: 'validation' | 'decode' | 'too_large' = 'validation'
     try {
       if (file?.size && str('set')) throw Error('Choose a file or paste a tracklist, one at a time.')
-      const source = current?.source ?? parseTracks(file?.size ? await decodeFile(file) : str('set'))
-      if (source.length > 10000) throw Error('Use at most 10,000 tracks per playlist.')
-      const destination = target.size
-        ? parseTracks(await decodeFile(target), data.has('library') ? 'library' : 'catalog')
-        : []
-      const name =
-        current?.name ??
-        (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
+      let source: Batch['source']
+      if (current) source = current.source
+      else if (file?.size) {
+        failure = 'decode'
+        const decoded = await decodeFile(file)
+        failure = 'validation'
+        source = parseTracks(decoded)
+      } else source = parseTracks(str('set'))
+      if (source.length > 10000) {
+        failure = 'too_large'
+        throw Error('Use at most 10,000 tracks per playlist.')
+      }
+      let destination: Batch['destination'] = []
+      if (target.size) {
+        failure = 'decode'
+        const decoded = await decodeFile(target)
+        failure = 'validation'
+        destination = parseTracks(decoded, data.has('library') ? 'library' : 'catalog')
+      }
+      const name = current?.name ?? (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
       open({
         name,
         source,
         destination,
         scope: [
-          current?.scope[0].startsWith('received/')
-            ? current.scope[0]
-            : 'local/' + (str('profile') || 'Personal'),
+          current?.scope[0].startsWith('received/') ? current.scope[0] : 'local/' + (str('profile') || 'Personal'),
           current?.scope[1] ?? str('from'),
           str('to'),
           str('market').toUpperCase(),
         ],
       })
+      capture('playlist_imported', {
+        origin: current ? 'library' : 'new',
+        kind: (current?.scope[1] ?? str('from')) === 'DJ set' ? 'set' : 'playlist',
+        size: source.length,
+      })
       close()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Import failed. Check the files.')
+      capture('playlist_import_failed', {
+        origin: current ? 'library' : 'new',
+        result: failure,
+      })
     } finally {
       setBusy(false)
     }
@@ -71,11 +92,9 @@ export function Import({
               <label>
                 From
                 <select name="from" defaultValue="DJ set">
-                  {['DJ set', 'Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music', 'Tracklist'].map(
-                    (s) => (
-                      <option key={s}>{s}</option>
-                    ),
-                  )}
+                  {['DJ set', 'Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music', 'Tracklist'].map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
                 </select>
               </label>
             </div>
@@ -119,9 +138,9 @@ export function Import({
         <details>
           <summary>Match preferences and file format</summary>
           <p>
-            Include title and artist, plus album, ID, ISRC, duration and content rating where possible.
-            For DJ suggestions add a playlists column with names separated by |. For mixed catalogs
-            uncheck the box and include library and inPlaylist flags.
+            Include title and artist, plus album, ID, ISRC, duration and content rating where possible. For DJ
+            suggestions add a playlists column with names separated by |. For mixed catalogs uncheck the box and include
+            library and inPlaylist flags.
           </p>
           <label>
             Local profile

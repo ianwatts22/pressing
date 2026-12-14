@@ -1,7 +1,29 @@
-import { createRootRoute, HeadContent, Scripts } from '@tanstack/react-router'
+import { createRootRoute, HeadContent, Outlet, Scripts, useLocation } from '@tanstack/react-router'
 import styles from '../style.css?url'
+import { useEffect } from 'react'
+import { capture } from '../analytics'
+
+function AnalyticsPage() {
+  const location = useLocation()
+  useEffect(() => {
+    if (location.pathname === '/') capture('landing_viewed')
+    if (location.pathname === '/looks') capture('brand_preview_viewed')
+    if (location.pathname === '/studio') {
+      const origin = window.location.hash.startsWith('#listen=')
+        ? 'shared'
+        : new URLSearchParams(window.location.search).has('new')
+          ? 'new'
+          : new URLSearchParams(window.location.search).get('demo') === 'dj'
+            ? 'demo'
+            : 'direct'
+      capture('studio_opened', { origin })
+    }
+  }, [location.pathname])
+  return <Outlet />
+}
 
 export const Route = createRootRoute({
+  component: AnalyticsPage,
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
