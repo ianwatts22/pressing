@@ -90,8 +90,21 @@ export async function spotifySnapshot(
         if (item.name.toLowerCase() !== name.toLowerCase()) continue
         if (id) throw Error('More than one Spotify playlist has that name. Choose a unique name first.')
         const match = ownedPlaylist.safeParse(item)
-        if (!match.success || match.data.owner.id !== ownerId)
-          throw Error('The Spotify playlist must be your own private, non-collaborative playlist.')
+        if (!match.success || match.data.owner.id !== ownerId) {
+          if (item.public === true || item.collaborative === true || !spotifyId.safeParse(item.id).success)
+            throw Error('Choose a private, non-collaborative Spotify playlist.')
+          const full = await get('playlists/' + item.id + '?fields=id,name,owner(id),public,collaborative')
+          const verified = ownedPlaylist.extend({ name: z.string().trim() }).safeParse(full)
+          if (!verified.success)
+            throw Error(
+              'Could not confirm a private destination. Check Spotify field ' +
+                verified.error.issues[0]?.path.join('.') +
+                '.',
+            )
+          if (verified.data.owner.id !== ownerId)
+            throw Error('The Spotify playlist belongs to a different account.')
+          if (verified.data.id !== item.id || verified.data.name !== item.name) throw Error(stale)
+        }
         id = item.id
       }
       if (
@@ -133,7 +146,11 @@ export async function spotifyMatches(token: string, source: Track, signal: Abort
       const parsed = searchTrack.safeParse(raw)
       if (!parsed.success || candidates.has(parsed.data.id)) continue
       const [track] = parseTracks(JSON.stringify([parsed.data]))
-      if (!track?.available) continue
+      if (
+        !track ||
+        (!track.available && !(source.explicit === null && track.explicit === true && code(track) === isrc))
+      )
+        continue
       const format = parsed.data.album?.album_type
       if (format === 'album' || format === 'single') track.isSingle = format === 'single'
       candidates.set(track.id, track)
@@ -155,10 +172,18 @@ export async function spotifyMatches(token: string, source: Track, signal: Abort
 }
 
 // POSTs cannot be safely retried. A timeout may leave an already-committed change.
-async function post(token: string, path: string, body: object, signal: AbortSignal) {
+async function post(
+  token: string,
+  path: string,
+  body: object,
+  signal: AbortSignal,
+  marker: string,
+  pending: string,
+) {
   signal.throwIfAborted()
   const uncertain = 'Spotify could not confirm the write. Refresh the playlist before trying again.'
   checkWrite('Spotify')
+  localStorage.setItem(marker, pending)
   const response = await fetch(api + path, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -169,10 +194,10 @@ async function post(token: string, path: string, body: object, signal: AbortSign
     referrerPolicy: 'no-referrer',
     cache: 'no-store',
   }).catch(() => {
-    report('Spotify', 'write', 'unconfirmed')
     throw Error(uncertain)
   })
   writeResult('Spotify', response)
+  if ([401, 403, 429].includes(response.status)) localStorage.removeItem(marker)
   if (response.status === 401 || response.status === 403)
     throw Error(
       'Reconnect Spotify and allow private playlist changes. Refresh the playlist before continuing.',
@@ -235,37 +260,42 @@ export async function appendPlaylistSync(
         throw Error('An earlier write is unconfirmed. Check Spotify before continuing.')
       localStorage.removeItem(marker)
     }
-    if (!id) {
-      checkWrite('Spotify')
-      localStorage.setItem(marker, 'creating')
-      const created = await post(
-        token,
-        'me/playlists',
-        { name: expected.name, public: false, collaborative: false },
-        signal,
-      )
-      const result = z.object({ id: spotifyId }).safeParse(await created.json().catch(() => null))
-      if (!result.success)
-        throw Error('Could not confirm playlist creation. Refresh Spotify before continuing.')
-      id = result.data.id
-      await verify()
-      localStorage.removeItem(marker)
+    try {
+      if (!id) {
+        const created = await post(
+          token,
+          'me/playlists',
+          { name: expected.name, public: false, collaborative: false },
+          signal,
+          marker,
+          'creating',
+        )
+        const result = z.object({ id: spotifyId }).safeParse(await created.json().catch(() => null))
+        if (!result.success)
+          throw Error('Could not confirm playlist creation. Refresh Spotify before continuing.')
+        id = result.data.id
+        await verify()
+        localStorage.removeItem(marker)
+      }
+      for (let i = 0; i < additions.length; i += 100) {
+        const batch = additions.slice(i, i + 100)
+        await post(
+          token,
+          'playlists/' + id + '/items',
+          { uris: batch.map((entry) => 'spotify:track:' + entry) },
+          signal,
+          marker,
+          await digest([id, ...ids, ...batch]),
+        )
+        ids.push(...batch)
+        await verify()
+        localStorage.removeItem(marker)
+      }
+      return id
+    } catch (error) {
+      if (localStorage.getItem(marker)) report('Spotify', 'verify', 'unconfirmed')
+      throw error
     }
-    for (let i = 0; i < additions.length; i += 100) {
-      const batch = additions.slice(i, i + 100)
-      checkWrite('Spotify')
-      localStorage.setItem(marker, await digest([id, ...ids, ...batch]))
-      await post(
-        token,
-        'playlists/' + id + '/items',
-        { uris: batch.map((entry) => 'spotify:track:' + entry) },
-        signal,
-      )
-      ids.push(...batch)
-      await verify()
-      localStorage.removeItem(marker)
-    }
-    return id
   })
 }
 

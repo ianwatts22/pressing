@@ -36,8 +36,6 @@ function provider(name: Service, parallel: number, signal?: AbortSignal) {
   async function request(url: URL, headers: HeadersInit) {
     signal?.throwIfAborted()
     const phase = phaseOf(url)
-    const paused = cooldown(name)
-    if (paused) blockedUntil = Math.max(blockedUntil, Date.now() + paused)
     if (free) free--
     else await new Promise<void>((resolve) => queue.push(resolve))
     try {
@@ -45,9 +43,11 @@ function provider(name: Service, parallel: number, signal?: AbortSignal) {
       const failure = name + ' is temporarily unavailable. Try again later.'
       for (let attempt = 0; ; attempt++) {
         signal?.throwIfAborted()
-        while (!exhausted && blockedUntil > Date.now()) {
-          if (blockedUntil - Date.now() > 30000) throw new TemporaryFailure(failure)
-          await wait(blockedUntil - Date.now(), signal)
+        while (!exhausted) {
+          const remaining = Math.max(blockedUntil - Date.now(), cooldown(name))
+          if (remaining <= 0) break
+          if (remaining > 30000) throw new TemporaryFailure(failure)
+          await wait(remaining, signal)
           signal?.throwIfAborted()
         }
         if (exhausted) throw Error(name + ' has temporarily limited requests. Try again later.')

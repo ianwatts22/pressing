@@ -264,3 +264,23 @@ it('accepts repeated IDs only after two identical full directory reads', async (
   mock(me, page([playlist, { ...playlist, public: true }]))
   await expect(spotifySnapshot('fixture', signal(), 'evening')).rejects.toThrow(/Inconsistent/)
 })
+
+it('checks private ownership from the exact playlist when the list omits a field', async () => {
+  mock(me, page([{ ...playlist, public: null }]), playlist, page([]))
+  expect((await spotifySnapshot('fixture', signal(), 'evening')).id).toBe('p')
+  mock(me, page([{ ...playlist, public: null }]), { ...playlist, public: true })
+  await expect(spotifySnapshot('fixture', signal(), 'evening')).rejects.toThrow(/private/)
+})
+it('preserves same-code explicit conflict evidence even if not playable', async () => {
+  mock({
+    tracks: {
+      items: [
+        { ...raw(1), explicit: false },
+        { ...raw(1), id: 'restricted', is_playable: false },
+      ],
+    },
+  })
+  const matches = await spotifyMatches('fixture', { ...song(1), explicit: null }, signal())
+  expect(matches).toHaveLength(2)
+  expect(matches[1]).toMatchObject({ explicit: true, available: false })
+})

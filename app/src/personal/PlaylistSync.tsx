@@ -82,11 +82,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       )
     } catch (e) {
       if (!signal.aborted) {
-        report(
-          'Local',
-          mode === 'poll' ? 'background' : mode === 'apply' ? 'verify' : 'preview',
-          mode === 'preview' ? 'invalid' : 'unconfirmed',
-        )
+        report('Local', mode === 'poll' ? 'background' : mode === 'apply' ? 'verify' : 'preview', 'invalid')
         show(undefined)
         setWatch(false)
         fail(

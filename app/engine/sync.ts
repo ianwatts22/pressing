@@ -105,7 +105,9 @@ export async function previewPlaylistSync(
             ? 'Possible existing edition'
             : isCompilation(source)
               ? 'Compilation source'
-              : undefined
+              : source.explicit === null && (!words(source.album) || !words(source.albumArtist))
+                ? 'Missing album evidence'
+                : undefined
     if (reason) {
       changes.push({ source, status: 'review', reason })
       continue

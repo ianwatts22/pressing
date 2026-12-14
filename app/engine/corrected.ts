@@ -118,6 +118,7 @@ export async function createCorrected(
     await renew()
     signal.throwIfAborted()
     checkWrite('Apple Music')
+    if (!path) localStorage.setItem(lock, 'pending')
     const response = await fetch(base + path, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -129,6 +130,7 @@ export async function createCorrected(
       signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
     })
     writeResult('Apple Music', response)
+    if (!path && [401, 403, 429].includes(response.status)) localStorage.removeItem(lock)
     return response
   }
   async function verify(id: string, count: number) {
@@ -167,7 +169,6 @@ export async function createCorrected(
     signal.throwIfAborted()
     // A timed-out POST may already have succeeded. Keep only a device-local marker, never replay the write.
     checkWrite('Apple Music')
-    localStorage.setItem(lock, 'pending')
     try {
       progress('Creating a private playlist…')
       const response = await post('', {
@@ -196,6 +197,8 @@ export async function createCorrected(
       localStorage.setItem(lock, 'verified')
       return ids.length
     } catch {
+      if (!localStorage.getItem(lock))
+        throw Error('Apple Music could not start the playlist. Refresh before trying again.')
       report('Apple Music', 'verify', 'unconfirmed')
       throw Error(
         'Couldn’t verify the new playlist. It may be incomplete. Check Apple Music. No write was retried.',
