@@ -39,6 +39,20 @@ try {
     '/v1/me/library/songs': { data: [song('i.album', 'Studio'), party] },
     '/v1/me/library/playlists/p.set/tracks': { data: [party, party] },
   }
+  let preference = null
+  let lookups = 0
+  pages['/v1/me/storefront'] = { data: [{ id: 'us' }] }
+  pages['/v1/catalog/us/songs'] = {
+    data: ['Overnight Hits', 'Studio'].map((name, i) => ({
+      ...song(String(i + 1), name),
+      type: 'songs',
+      relationships: {
+        albums: {
+          data: [{ attributes: { artistName: i ? 'Citrine' : 'Various Artists', isCompilation: !i } }],
+        },
+      },
+    })),
+  }
   const held = new Set()
   let pause = false
   let release
@@ -52,6 +66,17 @@ try {
     const url = new URL(req.url())
     const ok = (json) => route.fulfill({ json })
     if (url.origin === base) {
+      if (url.pathname === '/preference') {
+        const body = req.postDataJSON()
+        expect(body.key).toMatch(/^[a-f0-9]{64}$/)
+        if ('choice' in body) {
+          expect(Object.keys(body).sort()).toEqual(['choice', 'expected', 'key'])
+          expect(body.expected).toBe(preference)
+          preference = body.choice
+          return ok({ result: true })
+        }
+        return ok({ result: preference })
+      }
       if (url.pathname === '/config') return ok({ clientId: 'test', developer: 'mock' })
       return route.continue()
     }
@@ -86,6 +111,7 @@ try {
         }})}; document.dispatchEvent(new Event('musickitloaded'))`,
       })
     expect(req.method()).toBe('GET')
+    if (url.pathname === '/v1/catalog/us/songs') lookups++
     if (pause && pages[url.pathname] && !url.pathname.endsWith('/playlists')) {
       held.add(url.pathname)
       await barrier
@@ -100,7 +126,7 @@ try {
       body: '<script>if(document.referrer)opener.postMessage("approved",new URL(document.referrer).origin)</script>',
     })
   })
-  const callback = await page.goto(base + '/auth/spotify/callback?state=wrong&code=mock')
+  const callback = await page.goto(base + '/auth/spotify/callback?state=wrong&code=mock&releases=1')
   expect(callback.headers()['referrer-policy']).toBe('strict-origin')
   await expect(page.getByRole('alert')).toContainText('expired')
   expect(exchanges).toBe(0)
@@ -125,6 +151,20 @@ try {
   await expect(page.locator('#report')).toContainText('Also in your library')
   expect(page.url()).toBe(base + '/')
   expect(exchanges).toBe(1)
+  expect(lookups).toBe(0)
+  await page.getByText('Find releases', { exact: true }).click()
+  await expect(page.locator('.edition').first()).toContainText('Studio')
+  await expect(page.getByText('Remember release', { exact: true })).toHaveCount(1)
+  await page.getByText('Remember release', { exact: true }).click()
+  await expect(page.locator('.edition').first()).toContainText('Remembered')
+  expect(preference).toMatch(/^[a-f0-9]{64}$/)
+  await page.getByText('Close releases', { exact: true }).click()
+  await page.getByText('Find releases', { exact: true }).click()
+  await expect(page.locator('.edition').first()).toContainText('Remembered')
+  expect(lookups).toBe(1)
+  await page.getByText('Forget choice', { exact: true }).click()
+  await expect(page.getByText('Remember release', { exact: true })).toBeEnabled()
+  expect(preference).toBeNull()
   const save = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Save review sample' }).click()
   const download = await save

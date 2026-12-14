@@ -1,11 +1,24 @@
 import { Cleanup } from './Cleanup'
 import { reviewSample } from '../../engine/sampling'
 import { Download } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { catalogForReport, Releases } from './Releases'
 import type { Summary } from './main'
 import { duplicates, type AuditStatus } from '../../engine/audit'
 import type { Track } from '../../engine/types'
 import { code, isCompilation } from '../../engine/matcher'
+
+// Private localhost preview. Ian can remove the switch after reviewing the flow.
+function previewEnabled() {
+  try {
+    const opt = new URLSearchParams(location.search).get('releases')
+    if (opt === '1' || opt === '0') sessionStorage.setItem('pts.releases', opt)
+    return sessionStorage.getItem('pts.releases') === '1'
+  } catch {
+    return false
+  }
+}
+const preview = previewEnabled()
 
 export function sourceSummary(tracks: Track[], skipped: number, playlist: boolean) {
   const groups = duplicates(tracks, playlist ? 'playlist' : 'library')
@@ -102,6 +115,13 @@ export function Results({ data, user, developer }: { data: Summary; user: string
     target,
     report: { rows, duplicates, counts },
   } = data
+  const [catalog, setCatalog] = useState<ReturnType<typeof catalogForReport>>()
+  useEffect(() => {
+    if (!preview) return
+    const next = catalogForReport(user, developer, data.collection)
+    setCatalog(next)
+    return next.stop
+  }, [data, user, developer])
   const total = { ...counts, duplicates: duplicates.length }
   const filters = Object.keys(labels) as Filter[]
   const [filter, choose] = useState<Filter>(filters.find((key) => total[key]) ?? 'matched')
@@ -203,6 +223,9 @@ export function Results({ data, user, developer }: { data: Summary; user: string
                   <small>Also in your library</small>
                   <Song track={r.alternative} />
                 </>
+              )}
+              {catalog && r.status !== 'matched' && (
+                <Releases key={r.source.id} catalog={catalog} source={r.source} />
               )}
             </>
           )}

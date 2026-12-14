@@ -72,7 +72,7 @@ function matchingDetails(source: Track, track: Track) {
   )
 }
 
-function sameAlbum(source: Track, track: Track) {
+export function sameAlbum(source: Track, track: Track) {
   const album = words(source.album)
   if (!album || album !== words(track.album)) return false
   // Providers can disagree on the compilation tag even on the artist's own album.

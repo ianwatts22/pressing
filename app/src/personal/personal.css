@@ -601,3 +601,26 @@ summary {
 .cleanup .actions {
   margin-bottom: 0;
 }
+
+article .releases {
+  border-top: 1px solid var(--edge);
+  margin-top: 18px;
+  padding-top: 14px;
+}
+.releases small {
+  line-height: 1.5;
+}
+.edition {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+.edition > div {
+  flex: 1 1 265px;
+  min-width: 0;
+}

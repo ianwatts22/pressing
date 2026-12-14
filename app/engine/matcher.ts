@@ -147,6 +147,17 @@ function compare(a: Facts, b: Facts, sameService: boolean): Candidate {
   return { track, reasons, rank, safe, compatible }
 }
 
+// Catalog search also returns near matches outside the library index.
+export function compareCatalogRelease(source: Track, track: Track) {
+  const a = describe(source)
+  const b = describe(track)
+  return {
+    ...compare(a, b, false),
+    creditsAgree: a.credits === b.credits,
+    recording: a.isrc && a.recordingKey === b.recordingKey ? b.recordingKey : null,
+  }
+}
+
 function indexCatalog(tracks: Track[], sameService: boolean) {
   const index = new Map<string, Facts[]>()
   function keys(facts: Facts) {
