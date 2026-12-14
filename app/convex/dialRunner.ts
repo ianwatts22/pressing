@@ -19,7 +19,8 @@ import { sharedTracks, enrichSharedTracks } from '../engine/readers'
 import { checkAdditions, spotifySnapshot } from '../engine/spotifySync'
 import { matchNewTracks } from '../engine/sync'
 import { onOperation, retryDelay, writeResult } from '../engine/operations'
-import { identity } from '../engine/matcher'
+import { reconcile } from './dialData'
+import { code, identity } from '../engine/matcher'
 import type { Track } from '../engine/types'
 
 const digest = (input: string) => createHash('sha256').update(input).digest('hex')
@@ -129,9 +130,15 @@ export const enroll = internalAction({
 })
 
 export const run = internalAction({
-  args: { id: v.id('dailySync'), generation: v.number() },
+  args: {
+    id: v.id('dailySync'),
+    generation: v.number(),
+    manual: v.optional(v.boolean()),
+    attempt: v.optional(v.number()),
+    repair: v.optional(reconcile),
+  },
   returns: v.null(),
-  handler: async (ctx, ticket): Promise<null> => {
+  handler: async (ctx, { manual, repair, attempt, ...ticket }): Promise<null> => {
     const loaded: Doc<'dailySync'> | null = await ctx.runQuery(internal.daily.load, ticket)
     if (!loaded) return null
     const row = loaded
@@ -141,6 +148,7 @@ export const run = internalAction({
       added = 0,
       held = 0,
       seen: string[] | undefined
+    let coverage: Doc<'dailySync'>['coverage']
     let denied = false
     const stop = onOperation(({ outcome, delay, retry }) => {
       if (!retry && ['rate_limit', 'quota', 'server'].includes(outcome) && delay)
@@ -164,15 +172,18 @@ export const run = internalAction({
       const previous = new Set(row.seen)
       const next = ids(tracks)
       const fresh = tracks.filter((_, i) => !previous.has(next[i]!))
-      if (!fresh.length) {
+      if (!manual && !fresh.length) {
         seen = next
         return 'unchanged'
       }
-      if (fresh.length > 25) return 'batch'
+      if (repair && row.seen.some((id, i) => next[i] !== id)) return 'stale'
+      if (!repair && fresh.length > 25) return 'batch'
       if (row.seen.some((key) => !next.includes(key))) return 'changed'
       const fingerprint = (list: Track[]) => JSON.stringify(list.map((t) => [identity(t), t.available]))
       const before = fingerprint(tracks)
-      await enrichSharedTracks(fresh, dev, row.market, signal)
+      const excluded = new Set(repair?.exclude)
+      const batch = repair ? tracks.filter((_, i) => i < row.seen.length && !excluded.has(i + 1)) : fresh
+      await enrichSharedTracks(batch, dev, row.market, signal)
       const spotify = await refresh(row.grant, signal)
       if (spotify.grant !== row.grant) await checkpoint({ grant: spotify.grant })
       const destination = async () => {
@@ -182,9 +193,68 @@ export const run = internalAction({
         return snapshot
       }
       const original = await destination()
-      const changes = await matchNewTracks(fresh, original, spotify.token, signal)
+      if (attempt && row.coverage && original.tracks.length !== row.coverage.spotify) return 'stale'
+      const count = (list: Track[]) => list.reduce((sum, t) => sum + (t.seconds || 0), 0)
+      const reasons = new Map<string, number[]>()
+      function hold(position: number, label: string) {
+        const positions = reasons.get(label) ?? []
+        positions.push(position)
+        reasons.set(label, positions)
+      }
+      const summarize = (destination: Track[], planned = 0) => {
+        const pool = new Map<string, Track[]>()
+        for (const t of destination) {
+          if (code(t) && t.available) pool.set(code(t), [...(pool.get(code(t)) ?? []), t])
+        }
+        let matched = 0
+        for (const source of tracks) {
+          const items = pool.get(code(source))
+          const index =
+            items?.findIndex(
+              (t) =>
+                source.seconds &&
+                t.seconds &&
+                Math.abs(source.seconds - t.seconds) <= 3 &&
+                (source.explicit === null || source.explicit === t.explicit),
+            ) ?? -1
+          if (items && index >= 0) {
+            matched++
+            items.splice(index, 1)
+          }
+        }
+        return {
+          at: Date.now(),
+          apple: tracks.length,
+          spotify: destination.length,
+          matched,
+          appleSeconds: count(tracks),
+          spotifySeconds: count(destination),
+          planned,
+          reasons: [...reasons].map(([label, positions]) => ({ label, positions })),
+        }
+      }
+      if (repair)
+        for (const position of excluded)
+          hold(
+            position,
+            row.coverage?.reasons.find((r) => r.positions.includes(position))?.label ??
+              'Apple library and shared IDs differ',
+          )
+      const changes = await matchNewTracks(batch, original, spotify.token, signal)
+      for (const c of changes)
+        if (c.status === 'review')
+          hold(tracks.indexOf(c.source) + 1, c.reason || 'Existing recording needs review')
       const picks = changes.flatMap((c) => (c.pick ? [c.pick] : []))
-      held = changes.filter((c) => c.status === 'review').length
+      held = excluded.size + changes.filter((c) => c.status === 'review').length
+      coverage = summarize(original.tracks, picks.length)
+      if (repair && !repair.apply) return 'preview'
+      if (
+        attempt &&
+        row.coverage &&
+        (coverage.matched !== row.coverage.matched || picks.length > row.coverage.planned)
+      )
+        return 'changed'
+      if (picks.length > 100) return 'batch'
       if (picks.length) {
         checkAdditions(original.tracks, picks)
         const [apple, current] = await Promise.all([source(), destination()])
@@ -212,8 +282,12 @@ export const run = internalAction({
           throw Error('Append declined')
         }
         const expected = [...original.tracks, ...picks].map((t) => t.id)
-        const verify = async () =>
-          JSON.stringify((await destination()).tracks.map((t) => t.id)) === JSON.stringify(expected)
+        const verify = async () => {
+          const confirmed = await destination()
+          if (JSON.stringify(confirmed.tracks.map((t) => t.id)) !== JSON.stringify(expected)) return false
+          coverage = summarize(confirmed.tracks)
+          return true
+        }
         if (!(await verify())) {
           await new Promise((resolve) => setTimeout(resolve, 1500))
           if (!(await verify())) throw Error('Unconfirmed')
@@ -221,8 +295,8 @@ export const run = internalAction({
         await checkpoint({ pending: false })
         added = picks.length
       }
-      seen = next
-      return 'verified'
+      if (!repair) seen = next
+      return fresh.length || repair ? 'verified' : 'unchanged'
     }
     try {
       outcome = await execute()
@@ -236,6 +310,8 @@ export const run = internalAction({
     await ctx.runMutation(internal.daily.finish, {
       ...ticket,
       ...(seen ? { seen } : {}),
+      ...(coverage && outcome !== 'cooldown' ? { coverage } : {}),
+      ...(repair?.apply && outcome === 'cooldown' ? { retryRepair: repair, attempt } : {}),
       added,
       held,
       retryAt,

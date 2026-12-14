@@ -8,39 +8,37 @@
  * @module
  */
 
-import type * as adjudicate from "../adjudicate.js";
-import type * as catalog from "../catalog.js";
-import type * as catalogData from "../catalogData.js";
-import type * as crons from "../crons.js";
-import type * as daily from "../daily.js";
-import type * as dialRunner from "../dialRunner.js";
-import type * as http from "../http.js";
-import type * as mcp from "../mcp.js";
-import type * as mcpTools from "../mcpTools.js";
-import type * as musicKit from "../musicKit.js";
-import type * as preferences from "../preferences.js";
-import type * as shares from "../shares.js";
+import type * as adjudicate from '../adjudicate.js'
+import type * as catalog from '../catalog.js'
+import type * as catalogData from '../catalogData.js'
+import type * as crons from '../crons.js'
+import type * as daily from '../daily.js'
+import type * as dialData from '../dialData.js'
+import type * as dialRunner from '../dialRunner.js'
+import type * as http from '../http.js'
+import type * as mcp from '../mcp.js'
+import type * as mcpTools from '../mcpTools.js'
+import type * as musicKit from '../musicKit.js'
+import type * as preferences from '../preferences.js'
+import type * as shares from '../shares.js'
 
-import type {
-  ApiFromModules,
-  FilterApi,
-  FunctionReference,
-} from "convex/server";
+import type { ApiFromModules, FilterApi, FunctionReference } from 'convex/server'
 
 declare const fullApi: ApiFromModules<{
-  adjudicate: typeof adjudicate;
-  catalog: typeof catalog;
-  catalogData: typeof catalogData;
-  crons: typeof crons;
-  daily: typeof daily;
-  dialRunner: typeof dialRunner;
-  http: typeof http;
-  mcp: typeof mcp;
-  mcpTools: typeof mcpTools;
-  musicKit: typeof musicKit;
-  preferences: typeof preferences;
-  shares: typeof shares;
-}>;
+  adjudicate: typeof adjudicate
+  catalog: typeof catalog
+  catalogData: typeof catalogData
+  crons: typeof crons
+  daily: typeof daily
+  dialData: typeof dialData
+  dialRunner: typeof dialRunner
+  http: typeof http
+  mcp: typeof mcp
+  mcpTools: typeof mcpTools
+  musicKit: typeof musicKit
+  preferences: typeof preferences
+  shares: typeof shares
+}>
 
 /**
  * A utility for referencing Convex functions in your app's public API.
@@ -50,10 +48,7 @@ declare const fullApi: ApiFromModules<{
  * const myFunctionReference = api.myModule.myFunction;
  * ```
  */
-export declare const api: FilterApi<
-  typeof fullApi,
-  FunctionReference<any, "public">
->;
+export declare const api: FilterApi<typeof fullApi, FunctionReference<any, 'public'>>
 
 /**
  * A utility for referencing Convex functions in your app's internal API.
@@ -63,9 +58,6 @@ export declare const api: FilterApi<
  * const myFunctionReference = internal.myModule.myFunction;
  * ```
  */
-export declare const internal: FilterApi<
-  typeof fullApi,
-  FunctionReference<any, "internal">
->;
+export declare const internal: FilterApi<typeof fullApi, FunctionReference<any, 'internal'>>
 
-export declare const components: {};
+export declare const components: {}

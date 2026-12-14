@@ -135,3 +135,30 @@ it('requires unique exact album evidence for an unrated Apple source and refuses
   expect(choosePlaylistSync(unrated, [original, deluxe])).toBeUndefined()
   expect(choosePlaylistSync(unrated, [original, { ...original, id: 'second' }])).toBeUndefined()
 })
+
+it('aligns single suffixes and Apple joint credits without dropping remix or guest credits', () => {
+  const a = { ...source, explicit: null, album: 'Weather - Single', artist: 'A & B', albumArtist: 'A & B' }
+  const b = { ...standard, explicit: false, album: 'Weather', artist: 'A;B', albumArtist: 'A;B' }
+  expect(choosePlaylistSync(a, [b])).toBe(b)
+  for (const variant of [
+    { artist: 'A' },
+    { albumArtist: 'B' },
+    { title: a.title + ' (Extended Mix)' },
+    { album: 'Weather (Remix)' },
+    { explicit: true },
+  ])
+    expect(choosePlaylistSync(a, [{ ...b, ...variant }])).toBeUndefined()
+})
+it('requires a unique artist release for an Apple compilation', () => {
+  const a = { ...source, explicit: null, compilation: true, albumArtist: 'Various Artists', album: 'Summer' }
+  const b = { ...standard, explicit: false }
+  expect(choosePlaylistSync(a, [b])).toBe(b)
+  for (const variant of [
+    { albumArtist: 'Label' },
+    { explicit: true },
+    { compilation: true },
+    { version: 'Dub' },
+  ])
+    expect(choosePlaylistSync(a, [{ ...b, ...variant }])).toBeUndefined()
+  expect(choosePlaylistSync(a, [b, { ...b, id: 'other' }])).toBeUndefined()
+})

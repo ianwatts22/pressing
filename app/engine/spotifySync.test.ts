@@ -376,3 +376,16 @@ it('rechecks the exact old snapshot after a successful append without resending 
   ).resolves.toBe(publicId)
   expect(posts()).toHaveLength(1)
 })
+
+it.each(['null', ' NULL ', 'undefined'])(
+  'rejects placeholder descriptions before publishing %s',
+  async (description) => {
+    const { calls } = mock(me, target, page([]))
+    await expect(
+      appendPlaylistSync('fixture', { ...existing, publicId, id: publicId, description: '' }, [], signal(), {
+        description,
+      }),
+    ).rejects.toThrow(/description/)
+    expect(calls.every((c) => c.method === 'GET')).toBe(true)
+  },
+)

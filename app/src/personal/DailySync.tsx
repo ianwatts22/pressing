@@ -19,9 +19,20 @@ type State = {
   checkedAt: number
   held: number
   size: number
+  coverage?: {
+    at: number
+    apple: number
+    spotify: number
+    matched: number
+    appleSeconds: number
+    spotifySeconds: number
+    planned: number
+    reasons: { label: string; positions: number[] }[]
+  }
   added: number
   outcome: string
   retryAt: number
+  recoveryAt?: number
   pending: boolean
 }
 type Props = {
@@ -35,11 +46,13 @@ type Props = {
   ready: boolean
 }
 const labels: Record<string, string> = {
-  connected: 'Connected. Only new Apple additions will sync.',
+  connected: 'Connected. Existing tracks have not been transferred.',
+  preview: 'Preview only. Neither playlist was changed.',
   unchanged: 'No new Apple tracks.',
   verified: 'Playlist checked.',
   reconnect: 'Check your connections. Reconnect to continue.',
   failed: 'Check failed. No progress was saved. Try again.',
+  stale: 'Playlist changed since preview. Repair skipped. Daily additions remain on.',
   changed: 'The playlist changed unexpectedly. Review before resuming.',
   batch:
     'Over 25 new tracks. Disconnect, review and apply additions in Playlist preview, then reconnect to start from that point.',
@@ -54,6 +67,8 @@ const labels: Record<string, string> = {
   busy: 'A check is already running.',
 }
 const link = (id: string) => 'https://open.spotify.com/playlist/' + id
+const length = (seconds: number) =>
+  Math.floor(seconds / 3600) + 'h ' + Math.floor((seconds % 3600) / 60) + 'm'
 const when = (at: number) =>
   new Date(at).toLocaleString(undefined, {
     weekday: 'short',
@@ -88,6 +103,8 @@ export function DailySync({ client, developer, spotify, apple, busy, error, conn
         clearTimeout(timer)
         show(result)
         if (result?.running) timer = setTimeout(poll, 2500)
+        else if (result?.recoveryAt)
+          timer = setTimeout(poll, Math.max(5000, Math.min(86400000, result.recoveryAt - Date.now() + 1000)))
         else if (result?.retryAt > Date.now())
           timer = setTimeout(poll, Math.min(86400000, result.retryAt - Date.now() + 100))
         else if (result?.enabled) {
@@ -231,11 +248,45 @@ export function DailySync({ client, developer, spotify, apple, busy, error, conn
             {!state.running && (state.pending ? labels.unconfirmed : labels[state.outcome])}{' '}
             {state.outcome === 'verified' && state.added + ' added · ' + state.held + ' held for review'}
           </p>
+          {state.coverage ? (
+            <section aria-label="Playlist comparison">
+              <small>Last Spotify comparison · {when(state.coverage.at)}</small>
+              <p>
+                <strong>
+                  {state.coverage.matched} of {state.coverage.apple} recording codes matched on Spotify
+                </strong>
+              </p>
+              <p>
+                Apple Music · {state.coverage.apple} tracks · {length(state.coverage.appleSeconds)}
+                <br />
+                Spotify · {state.coverage.spotify} tracks · {length(state.coverage.spotifySeconds)}
+              </p>
+              {(state.outcome === 'preview' || state.recoveryAt) && (
+                <p>{state.coverage.planned} verified additions available</p>
+              )}
+              {!!state.coverage.reasons.length && (
+                <details>
+                  <summary>Review Apple playlist positions</summary>
+                  {state.coverage.reasons.map((group) => (
+                    <p key={group.label}>
+                      {group.label} · {group.positions.join(', ')}
+                    </p>
+                  ))}
+                </details>
+              )}
+            </section>
+          ) : (
+            <p>Spotify coverage unverified. Use Sync now to compare both playlists.</p>
+          )}
+          {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}. Pause to cancel.</p>}
           {state.enabled && <p>Next daily check · {when(next.getTime())}</p>}
           {state.retryAt > Date.now() && <p>Rate limited until {when(state.retryAt)}</p>}
           <div className="actions toolbar">
             {state.enabled && !state.pending && (
-              <button disabled={blocked || state.retryAt > Date.now()} onClick={() => void act('sync')}>
+              <button
+                disabled={blocked || state.retryAt > Date.now() || !!state.recoveryAt}
+                onClick={() => void act('sync')}
+              >
                 <RefreshCw size={16} /> Sync now
               </button>
             )}

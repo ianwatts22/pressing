@@ -1,5 +1,5 @@
 import { coverIdentity, coverJPEG } from './playlistCover'
-import { code, identity, words, isCompilation, compareCatalogRelease } from './matcher'
+import { code, identity, words, isCompilation } from './matcher'
 import { appleDetails, applePlaylists, appleTracks, createReadSession } from './readers'
 import { rankReleases } from './releases'
 import { spotifySnapshot, spotifyMatches, appendPlaylistSync, type SpotifySnapshot } from './spotifySync'
@@ -42,38 +42,45 @@ async function readSource({ developer, user, name, publicId }: Access, signal: A
 
 const titleKey = (track: Track) =>
   words(track.artist.split(';')[0]!) + '|' + words(track.title.split(/[(\[]feat\.?\s/i)[0]!)
+const releaseTitle = (album: string) => words(album.replace(/\s+[-–—]\s+(single|ep)$/i, ''))
+const artistKey = (value: string) =>
+  value
+    .split(/;|\s+&\s+|,\s+/)
+    .map(words)
+    .filter(Boolean)
+    .join(';')
+const matchedCredits = (a: Track, b: Track) =>
+  !!artistKey(a.artist) && artistKey(a.artist) === artistKey(b.artist)
+
+function issue(source: Track, t: Track) {
+  if (!t.available || !source.available) return 'Unavailable recording'
+  if (t.explicit !== (source.explicit ?? false)) return 'Rating mismatch'
+  if (isCompilation(t)) return 'Spotify compilation'
+  if (!source.seconds || !t.seconds || Math.abs(t.seconds - source.seconds) > 1) return 'Duration differs'
+  if (!matchedCredits(source, t)) return 'Track credits differ'
+  if (
+    !words(source.title) ||
+    words(source.title) !== words(t.title) ||
+    words(source.version) !== words(t.version)
+  )
+    return 'Title or version differs'
+  if (!releaseTitle(t.album) || !artistKey(t.albumArtist)) return 'Missing release metadata'
+  if (isCompilation(source)) {
+    if (artistKey(t.albumArtist) !== artistKey(t.artist)) return 'Unverified original release'
+  } else {
+    if (releaseTitle(source.album) !== releaseTitle(t.album)) return 'Album differs'
+    if (artistKey(source.albumArtist) !== artistKey(t.albumArtist)) return 'Album credits differ'
+  }
+}
+
+// Missing Apple ratings require an independent release check. A compilation
+// source can only resolve to an unambiguous artist-owned release.
 export function choosePlaylistSync(source: Track, candidates: Track[]) {
-  // Apple omits the rating on many releases. Accept only the same album
-  // with independent recording evidence and no conflicting edit in the pool.
-  if (source.explicit === null) {
-    if (
-      !code(source) ||
-      !source.available ||
-      !source.seconds ||
-      !words(source.album) ||
-      !words(source.albumArtist) ||
-      isCompilation(source)
-    )
-      return
+  if (!code(source) || !source.available) return
+  if (source.explicit === null || isCompilation(source)) {
     const same = candidates.filter((t) => code(t) === code(source))
-    if (same.some((t) => t.explicit === true)) return
-    const exact = same.filter((t) => {
-      if (
-        t.explicit !== false ||
-        isCompilation(t) ||
-        !t.seconds ||
-        Math.abs(t.seconds - source.seconds!) > 1 ||
-        words(t.album) !== words(source.album) ||
-        words(t.albumArtist) !== words(source.albumArtist)
-      )
-        return false
-      const comparison = compareCatalogRelease(source, t)
-      return (
-        comparison.creditsAgree &&
-        comparison.reasons.length === 1 &&
-        comparison.reasons[0] === 'Content rating unknown'
-      )
-    })
+    if (same.some((t) => t.explicit !== null && t.explicit !== (source.explicit ?? false))) return
+    const exact = same.filter((t) => !issue(source, t))
     return exact.length === 1 ? exact[0] : undefined
   }
   const ranked = rankReleases(source, candidates, { library: new Set(), playlist: new Set() }, true).filter(
@@ -154,11 +161,11 @@ export async function matchNewTracks(
           ? 'Missing duration'
           : titles.has(title)
             ? 'Possible existing edition'
-            : isCompilation(source)
-              ? 'Compilation source'
-              : source.explicit === null && (!words(source.album) || !words(source.albumArtist))
-                ? 'Missing album evidence'
-                : undefined
+            : !isCompilation(source) &&
+                source.explicit === null &&
+                (!words(source.album) || !words(source.albumArtist))
+              ? 'Missing album evidence'
+              : undefined
     if (reason) {
       changes.push({ source, status: 'review', reason })
       continue
@@ -171,7 +178,15 @@ export async function matchNewTracks(
       changes.push({
         source,
         status: 'review',
-        reason: !best ? 'No Spotify recording code match' : best.canChoose ? 'Multiple editions' : best.label,
+        reason: !best
+          ? 'No Spotify recording code match'
+          : source.explicit === null || isCompilation(source)
+            ? exact.some((t) => t.explicit !== null && t.explicit !== (source.explicit ?? false))
+              ? 'Conflicting ratings'
+              : (issue(source, best.track) ?? 'Multiple editions')
+            : best.canChoose
+              ? 'Multiple editions'
+              : best.label,
       })
       continue
     }
@@ -181,7 +196,11 @@ export async function matchNewTracks(
       source,
       pick,
       status: 'add',
-      reason: source.explicit === null ? 'Exact album · Apple unrated · Spotify non-explicit' : undefined,
+      reason: isCompilation(source)
+        ? 'Artist release · exact recording'
+        : source.explicit === null
+          ? 'Exact album · Apple unrated · Spotify non-explicit'
+          : undefined,
     })
   }
   return changes
