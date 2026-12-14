@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -8,57 +8,80 @@ import {
   Plus,
   CassetteTape,
   AudioLines,
-} from 'lucide-react'
+} from "lucide-react";
+import {
+  siSpotify,
+  siApplemusic,
+  siSoundcloud,
+  siYoutubemusic,
+  type SimpleIcon,
+} from "simple-icons";
+
+function Service({ icon, label }: { icon: SimpleIcon; label: string }) {
+  return (
+    <b className="service">
+      <svg
+        viewBox="0 0 24 24"
+        role="img"
+        aria-label={label}
+        fill={"#" + icon.hex}
+      >
+        <path d={icon.path} />
+      </svg>
+      {label}
+    </b>
+  );
+}
 
 export const faq = [
   [
-    'How do I share a DJ set tracklist?',
-    'Paste one song per line, like “04:11 Solange - Losing You”, or choose a CSV, TSV, JSON or text export. Select Share, then copy the link. Friends can open it without an account and search for each song on their preferred service.',
+    "How do I share a DJ set tracklist?",
+    "Paste one song per line, like “04:11 Solange - Losing You”, or choose a CSV, TSV, JSON or text export. Select Share, then copy the link. Friends can open it without an account and search for each song on their preferred service.",
   ],
   [
-    'Can I sync Spotify and Apple Music playlists?',
-    'You can compare playlist exports, review versions and download a JSON plan of proposed additions. Pass the Set doesn’t sign in to streaming accounts or write to your library. A sync link updates when you publish a revised tracklist.',
+    "Can I sync Spotify and Apple Music playlists?",
+    "You can compare playlist exports, review versions and download a JSON plan of proposed additions. Pass the Set doesn’t sign in to streaming accounts or write to your library. A sync link updates when you publish a revised tracklist.",
   ],
   [
-    'How do you catch the wrong album or a duplicate?',
-    'The studio checks recording codes, artist, title, album, duration and version details when available. It looks for an existing library copy and flags tracks already in the destination playlist. You can choose a different release or skip a song.',
+    "How do you catch the wrong album or a duplicate?",
+    "The studio checks recording codes, artist, title, album, duration and version details when available. It looks for an existing library copy and flags tracks already in the destination playlist. You can choose a different release or skip a song.",
   ],
   [
-    'Can I paste a SoundCloud or YouTube mix URL?',
-    'Start with the tracklist from the description. The studio accepts text and playlist exports. It can’t identify audio from a mix URL yet.',
+    "Can I paste a SoundCloud or YouTube mix URL?",
+    "Start with the tracklist from the description. The studio accepts text and playlist exports. It can’t identify audio from a mix URL yet.",
   ],
   [
-    'Who can see my playlist?',
-    'Anyone with the complete link can read and copy the shared tracklist. Your library export and match choices stay in your browser. Links expire 30 days after creation. Revoke one sooner from Links on the browser you used to create it.',
+    "Who can see my playlist?",
+    "Anyone with the complete link can read and copy the shared tracklist. Your library export and match choices stay in your browser. Links expire 30 days after creation. Revoke one sooner from Links on the browser you used to create it.",
   ],
-] as const
+] as const;
 
 const brands = [
   {
-    name: 'Pass the Set',
+    name: "Pass the Set",
     icon: Disc3,
-    style: 'record',
-    line: 'Share the set.',
-    sub: 'Keep the right versions.',
+    style: "record",
+    line: "Share the set.",
+    sub: "Keep the right versions.",
   },
   {
-    name: 'SameTape',
+    name: "SameTape",
     icon: CassetteTape,
-    style: 'tape',
-    line: 'One tracklist.',
-    sub: 'Everyone’s music app.',
+    style: "tape",
+    line: "One tracklist.",
+    sub: "Everyone’s music app.",
   },
   {
-    name: 'Mixspool',
+    name: "Mixspool",
     icon: AudioLines,
-    style: 'club',
-    line: 'Pass the set.',
-    sub: 'Keep the right mix.',
+    style: "club",
+    line: "Pass the set.",
+    sub: "Keep the right mix.",
   },
-] as const
+] as const;
 
 function Artwork({ style }: { style: string }) {
-  if (style === 'tape')
+  if (style === "tape")
     return (
       <div className="tape-case">
         <div className="tape-paper">
@@ -73,7 +96,7 @@ function Artwork({ style }: { style: string }) {
         </div>
         <div className="tape-bottom">●　⁃　　 ⁃　●</div>
       </div>
-    )
+    );
   return (
     <>
       <div className="vinyl">
@@ -91,7 +114,12 @@ function Artwork({ style }: { style: string }) {
               />
             </filter>
           </defs>
-          <g fontWeight="700" fontFamily="monospace" fontSize="12" fill="currentColor">
+          <g
+            fontWeight="700"
+            fontFamily="monospace"
+            fontSize="12"
+            fill="currentColor"
+          >
             <text x="20" y="31">
               SIDE A
             </text>
@@ -99,7 +127,7 @@ function Artwork({ style }: { style: string }) {
               STEREO
             </text>
           </g>
-          {style === 'club' ? (
+          {style === "club" ? (
             <g
               transform="translate(30 26) scale(.85)"
               fill="none"
@@ -113,7 +141,7 @@ function Artwork({ style }: { style: string }) {
                   cy="192"
                   rx="185"
                   ry="58"
-                  transform={'rotate(' + i * 5 + ' 200 192)'}
+                  transform={"rotate(" + i * 5 + " 200 192)"}
                 />
               ))}
             </g>
@@ -136,7 +164,14 @@ function Artwork({ style }: { style: string }) {
               <ellipse cx="277" cy="197" rx="4" ry="6" fill="currentColor" />
             </g>
           )}
-          <text x="16" y="381" fontSize="44" fill="currentColor" fontWeight="800" letterSpacing="-2.5">
+          <text
+            x="16"
+            y="381"
+            fontSize="44"
+            fill="currentColor"
+            fontWeight="800"
+            letterSpacing="-2.5"
+          >
             Sunset set
           </text>
           <text
@@ -168,31 +203,31 @@ function Artwork({ style }: { style: string }) {
         </span>
       </div>
     </>
-  )
+  );
 }
 
 export function Front({ preview = false }: { preview?: boolean }) {
-  const [version, choose] = useState(0)
+  const [version, choose] = useState(0);
   useEffect(() => {
-    if (!preview) return
-    const brand = new URLSearchParams(location.search).get('brand')
+    if (!preview) return;
+    const brand = new URLSearchParams(location.search).get("brand");
     choose(
       Math.max(
         0,
         brands.findIndex((item) => item.name.toLowerCase() === brand),
       ),
-    )
-  }, [preview])
-  const { name, icon: Mark, style, line, sub } = brands[version]!
+    );
+  }, [preview]);
+  const { name, icon: Mark, style, line, sub } = brands[version]!;
   return (
-    <div className={'front ' + style}>
+    <div className={"front " + style}>
       {preview && (
         <div className="concept" role="group" aria-label="Brand preview">
           {brands.map((item, i) => (
             <a
-              href={'?brand=' + item.name.toLowerCase()}
+              href={"?brand=" + item.name.toLowerCase()}
               key={item.style}
-              aria-current={i === version ? 'page' : undefined}
+              aria-current={i === version ? "page" : undefined}
             >
               {item.name}
             </a>
@@ -223,8 +258,9 @@ export function Front({ preview = false }: { preview?: boolean }) {
               {sub}
             </h1>
             <p>
-              Share a DJ set or playlist in one link. Friends can find each track on their music app and
-              check it against the version in their library.
+              Share a DJ set or playlist in one link. Friends can find each
+              track on their music app and check it against the version in their
+              library.
             </p>
             <div className="ctas">
               <a className="start" href="/studio?new=1">
@@ -235,7 +271,11 @@ export function Front({ preview = false }: { preview?: boolean }) {
               </a>
             </div>
           </div>
-          <a href="/studio?demo=dj" className="art" aria-label="Explore the Sunset set demo">
+          <a
+            href="/studio?demo=dj"
+            className="art"
+            aria-label="Explore the Sunset set demo"
+          >
             <div className="art-stage" aria-hidden>
               <Artwork style={style} />
             </div>
@@ -243,38 +283,44 @@ export function Front({ preview = false }: { preview?: boolean }) {
         </div>
         <div className="platforms">
           <span>Search tracks on</span>
-          <b>Spotify</b>
-          <b>Apple Music</b>
-          <b>SoundCloud</b>
-          <b>YouTube Music</b>
+          <Service icon={siSpotify} label="Spotify" />
+          <Service icon={siApplemusic} label="Apple Music" />
+          <Service icon={siSoundcloud} label="SoundCloud" />
+          <Service icon={siYoutubemusic} label="YouTube Music" />
         </div>
         <div id="how" className="explain">
           <div>
             <h2>How it works</h2>
             <ol>
               <li>
-                <strong>Bring your tracklist.</strong> Paste titles and artists or upload an export. Keep
-                timestamps so friends can find the song from minute 32.
+                <strong>Bring your tracklist.</strong> Paste titles and artists
+                or upload an export. Keep timestamps so friends can find the
+                song from minute 32.
               </li>
               <li>
-                <strong>Send one link.</strong> Share a snapshot of the night, or publish revisions to a
-                sync link that listeners can follow. No account needed.
+                <strong>Send one link.</strong> Share a snapshot of the night,
+                or publish revisions to a sync link that listeners can follow.
+                No account needed.
               </li>
               <li>
-                <strong>Check the release.</strong> Compare with a library export. Reuse the copy you
-                own, review uncertain matches and download a plan.
+                <strong>Check the release.</strong> Compare with a library
+                export. Reuse the copy you own, review uncertain matches and
+                download a plan.
               </li>
             </ol>
           </div>
           <div className="comparison">
-            <div className="micro">Sample match　 /　 Spotify → Apple Music</div>
+            <div className="micro">
+              Sample match　 /　 Spotify → Apple Music
+            </div>
             <h3>Buy U a Drank</h3>
             <p>T-Pain</p>
             <div className="release-example">
               <Check size={20} /> Epiphany <span>In your library</span>
             </div>
             <div className="release-example">
-              <Disc3 size={20} /> Bar Mitzvah Party Hits <span>Compilation</span>
+              <Disc3 size={20} /> Bar Mitzvah Party Hits{" "}
+              <span>Compilation</span>
             </div>
             <a href="/studio">
               Inspect this match <ArrowUpRight size={17} />
@@ -306,5 +352,5 @@ export function Front({ preview = false }: { preview?: boolean }) {
         </div>
       </div>
     </div>
-  )
+  );
 }
