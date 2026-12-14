@@ -135,7 +135,7 @@ export function parseRecording(raw: unknown, mbid: string, isrc: string): Entry 
       status: a.status,
       country: a.country,
       date: a.date,
-      barcode: a.barcode || null,
+      barcode: a.barcode ?? null,
       edition: a.disambiguation,
     }
   })

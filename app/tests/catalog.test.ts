@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { convexTest } from 'convex-test'
 import { internal } from '../convex/_generated/api'
 import schema from '../convex/schema'
@@ -37,6 +37,10 @@ function detail(n = 1) {
   }
 }
 const index = { isrc, recordings: [{ id: id(1) }] }
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setTimerTickMode('nextTimerAsync')
+})
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -94,7 +98,9 @@ it('does not replace good results on invalid data, failed reads or ambiguous ove
   )
   for (const status of ['invalid_response', 'ambiguous', 'unavailable']) {
     expect(await t.action(catalog.refresh, { isrc })).toEqual({ status })
-    expect(await t.query(catalog.lookup, { isrc })).toEqual(old)
+    const hit = await t.query(catalog.lookup, { isrc })
+    expect(hit?.entries).toEqual(old?.entries)
+    expect(hit?.fresh).toBe(false)
   }
 })
 it('shares the service cooldown between requests and honors Retry-After', async () => {
@@ -144,3 +150,39 @@ it('retries a short 503 once even when the detail request had to wait for the ga
   expect(await t.action(catalog.refresh, { isrc })).toEqual({ status: 'updated' })
   expect(fetcher).toHaveBeenCalledTimes(3)
 }, 10000)
+
+it('withdraws a fresh result on overflow and rejects a late miss', async () => {
+  const t = convexTest(schema, modules)
+  const entries = [parseRecording(detail(), id(1), isrc)]
+  await t.mutation(catalog.save, { isrc, entries, fetchedAt: Date.now() - 5 })
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ isrc, recordings: [1, 2, 3, 4, 5].map((n) => ({ id: id(n) })) }),
+      ),
+  )
+  expect(await t.action(catalog.refresh, { isrc, force: true })).toEqual({ status: 'ambiguous' })
+  expect(await t.query(catalog.lookup, { isrc })).toMatchObject({ entries, fresh: false, ambiguous: true })
+  expect(await t.mutation(catalog.save, { isrc, entries: [], fetchedAt: Date.now() - 1 })).toBe(false)
+})
+
+it('links two separately verified codes to a single recording and distinguishes blank and unknown barcodes', async () => {
+  const t = convexTest(schema, modules)
+  const raw = {
+    ...detail(),
+    isrcs: [isrc, 'USZZZ2600002'],
+    releases: [
+      { ...album(0), barcode: '' },
+      { ...album(1), barcode: null },
+    ],
+  }
+  for (const code of raw.isrcs) {
+    const entries = [parseRecording(raw, id(1), code)]
+    await t.mutation(catalog.save, { isrc: code, entries, fetchedAt: Date.now() })
+    const found = await t.query(catalog.lookup, { isrc: code })
+    expect(found?.entries[0]?.releases.map((r) => r.barcode)).toEqual(['', null])
+  }
+  expect(await t.run((ctx) => ctx.db.query('mbRecordings').take(2))).toHaveLength(1)
+})

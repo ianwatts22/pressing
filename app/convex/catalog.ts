@@ -8,6 +8,7 @@ const snapshot = v.object({
   isrc: v.string(),
   fetchedAt: v.number(),
   fresh: v.boolean(),
+  ambiguous: v.boolean(),
   entries: v.array(entry),
 })
 
@@ -41,20 +42,31 @@ export const lookup = internalQuery({
       }
       entries.push({ recording, releases })
     }
-    const fresh = Date.now() - hit.fetchedAt < (entries.length ? 30 * day : day)
-    return { isrc, fetchedAt: hit.fetchedAt, fresh, entries }
+    const ambiguous = hit.ambiguousAt !== undefined
+    const fresh = !ambiguous && Date.now() - hit.fetchedAt < (entries.length ? 30 * day : day)
+    return { isrc, fetchedAt: hit.fetchedAt, fresh, ambiguous, entries }
   },
 })
 
 export const save = internalMutation({
-  args: { isrc: v.string(), entries: v.array(entry), fetchedAt: v.number() },
+  args: {
+    isrc: v.string(),
+    entries: v.array(entry),
+    fetchedAt: v.number(),
+    overflow: v.optional(v.boolean()),
+  },
   returns: v.boolean(),
-  handler: async (ctx, { isrc, entries, fetchedAt }) => {
+  handler: async (ctx, { isrc, entries, fetchedAt, overflow }) => {
     const hit = await ctx.db
       .query('mbLookups')
       .withIndex('by_isrc', (q) => q.eq('isrc', isrc))
       .unique()
-    if (hit && hit.fetchedAt >= fetchedAt) return false
+    if (hit && (hit.ambiguousAt ?? hit.fetchedAt) >= fetchedAt) return false
+    if (overflow) {
+      if (hit) await ctx.db.patch(hit._id, { ambiguousAt: fetchedAt })
+      else await ctx.db.insert('mbLookups', { isrc, ids: [], fetchedAt, ambiguousAt: fetchedAt })
+      return true
+    }
     if (entries.length > maxRecordings || entries.some((e) => !e.recording.isrcs.includes(isrc)))
       throw Error('Inconsistent ISRC')
     for (const { recording, releases } of entries) {
@@ -99,6 +111,7 @@ export const gate = internalMutation({
 const result = v.union(
   v.object({ status: v.literal('cached') }),
   v.object({ status: v.literal('updated') }),
+  v.object({ status: v.literal('superseded') }),
   v.object({ status: v.literal('ambiguous') }),
   v.object({ status: v.literal('not_found') }),
   v.object({ status: v.literal('invalid_response') }),
@@ -160,11 +173,14 @@ export const refresh = internalAction({
       if (hit?.fresh) return { status: hit.entries.length ? 'cached' : 'not_found' }
     }
     const fetchedAt = Date.now()
-    const res = await request(ctx, 'isrc/' + isrc + '?inc=artist-credits')
-    if (res.status === 'not_found') {
-      await ctx.runMutation(api.save, { isrc, entries: [], fetchedAt })
-      return res
+    const commit = async (entries: Entry[], overflow = false): Promise<Result> => {
+      const saved = await ctx.runMutation(api.save, { isrc, entries, fetchedAt, overflow })
+      if (!saved) return { status: 'superseded' }
+      if (overflow) return { status: 'ambiguous' }
+      return { status: entries.length ? 'updated' : 'not_found' }
     }
+    const res = await request(ctx, 'isrc/' + isrc + '?inc=artist-credits')
+    if (res.status === 'not_found') return commit([])
     if (res.status !== 'ok') return res
     let ids: string[]
     try {
@@ -172,7 +188,7 @@ export const refresh = internalAction({
     } catch {
       return { status: 'invalid_response' }
     }
-    if (ids.length > maxRecordings) return { status: 'ambiguous' }
+    if (ids.length > maxRecordings) return commit([], true)
     const entries: Entry[] = []
     for (const id of ids) {
       const detail = await request(
@@ -187,8 +203,6 @@ export const refresh = internalAction({
         return { status: 'invalid_response' }
       }
     }
-    const saved = await ctx.runMutation(api.save, { isrc, entries, fetchedAt })
-    if (!saved) return { status: 'cached' }
-    return { status: entries.length ? 'updated' : 'not_found' }
+    return commit(entries)
   },
 })

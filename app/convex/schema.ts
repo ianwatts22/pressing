@@ -7,10 +7,12 @@ export const mode = v.union(v.literal('snapshot'), v.literal('sync'))
 export default defineSchema({
   mbRecordings: defineTable({ ...recording.fields, fetchedAt: v.number() }).index('by_mbid', ['mbid']),
   mbReleases: defineTable({ ...release.fields, fetchedAt: v.number() }).index('by_mbid', ['mbid']),
-  mbLookups: defineTable({ isrc: v.string(), ids: v.array(v.string()), fetchedAt: v.number() }).index(
-    'by_isrc',
-    ['isrc'],
-  ),
+  mbLookups: defineTable({
+    isrc: v.string(),
+    ids: v.array(v.string()),
+    fetchedAt: v.number(),
+    ambiguousAt: v.optional(v.number()),
+  }).index('by_isrc', ['isrc']),
   mbThrottle: defineTable({ nextAt: v.number() }),
   releasePreferences: defineTable({ key: v.string(), choice: v.string(), expiresAt: v.number() }).index(
     'by_key',
