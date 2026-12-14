@@ -1,4 +1,6 @@
-import { code, plan, words } from './matcher'
+import { code, compareCatalogRelease, isCompilation, plan, words } from './matcher'
+import { duplicates } from './audit'
+import { normalizeEdition } from './editions'
 import type { Track } from './types'
 
 export type PlaylistSnapshot = {
@@ -13,29 +15,46 @@ type Change = Pick<PlaylistSnapshot, 'id' | 'name'> & {
   beforeIds: (string | null)[]
   afterIds: (string | null)[]
 }
-export type ConsolidationPlan = { changes: Change[]; blockers: string[]; replaceIds: string[] }
+type Preview = { changes: Change[]; blockers: string[] }
+export type ConsolidationPlan = Preview & { replaceIds: string[] }
+const blocked = (reason: string): ConsolidationPlan => ({ changes: [], blockers: [reason], replaceIds: [] })
 
 const stable = (id: string) => !!id.trim() && id === id.trim() && !id.startsWith('local-row-')
 const canonical = (value: string) => value.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ')
 
-// Discovery tolerates small discrepancies. A replacement preview needs positive, identical evidence.
-function sameRecording(keep: Track, track: Track) {
+function recordingEvidence(track: Track) {
   return (
     track.available &&
     !!code(track) &&
-    code(track) === code(keep) &&
     !!words(track.artist) &&
-    canonical(track.artist) === canonical(keep.artist) &&
     !!words(track.title) &&
-    canonical(track.title) === canonical(keep.title) &&
-    canonical(track.version) === canonical(keep.version) &&
     typeof track.explicit === 'boolean' &&
-    track.explicit === keep.explicit &&
     track.seconds !== null &&
     Number.isFinite(track.seconds) &&
-    track.seconds > 0 &&
+    track.seconds > 0
+  )
+}
+
+// Discovery tolerates small discrepancies. A replacement preview needs positive, identical evidence.
+function sameRecording(keep: Track, track: Track) {
+  return (
+    recordingEvidence(track) &&
+    code(track) === code(keep) &&
+    canonical(track.artist) === canonical(keep.artist) &&
+    canonical(track.title) === canonical(keep.title) &&
+    canonical(track.version) === canonical(keep.version) &&
+    track.explicit === keep.explicit &&
     track.seconds === keep.seconds
   )
+}
+
+// Normalize release suffixes only during matching. Preserve the actual album name for
+// rendering and for verifying playlist entries against the original saved copy.
+export function editionDuplicates(saved: Track[]) {
+  const originals = new Map(saved.map((track) => [track.id, track]))
+  return duplicates(saved.map(normalizeEdition), 'library')
+    .filter((g) => g.kind === 'sameRecording')
+    .map((g) => g.tracks.map((t) => originals.get(t.id)!))
 }
 
 export function planConsolidation(
@@ -44,8 +63,8 @@ export function planConsolidation(
   playlists: PlaylistSnapshot[],
   coverageComplete: boolean,
   repeatedLibraryId = false,
+  editionPreview = false,
 ): ConsolidationPlan {
-  const blocked = (reason: string): ConsolidationPlan => ({ changes: [], blockers: [reason], replaceIds: [] })
   if (repeatedLibraryId) return blocked('A saved release has repeated IDs. Verify each copy before choosing.')
   const byId = new Map(group.map((track) => [track.id, track]))
   const keep = byId.get(keepId)
@@ -64,12 +83,93 @@ export function planConsolidation(
   const row = plan({
     name: 'Consolidation',
     scope: ['preview', 'Apple Music', 'Apple Music', ''],
-    source: [keep],
-    destination: group,
+    source: [editionPreview ? normalizeEdition(keep) : keep],
+    destination: editionPreview ? group.map(normalizeEdition) : group,
   })[0]!
   if (row.candidates.some((candidate) => !candidate.compatible))
     return blocked('The releases have conflicting edition labels.')
 
+  const { changes, blockers } = previewPositions(group, keepId, playlists, coverageComplete)
+  const replaceIds = blockers.length ? [] : [...byId.keys()].filter((id) => id !== keepId)
+  return { changes, blockers, replaceIds }
+}
+
+function editKey(track: Track) {
+  if (
+    !track.library ||
+    !stable(track.id) ||
+    !recordingEvidence(track) ||
+    !words(track.albumArtist) ||
+    !words(track.album) ||
+    isCompilation(track)
+  )
+    return null
+  return JSON.stringify([track.title, track.artist, track.albumArtist, track.version].map(canonical))
+}
+
+// Clean edits can have their own recording code. Never treat them as duplicates.
+function ratingPair(clean: Track, explicit: Track) {
+  const key = editKey(clean)
+  return (
+    !!key &&
+    key === editKey(explicit) &&
+    clean.id !== explicit.id &&
+    clean.explicit === false &&
+    explicit.explicit === true &&
+    Math.abs(clean.seconds! - explicit.seconds!) <= 1 &&
+    !compareCatalogRelease(normalizeEdition(clean), normalizeEdition(explicit)).reasons.includes(
+      'Title or version differs',
+    )
+  )
+}
+
+export function ratingEdits(saved: Track[]) {
+  const buckets = new Map<string, Track[]>()
+  const counts = new Map<string, number>()
+  for (const { id } of saved) counts.set(id, (counts.get(id) ?? 0) + 1)
+  for (const track of saved) {
+    if (counts.get(track.id) !== 1) continue
+    const key = editKey(track)
+    if (!key) continue
+    const group = buckets.get(key)
+    if (group) group.push(track)
+    else buckets.set(key, [track])
+  }
+  const results: Track[][] = []
+  for (const group of buckets.values()) {
+    const explicit = group.filter((t) => t.explicit)
+    const clean = group.filter((t) => !t.explicit && explicit.some((e) => ratingPair(t, e)))
+    if (!clean.length) continue
+    const options = explicit.filter((e) => clean.every((t) => ratingPair(t, e)))
+    if (options.length) results.push([...options, ...clean])
+  }
+  return results
+}
+
+export function previewRatingChange(
+  group: Track[],
+  keepId: string,
+  playlists: PlaylistSnapshot[],
+  coverageComplete: boolean,
+  repeatedLibraryId = false,
+): ConsolidationPlan {
+  const keep = group.find((t) => t.id === keepId)
+  const clean = group.filter((t) => t.explicit !== true)
+  if (repeatedLibraryId || new Set(group.map((t) => t.id)).size !== group.length)
+    return blocked('A saved release has repeated IDs. Verify each copy before choosing.')
+  if (!keep || !clean.length || clean.some((t) => !ratingPair(t, keep)))
+    return blocked('Check the artist, credits, edit and duration before comparing these releases.')
+  const preview = previewPositions([keep, ...clean], keepId, playlists, coverageComplete)
+  return { ...preview, replaceIds: [] }
+}
+
+function previewPositions(
+  group: Track[],
+  keepId: string,
+  playlists: PlaylistSnapshot[],
+  coverageComplete: boolean,
+): Preview {
+  const byId = new Map(group.map((track) => [track.id, track]))
   const aliases = new Map<string, Track>()
   for (const saved of group) {
     if (!saved.libraryId) continue
@@ -104,7 +204,7 @@ export function planConsolidation(
       if (saved && track.libraryId && saved.libraryId && track.libraryId !== saved.libraryId)
         return blocked('Conflicting library references in ' + name)
       if (!saved) continue
-      if (!sameRecording(keep, track) || canonical(saved.album) !== canonical(track.album))
+      if (!sameRecording(saved, track) || canonical(saved.album) !== canonical(track.album))
         return blocked('Conflicting track metadata in ' + name)
       if (track.id !== keepId) positions.push(slot)
     }
@@ -113,6 +213,5 @@ export function planConsolidation(
     for (const position of positions) afterIds[position - 1] = keepId
     changes.push({ id, name, positions, beforeIds, afterIds })
   }
-  const replaceIds = blockers.length ? [] : [...byId.keys()].filter((id) => id !== keepId)
-  return { changes, blockers, replaceIds }
+  return { changes, blockers }
 }

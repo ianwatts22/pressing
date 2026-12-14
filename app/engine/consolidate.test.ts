@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { planConsolidation } from './consolidate'
+import { planConsolidation, previewRatingChange, ratingEdits } from './consolidate'
 import { demo } from './sample'
 import type { Track } from './types'
 
@@ -104,4 +104,83 @@ it('blocks unverified catalog aliases and overlapping ID groups', () => {
   const list = set('apple', [{ ...party, id: 'i.apple', isrc: '' }])
   expect(planConsolidation([keep, saved], keep.id, [list], true).replaceIds).toEqual([])
   expect(planConsolidation([keep, saved], keep.id, [], true, true).replaceIds).toEqual([])
+})
+
+const album = { ...keep, albumArtist: keep.artist }
+const deluxe = { ...album, id: 'deluxe', album: keep.album + ' (Deluxe Edition)' }
+const clean = {
+  ...album,
+  id: 'clean',
+  isrc: 'USABC2600001',
+  album: keep.title + ' - Single',
+  seconds: keep.seconds! - 0.2,
+  explicit: false,
+}
+
+it('compares distinct edits across codes without replacing either recording', () => {
+  const edits = ratingEdits([clean, album, deluxe, other])
+  expect(edits).toEqual([[album, deluxe, clean]])
+  const lists = [set('a', [clean, album, other, clean, deluxe]), set('b', [other, clean])]
+  const before = structuredClone(lists)
+  const result = previewRatingChange(edits[0]!, deluxe.id, lists, true)
+  expect(result.blockers).toEqual([])
+  expect(result.replaceIds).toEqual([])
+  expect(result.changes.map((c) => c.positions)).toEqual([[1, 4], [2]])
+  expect(result.changes[0]?.afterIds).toEqual(['deluxe', 'album', 'other', 'deluxe', 'deluxe'])
+  expect(lists).toEqual(before)
+  expect(planConsolidation(edits[0]!, deluxe.id, lists, true).replaceIds).toEqual([])
+})
+
+it('keeps opposite ratings out of cleanup even with identical recording codes', () => {
+  const alternate = { ...clean, isrc: album.isrc, seconds: album.seconds }
+  const tracks = [album, alternate]
+  const lists = [set('a', tracks)]
+  expect(ratingEdits(tracks)).toEqual([tracks])
+  expect(previewRatingChange(tracks, album.id, lists, true).replaceIds).toEqual([])
+  expect(planConsolidation(tracks, album.id, lists, true).replaceIds).toEqual([])
+  expect(ratingEdits([album, deluxe])).toEqual([])
+  expect(ratingEdits([album, alternate, alternate])).toEqual([])
+})
+
+it('requires distinct IDs, matching credits and a close duration for different edits', () => {
+  for (const change of [
+    { id: album.id },
+    { id: 'local-row-9' },
+    { library: false },
+    { isrc: '' },
+    { available: false },
+    { artist: 'Other' },
+    { artist: album.artist + '; Guest' },
+    { albumArtist: 'Guest' },
+    { albumArtist: '' },
+    { title: album.title + ' (Radio Edit)' },
+    { version: 'Remix' },
+    { album: 'Live' },
+    { compilation: true },
+    { seconds: album.seconds! + 1.01 },
+    { seconds: 0 },
+    { seconds: null },
+    { explicit: null },
+  ]) {
+    const tracks = [album, { ...clean, ...change }]
+    expect(ratingEdits(tracks), JSON.stringify(change)).toEqual([])
+    expect(previewRatingChange(tracks, album.id, [], true).blockers).toHaveLength(1)
+  }
+})
+
+it('blocks stale or incomplete rating previews and preserves unreadable slots', () => {
+  const tracks = [album, clean]
+  const missing = { ...set('a', [clean], 1), skippedPositions: [1] }
+  const blocked = previewRatingChange(tracks, album.id, [missing], false)
+  expect(blocked.blockers).toHaveLength(2)
+  expect(blocked.changes[0]?.afterIds).toEqual([null, album.id])
+  for (const plan of [
+    previewRatingChange(tracks, album.id, [set('a', [{ ...clean, explicit: null }])], true),
+    previewRatingChange(tracks, album.id, [set('a', [clean])], true, true),
+    previewRatingChange(tracks, clean.id, [set('a', [clean])], true),
+  ]) {
+    expect(plan.changes).toEqual([])
+    expect(plan.blockers).toHaveLength(1)
+    expect(plan.replaceIds).toEqual([])
+  }
 })

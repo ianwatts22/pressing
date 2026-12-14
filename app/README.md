@@ -37,7 +37,7 @@ Spotify and Apple read concurrently, capped at three Spotify and four Apple requ
 
 **Preview cleanup** compares copies in saved songs and shows positions that would change for a chosen release. The selected playlist is a starting point. **Check all Apple playlists** reads accessible playlists for a broader preview. Unreadable entries, missing coverage and conflicting versions block a complete plan. The preview preserves repeated slots and never edits playlists or deletes music.
 
-**Private release preview** — open [the opt-in audit](http://127.0.0.1:4357/?releases=1) before sign-in. On an unresolved row, choose **Find releases** to look up the recording code in your Apple storefront. If needed, the browser searches Apple for the artist and title. The fallback covers up to 25 search results. Catalog candidates are reused in memory for this report. A fresh audit rechecks catalog evidence. Open [the standard audit](http://127.0.0.1:4357/?releases=0) to turn the preview off in this tab.
+**Private release preview** — open [the opt-in audit](http://127.0.0.1:4357/?releases=1) before sign-in. On any recording row, choose **Find releases** to look up the recording code in your Apple storefront. If needed, the browser searches Apple for the artist and title. The fallback covers up to 25 search results. Catalog candidates are reused in memory for this report. A fresh audit rechecks catalog evidence. Open [the standard audit](http://127.0.0.1:4357/?releases=0) to turn the preview off in this tab.
 
 **Remember release** records a preference for the Apple recording in this browser profile and storefront. Other listeners sharing this browser profile share its preferences. The private launcher sends two device-salted hashes to internal Convex functions. The browser keeps the salt. No Spotify IDs, song titles, library membership, or tokens enter the preference table. Clear a saved choice with **Forget choice**. Choices expire after 90 days, and clearing site data makes them inaccessible. Missing or conflicting candidates cannot inherit a preference. An audit always reports the actual tracks in your collections, even when you prefer a different release.
 
@@ -54,3 +54,15 @@ With the launcher running, `node tests/personal.mjs` exercises the mobile flow u
 Check changes against development first. Publish backend changes separately through the project's Convex CLI before deploying dependent client code. After a release run `PRESSING_SITE=https://passtheset.vercel.app/studio node tests/browser.mjs` to verify both profiles.
 
 The repository's docs/ directory contains a frozen legacy Pages build. Its origin holds editing keys for earlier links. Preserve it for existing users. Do not copy the Vercel build into docs/. The offline build script at the repository root does not publish the site.
+
+
+### Optional private playlist writes
+
+The default audit stays read-only. Only the local launcher serves these two opt-in flows.
+
+- [Apple Music to Spotify](http://127.0.0.1:4357/?sync=1) asks for Spotify private playlist read and write access separately from the audit. Enter a unique Apple playlist name. Preview first, then create a private copy or append to an owned, private, non-collaborative playlist with that name. After verification you can enable checks for new Apple entries every 15 minutes while this tab runs. Sleep, browser throttling, account changes and connection errors can pause checks. Reopening requires a fresh preview. The sync never rewrites the old order or deletes entries.
+- [Spotify Liked Songs to Apple Music](http://127.0.0.1:4357/?releases=1) offers a 25-track preview or a full preview. A separate click creates a fresh private playlist. It prefers matching deluxe albums, then albums, then singles. It holds uncertain tracks and never automatically changes content ratings. Remembered choices in individual comparisons are separate from this batch tool. Cleanup only previews the positions each change would affect.
+
+Keep the tab open through verification. If a write is interrupted, inspect the destination before retrying. A local pending marker guards against replays. No playlist data goes to MCP or a decision model.
+
+With the local launcher running, use `node tests/catalog-editions.mjs` from this directory to compare ten public US catalog album pairs in Chrome. The test pairs songs by title and duration and checks the top edition. It measures ranking given the candidates, not catalog retrieval or listener preference.

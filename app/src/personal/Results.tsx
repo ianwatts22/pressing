@@ -1,3 +1,4 @@
+import { Corrected } from './Corrected'
 import { Cleanup } from './Cleanup'
 import { reviewSample } from '../../engine/sampling'
 import { Download } from 'lucide-react'
@@ -18,7 +19,8 @@ function previewEnabled() {
     return false
   }
 }
-const preview = previewEnabled()
+export const previewEditions = previewEnabled()
+const preview = previewEditions
 
 export function sourceSummary(tracks: Track[], skipped: number, playlist: boolean) {
   const groups = duplicates(tracks, playlist ? 'playlist' : 'library')
@@ -107,7 +109,17 @@ function downloadSample(data: Summary) {
   setTimeout(() => URL.revokeObjectURL(url), 30000)
 }
 
-export function Results({ data, user, developer }: { data: Summary; user: string; developer: string }) {
+export function Results({
+  data,
+  user,
+  developer,
+  onSaving,
+}: {
+  onSaving: (saving: boolean) => void
+  data: Summary
+  user: string
+  developer: string
+}) {
   const {
     sizes,
     skips,
@@ -163,7 +175,10 @@ export function Results({ data, user, developer }: { data: Summary; user: string
           {data.degraded} Apple catalog lookups failed. Treat unverified results as incomplete.
         </p>
       )}
-      <Cleanup data={data} user={user} developer={developer} />
+      {preview && data.likedSongs && (
+        <Corrected onSaving={onSaving} sources={data.likedSongs} developer={developer} user={user} />
+      )}
+      <Cleanup editionPreview={preview} data={data} user={user} developer={developer} />
       <div className="reviewInfo">
         <button className="light" onClick={() => downloadSample(data)}>
           <Download size={14} /> Save review sample
@@ -224,9 +239,7 @@ export function Results({ data, user, developer }: { data: Summary; user: string
                   <Song track={r.alternative} />
                 </>
               )}
-              {catalog && r.status !== 'matched' && (
-                <Releases key={r.source.id} catalog={catalog} source={r.source} />
-              )}
+              {catalog && <Releases key={r.source.id} catalog={catalog} source={r.source} />}
             </>
           )}
         </article>

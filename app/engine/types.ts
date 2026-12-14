@@ -10,6 +10,7 @@ export type Track = {
   seconds: number | null
   explicit: boolean | null
   compilation: boolean
+  isSingle?: boolean
   available: boolean
   library: boolean
   inPlaylist: boolean

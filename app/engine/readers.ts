@@ -1,3 +1,4 @@
+import { editionRank } from './editions'
 import { parseTracks } from './import'
 import { albumCredit, code, eligibleForSuggestion, words } from './matcher'
 import type { Track } from './types'
@@ -306,6 +307,7 @@ function catalogTrack(entry: unknown) {
   const albums = object(object(song.relationships).albums).data
   const album = object(object(Array.isArray(albums) ? albums[0] : null).attributes)
   if (typeof album.artistName === 'string') track.albumArtist = album.artistName
+  if (typeof album.isSingle === 'boolean') track.isSingle = album.isSingle
   track.compilation ||= album.isCompilation === true
   return track
 }
@@ -364,6 +366,7 @@ async function enrichApple(
     const info = details.get(track.id)
     if (!info) continue
     track.isrc ||= info.isrc
+    track.isSingle ??= info.isSingle
     track.album ||= info.album
     track.albumArtist ||= info.albumArtist
     track.compilation ||= info.compilation
@@ -378,6 +381,7 @@ export async function appleCandidates(
   developer: string,
   user: string,
   session: ReadSession,
+  preferEditions = false,
 ): Promise<{ market: string; tracks: Track[]; incomplete: boolean }> {
   const headers = auth(developer, user)
   session.storefront ??= getMarket(headers, session).catch((error) => {
@@ -421,7 +425,8 @@ export async function appleCandidates(
     (t) =>
       words(t.album) === words(source.album) && albumCredit(t) === credit && eligibleForSuggestion(source, t),
   )
-  if (!hasOriginal) {
+  if (!hasOriginal || (preferEditions && (source.explicit === false ||
+    ![...tracks.values()].some((t) => editionRank(t) === 0 && eligibleForSuggestion(source, t))))) {
     // Search is a supplemental shortlist. Its next page is not a failed recording-code lookup.
     const url = new URL(base + '/search')
     url.searchParams.set('term', artist + ' ' + source.title)

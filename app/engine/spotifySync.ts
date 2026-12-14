@@ -1,0 +1,245 @@
+import { z } from 'zod'
+import { rankReleases } from './releases'
+import { parseTracks } from './import'
+import { code, words } from './matcher'
+import { createReadSession, spotifyTracks, type ReadSession } from './readers'
+import type { Track } from './types'
+
+const api = 'https://api.spotify.com/v1/'
+const spotifyId = z.string().regex(/^[a-zA-Z0-9]+$/)
+const sessions = new WeakMap<AbortSignal, ReadSession>()
+const incomplete = 'Spotify could not verify all your playlists. Refresh before continuing.'
+const stale =
+  'The Spotify playlist or the connected account changed. Check the playlist again before syncing.'
+
+export type SpotifySnapshot = {
+  name: string
+  id: string | null
+  ownerId?: string
+  tracks: Track[]
+  skipped: number
+}
+
+function reads(token: string, signal: AbortSignal) {
+  if (!token) throw Error('Connect Spotify first.')
+  let session = sessions.get(signal)
+  if (!session) {
+    session = createReadSession(signal)
+    sessions.set(signal, session)
+  }
+  const provider = session.spotify
+  const get = (path: string) => provider.request(new URL(api + path), { Authorization: 'Bearer ' + token })
+  return { get, session }
+}
+
+const playlistPage = z.object({
+  offset: z.int().nonnegative(),
+  total: z.int().nonnegative(),
+  next: z.string().min(1).nullable(),
+  items: z.array(
+    z.object({
+      id: spotifyId,
+      name: z.string().trim().min(1),
+      owner: z.object({ id: z.string() }).nullish(),
+      public: z.boolean().nullish(),
+      collaborative: z.boolean().optional(),
+    }),
+  ),
+})
+
+export async function spotifySnapshot(
+  token: string,
+  signal: AbortSignal,
+  name: string,
+): Promise<SpotifySnapshot> {
+  if (!name.trim() || name.trim() !== name || name.length > 100) throw Error('Enter a playlist name.')
+  const { get, session } = reads(token, signal)
+  const { id: ownerId } = await get('me')
+  if (typeof ownerId !== 'string' || !ownerId.trim()) throw Error('Reconnect Spotify to verify your account.')
+  let id: string | null = null
+  const seen = new Set<string>()
+  let total: number | undefined
+  do {
+    const parsed = playlistPage.safeParse(await get('me/playlists?limit=50&offset=' + seen.size))
+    if (!parsed.success) throw Error(incomplete)
+    const page = parsed.data
+    if ((total !== undefined && total !== page.total) || page.offset !== seen.size) throw Error(incomplete)
+    total = page.total
+    for (const item of page.items) {
+      if (seen.has(item.id)) throw Error(incomplete)
+      seen.add(item.id)
+      if (item.name.toLowerCase() !== name.toLowerCase()) continue
+      if (id) throw Error('More than one Spotify playlist has that name. Choose a unique name first.')
+      if (item.owner?.id !== ownerId || item.public !== false || item.collaborative !== false)
+        throw Error('The Spotify playlist must be your own private, non-collaborative playlist.')
+      id = item.id
+    }
+    if (
+      seen.size > total ||
+      (page.next === null) !== (seen.size === total) ||
+      (page.next && !page.items.length)
+    )
+      throw Error(incomplete)
+  } while (seen.size < total)
+  if (!id) return { id, name, ownerId, tracks: [], skipped: 0 }
+  return { id, name, ownerId, ...(await spotifyTracks(token, id, () => {}, session)) }
+}
+
+const searchResults = z.object({ items: z.array(z.unknown()) })
+const searchTrack = z.looseObject({
+  type: z.literal('track'),
+  id: spotifyId,
+  is_local: z.literal(false).optional(),
+  name: z.string().trim().min(1),
+  artists: z.array(z.object({ name: z.string().trim().min(1) })).min(1),
+  album: z.looseObject({ album_type: z.string().optional() }).optional(),
+})
+
+export async function spotifyMatches(token: string, source: Track, signal: AbortSignal): Promise<Track[]> {
+  const { get } = reads(token, signal)
+  const candidates = new Map<string, Track>()
+  const isrc = code(source)
+  async function search(q: string) {
+    const params = new URLSearchParams({ q, type: 'track', limit: '10' })
+    const result = await get('search?' + params)
+    const tracks = searchResults.safeParse(result.tracks)
+    if (!tracks.success) throw Error('Spotify returned incomplete search results.')
+    for (const raw of tracks.data.items) {
+      const parsed = searchTrack.safeParse(raw)
+      if (!parsed.success || candidates.has(parsed.data.id)) continue
+      const [track] = parseTracks(JSON.stringify([parsed.data]))
+      if (!track?.available) continue
+      const format = parsed.data.album?.album_type
+      if (format === 'album' || format === 'single') track.isSingle = format === 'single'
+      candidates.set(track.id, track)
+    }
+  }
+  if (isrc) await search('isrc:' + isrc)
+  const title = words(source.title).slice(0, 150)
+  const artist = words(source.artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!).slice(0, 80)
+  const exact = rankReleases(
+    source,
+    [...candidates.values()],
+    { library: new Set(), playlist: new Set() },
+    true,
+  ).some((r) => r.canChoose && r.tier === 0 && r.recording)
+  if (!exact && title && artist) await search('track:' + title + ' artist:' + artist)
+  return [...candidates.values()]
+}
+
+// POSTs cannot be safely retried. A timeout may leave an already-committed change.
+async function post(token: string, path: string, body: object, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const uncertain = 'Spotify could not confirm the write. Refresh the playlist before trying again.'
+  const response = await fetch(api + path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    cache: 'no-store',
+  }).catch(() => {
+    throw Error(uncertain)
+  })
+  if (response.status === 401 || response.status === 403)
+    throw Error(
+      'Reconnect Spotify and allow private playlist changes. Refresh the playlist before continuing.',
+    )
+  if (response.status === 429)
+    throw Error('Spotify limited writes. Wait and refresh the playlist before trying again.')
+  if (!response.ok) throw Error(uncertain)
+  return response
+}
+
+function checkAdditions(before: Track[], add: Track[]) {
+  const ids = new Set(before.map((t) => t.id))
+  const codes = new Set(before.map(code).filter(Boolean))
+  for (const track of add) {
+    const isrc = code(track)
+    if (!spotifyId.safeParse(track.id).success || !track.available)
+      throw Error('An unavailable Spotify track cannot be added.')
+    if (ids.has(track.id) || codes.has(isrc))
+      throw Error('Duplicate recording detected. Refresh the playlist.')
+    ids.add(track.id)
+    if (isrc) codes.add(isrc)
+  }
+}
+
+export async function appendPlaylistSync(
+  token: string,
+  expected: SpotifySnapshot,
+  add: Track[],
+  signal: AbortSignal,
+): Promise<string> {
+  if (expected.skipped || (!expected.id && expected.tracks.length)) throw Error(stale)
+  if (!expected.id && !add.length) throw Error('No confirmed tracks to add.')
+  checkAdditions(expected.tracks, add)
+  let id = expected.id
+  let owner = expected.ownerId
+  const ids = expected.tracks.map((track) => track.id)
+  const additions = add.map((track) => track.id)
+
+  if (!navigator.locks) throw Error('Use a browser with Web Locks to prevent simultaneous playlist syncs.')
+
+  async function verify() {
+    const current = await spotifySnapshot(token, signal, expected.name)
+    owner ??= current.ownerId
+    if (
+      current.ownerId !== owner ||
+      current.id !== id ||
+      current.skipped ||
+      current.tracks.length !== ids.length ||
+      current.tracks.some((track, i) => track.id !== ids[i])
+    )
+      throw Error(stale)
+  }
+
+  return navigator.locks.request('pass-the-set:spotify:append', { signal }, async () => {
+    await verify()
+    const marker = 'pts.pending.' + (await digest([owner, expected.name.toLowerCase()]))
+    const pending = localStorage.getItem(marker)
+    if (pending) {
+      if (!id || (pending !== 'creating' && pending !== (await digest([id, ...ids]))))
+        throw Error('An earlier write is unconfirmed. Check Spotify before continuing.')
+      localStorage.removeItem(marker)
+    }
+    if (!id) {
+      localStorage.setItem(marker, 'creating')
+      const created = await post(
+        token,
+        'me/playlists',
+        { name: expected.name, public: false, collaborative: false },
+        signal,
+      )
+      const result = z.object({ id: spotifyId }).safeParse(await created.json().catch(() => null))
+      if (!result.success)
+        throw Error('Could not confirm playlist creation. Refresh Spotify before continuing.')
+      id = result.data.id
+      await verify()
+      localStorage.removeItem(marker)
+    }
+    for (let i = 0; i < additions.length; i += 100) {
+      const batch = additions.slice(i, i + 100)
+      localStorage.setItem(marker, await digest([id, ...ids, ...batch]))
+      await post(
+        token,
+        'playlists/' + id + '/items',
+        { uris: batch.map((entry) => 'spotify:track:' + entry) },
+        signal,
+      )
+      ids.push(...batch)
+      await verify()
+      localStorage.removeItem(marker)
+    }
+    return id
+  })
+}
+
+async function digest(value: unknown) {
+  const data = new TextEncoder().encode(JSON.stringify(value))
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (n) =>
+    n.toString(16).padStart(2, '0'),
+  ).join('')
+}
