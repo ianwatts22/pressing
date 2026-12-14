@@ -1,7 +1,7 @@
 import type { Track } from '../engine/types.ts'
 
 type Split = 'development' | 'holdout'
-type Category =
+export type Category =
   | 'exact'
   | 'edition'
   | 'compilation'
@@ -11,7 +11,7 @@ type Category =
   | 'rating'
   | 'evidence'
   | 'adversarial'
-type Label = {
+export type Label = {
   state: 'add' | 'reuse' | 'present' | 'review'
   target: number | null
   recommendation: number | null
@@ -27,14 +27,14 @@ type Example = {
 }
 
 // Gold positions use one-based indexing. An editorial choice never authorizes an append.
-const add = (target: number): Label => ({ state: 'add', target, recommendation: target })
-const reuse = (target: number): Label => ({ state: 'reuse', target, recommendation: target })
-const present = (target: number, recommendation: number | null = target): Label => ({
+export const add = (target: number): Label => ({ state: 'add', target, recommendation: target })
+export const reuse = (target: number): Label => ({ state: 'reuse', target, recommendation: target })
+export const present = (target: number, recommendation: number | null = target): Label => ({
   state: 'present',
   target,
   recommendation,
 })
-const review = (recommendation: number | null = null): Label => ({
+export const review = (recommendation: number | null = null): Label => ({
   state: 'review',
   target: null,
   recommendation,
@@ -480,6 +480,14 @@ export const gold = [
   ]),
 ]
 
-export type GoldRow = (typeof gold)[number]
+type Original = (typeof gold)[number]
+export type GoldRow = Original & {
+  metadata: {
+    sourceFormat?: string
+    destinationFormat?: string
+    storefront?: string
+    responses?: { source: string; destination: string }
+  }
+}
 
 export const jsonl = () => gold.map((row) => JSON.stringify(row) + '\n').join('')

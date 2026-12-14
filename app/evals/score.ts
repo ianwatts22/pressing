@@ -4,9 +4,17 @@ import type { GoldRow } from './gold.ts'
 
 export type Prediction = { id: string; recommendationId: string | null }
 export type EngineResult = { state: State; targetId: string | null; append: boolean }
-const scope: Scope = ['fixture', 'origin', 'destination', 'XZ']
 
-export function predict({ source, prior, candidates }: GoldRow['input']): EngineResult {
+export function predict(
+  { source, prior, candidates }: GoldRow['input'],
+  metadata?: GoldRow['metadata'],
+): EngineResult {
+  const scope: Scope = [
+    'fixture',
+    metadata?.sourceFormat ?? 'origin',
+    metadata?.destinationFormat ?? 'destination',
+    metadata?.storefront ?? 'XZ',
+  ]
   const rows = plan({
     name: 'Synthetic release review',
     source: [...prior, source],
@@ -33,8 +41,8 @@ export function scoreEngine(rows: GoldRow[], plantError = false) {
     reviews = 0
   const errors: { id: string; actual: EngineResult }[] = []
   const baseline: Prediction[] = []
-  for (const { id, input, expected } of rows) {
-    const actual = predict(input)
+  for (const { id, input, expected, metadata } of rows) {
+    const actual = predict(input, metadata)
     if (plantError && id === 'pr1-01-2') {
       actual.targetId = input.candidates[0]!.id
     }
