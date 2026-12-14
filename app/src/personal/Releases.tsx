@@ -13,9 +13,10 @@ export function catalogForReport(user: string, developer: string, collection: Co
   }
   const cache = new Map<string, ReturnType<typeof lookup>>()
   return {
+    changes: new EventTarget(),
     stop: () => controller.abort(),
     find(source: Track) {
-      const key = identity(source)
+      const key = JSON.stringify([identity(source), source.available])
       if (!cache.has(key))
         cache.set(
           key,
@@ -65,6 +66,7 @@ export function Releases({ source, catalog }: { source: Track; catalog: Catalog 
   useEffect(() => {
     if (!open) return
     let active = true
+    let unsubscribe: (() => void) | undefined
     async function load() {
       status('Checking Apple Music…')
       fail('')
@@ -83,18 +85,26 @@ export function Releases({ source, catalog }: { source: Track; catalog: Catalog 
       if (!active) return
       show(found)
       try {
-        if (found.incomplete || !found.items.some((t) => t.canChoose)) return
+        if (found.incomplete) return
         const name = 'pts.releaseProfile'
         const existing = localStorage.getItem(name)
+        if (!existing && !found.items.some((t) => t.canChoose)) return
         const seed = existing || crypto.randomUUID()
         if (!existing) localStorage.setItem(name, seed)
         const next = await releaseKeys(found.market, found.items, seed)
         if (!next || !active) return
         status('Checking your preference…')
+        let updated = false
+        const receive = (event: Event) => {
+          updated = true
+          select((event as CustomEvent<string | null>).detail)
+        }
+        catalog.changes.addEventListener(next.key, receive)
+        unsubscribe = () => catalog.changes.removeEventListener(next.key, receive)
         const value = existing ? await preference(next.key) : null
         if (active) {
           setKeys(next)
-          select(value)
+          if (!updated) select(value)
         }
       } catch {
         if (active) fail('Preferences unavailable. You can still compare releases.')
@@ -105,6 +115,7 @@ export function Releases({ source, catalog }: { source: Track; catalog: Catalog 
     void load()
     return () => {
       active = false
+      unsubscribe?.()
     }
   }, [open, catalog, source])
   async function remember(choice: string | null) {
@@ -112,7 +123,8 @@ export function Releases({ source, catalog }: { source: Track; catalog: Catalog 
     status('Saving…')
     fail('')
     try {
-      select(await preference(keys.key, { choice, expected: saved }))
+      const detail = await preference(keys.key, { choice, expected: saved })
+      catalog.changes.dispatchEvent(new CustomEvent(keys.key, { detail }))
     } catch {
       fail('Could not confirm the saved preference. Close and reopen to check.')
       setKeys(undefined)

@@ -113,3 +113,44 @@ it('marks missing album credits and rejects malformed searches', async () => {
     'incomplete',
   )
 })
+
+it('lets a failed storefront or a missing album resolve on retry in the same report', async () => {
+  const session = createReadSession()
+  vi.stubGlobal('fetch', async () => Response.json({ data: [] }))
+  await expect(appleCandidates(source, 'developer', 'listener', session)).rejects.toThrow()
+  const track = { ...source, isrc: '' }
+  const found = { results: { songs: { data: [{ ...song(1), relationships: undefined }] } } }
+  setup(found, { data: [] }, found, { data: [song(1)] })
+  expect((await appleCandidates(track, 'developer', 'listener', session)).incomplete).toBe(true)
+  expect((await appleCandidates(track, 'developer', 'listener', session)).incomplete).toBe(false)
+})
+it('retains code results for inspection if supplemental search fails', async () => {
+  setup({ data: [song(1, true)] }, new Response(null, { status: 400 }))
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession())
+  expect(result.incomplete).toBe(true)
+  expect(result.tracks).toHaveLength(1)
+})
+it('blocks inconsistent search and album lookup metadata', async () => {
+  setup(
+    { data: [{ ...song(1), relationships: undefined }] },
+    { results: {} },
+    { data: [song(1, false, 'USXYZ2500002')] },
+  )
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession())
+  expect(result.incomplete).toBe(true)
+  expect(result.tracks[0]?.isrc).toBe('USXYZ2500002')
+})
+it('checks every validated page of recording-code matches', async () => {
+  const calls = setup(
+    {
+      data: [song(1, true)],
+      next: '/v1/catalog/ca/songs?filter%5Bisrc%5D=USXYZ2500001&offset=1',
+      meta: { total: 2 },
+    },
+    { data: [song(2)], meta: { total: 2 } },
+  )
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession())
+  expect(result.incomplete).toBe(false)
+  expect(result.tracks.map((t) => t.id)).toEqual(['1', '2'])
+  expect(calls).toHaveLength(3)
+})

@@ -210,7 +210,7 @@ async function* pages(start: string, headers: HeadersInit, session: ReadSession)
         params.getAll('offset').length === 1 &&
         [...params.keys()].every((k) => k === 'offset' || k === 'limit')
       // Apple often omits the requested page size from its next link, reverting to 25.
-      if (!isSpotify && plain && !params.has('limit')) params.set('limit', String(limit))
+      if (!isSpotify && limit > 0 && plain && !params.has('limit')) params.set('limit', String(limit))
       const predicted = batch[i + 1]
       if (predicted) {
         if (next.href !== predicted.href) throw Error(incomplete)
@@ -380,7 +380,10 @@ export async function appleCandidates(
   session: ReadSession,
 ): Promise<{ market: string; tracks: Track[]; incomplete: boolean }> {
   const headers = auth(developer, user)
-  session.storefront ??= getMarket(headers, session)
+  session.storefront ??= getMarket(headers, session).catch((error) => {
+    session.storefront = undefined
+    throw error
+  })
   const market = await session.storefront
   const base = apple + 'catalog/' + market
   const catalog = auth(developer)
@@ -404,16 +407,19 @@ export async function appleCandidates(
     const url = new URL(base + '/songs')
     url.searchParams.set('filter[isrc]', isrc)
     url.searchParams.set('include', 'albums')
-    const page = await session.apple.request(url, catalog)
-    collect(page.data, isrc)
-    if (page.next || (Array.isArray(page.data) && Number(object(page.meta).total) > page.data.length))
+    try {
+      for await (const { rows } of pages(url.href, catalog, session)) collect(rows, isrc)
+    } catch (e) {
+      if (!tracks.size || (e instanceof Error && e.name === 'AbortError')) throw e
       incomplete = true
+    }
   }
 
   const artist = source.artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!.trim()
   const credit = albumCredit(source) || words(artist)
   const hasOriginal = [...tracks.values()].some(
-    (t) => words(t.album) === words(source.album) && albumCredit(t) === credit && eligibleForSuggestion(source, t),
+    (t) =>
+      words(t.album) === words(source.album) && albumCredit(t) === credit && eligibleForSuggestion(source, t),
   )
   if (!hasOriginal) {
     // Search is a supplemental shortlist. Its next page is not a failed recording-code lookup.
@@ -421,20 +427,44 @@ export async function appleCandidates(
     url.searchParams.set('term', artist + ' ' + source.title)
     url.searchParams.set('types', 'songs')
     url.searchParams.set('limit', '25')
-    const page = await session.apple.request(url, catalog)
-    if (!page.results || typeof page.results !== 'object' || Array.isArray(page.results))
-      throw Error('Apple Music returned incomplete search results.')
-    const songs = object(page.results).songs
-    if (songs !== undefined) collect(object(songs).data)
+    try {
+      const page = await session.apple.request(url, catalog)
+      if (!page.results || typeof page.results !== 'object' || Array.isArray(page.results))
+        throw Error('Apple Music returned incomplete search results.')
+      const songs = object(page.results).songs
+      if (songs !== undefined) collect(object(songs).data)
+    } catch (e) {
+      if (!tracks.size || (e instanceof Error && e.name === 'AbortError')) throw e
+      incomplete = true
+    }
   }
 
-  const candidates = [...tracks.values()]
-  const missing = candidates.filter((t) => !albumCredit(t))
-  if (missing.length) {
-    const failed = await enrichApple(missing, developer, headers, session, () => {})
-    if (failed || missing.some((t) => !albumCredit(t))) incomplete = true
+  // An ID lookup is authoritative for the entire catalog row. Never combine
+  // the search result's old rating or ISRC with a different release's credits.
+  const missing = [...tracks.values()].filter((t) => !albumCredit(t)).map((t) => t.id)
+  for (let start = 0; start < missing.length; start += 100) {
+    const batch = missing.slice(start, start + 100)
+    const details = await catalogBatch(batch, market, developer, session)
+    for (const id of batch) {
+      const fresh = details.get(id)
+      const before = tracks.get(id)!
+      if (!fresh || !albumCredit(fresh)) {
+        incomplete = true
+        continue
+      }
+      if (
+        (code(before) && code(before) !== code(fresh)) ||
+        (before.explicit !== null && before.explicit !== fresh.explicit) ||
+        words(before.title) !== words(fresh.title) ||
+        words(before.artist) !== words(fresh.artist) ||
+        words(before.album) !== words(fresh.album)
+      )
+        incomplete = true
+      tracks.set(id, fresh)
+      session.failedCatalogIds.delete(id)
+    }
   }
-  return { market, tracks: candidates, incomplete }
+  return { market, tracks: [...tracks.values()], incomplete }
 }
 
 export async function appleTracks(

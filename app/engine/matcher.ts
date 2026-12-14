@@ -151,7 +151,11 @@ function compare(a: Facts, b: Facts, sameService: boolean): Candidate {
 export function compareCatalogRelease(source: Track, track: Track) {
   const a = describe(source)
   const b = describe(track)
-  return { ...compare(a, b, false), creditsAgree: a.credits === b.credits }
+  return {
+    ...compare(a, b, false),
+    creditsAgree: a.credits === b.credits,
+    recording: a.isrc && a.recordingKey === b.recordingKey ? b.recordingKey : null,
+  }
 }
 
 function indexCatalog(tracks: Track[], sameService: boolean) {

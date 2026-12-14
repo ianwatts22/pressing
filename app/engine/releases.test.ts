@@ -40,7 +40,7 @@ it('does not let missing evidence or version conflicts become persistent prefere
     { album: 'Live' },
   ]) {
     const ranked = rankReleases(source, [{ ...original, ...delta }], own)
-    expect(await releaseKeys('us', ranked, 'test')).toBeNull()
+    expect((await releaseKeys('us', ranked, 'test'))?.choices.size ?? 0).toBe(0)
   }
 })
 it('ties preferences to a browser, Apple recording, storefront and current release identity', async () => {
@@ -58,4 +58,20 @@ it('ties preferences to a browser, Apple recording, storefront and current relea
     library: new Set(['123']),
   })
   expect(await releaseKeys('us', moved, 'device')).toEqual(first)
+})
+
+it('can forget unavailable choices and isolates unrelated recordings sharing a bad code', async () => {
+  const key = async (t: typeof original) => releaseKeys('us', rankReleases(t, [t], own), 'device')
+  const first = await key(original)
+  const absent = await key({ ...original, available: false })
+  expect(absent?.key).toBe(first?.key)
+  expect(absent?.choices.size).toBe(0)
+  expect((await key({ ...original, title: 'Unrelated' }))?.key).not.toBe(first?.key)
+})
+it('orders unrated originals ahead of a saved wrong-code edition without remembering either', () => {
+  const unrated = { ...original, explicit: null }
+  const other = { ...single, isrc: 'USABC2200001', explicit: null }
+  const ranked = rankReleases(source, [other, unrated], own)
+  expect(ranked[0]?.track.id).toBe(original.id)
+  expect(ranked.every((r) => !r.canChoose)).toBe(true)
 })
