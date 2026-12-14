@@ -249,3 +249,8 @@ it('holds a new attempt after a timed-out create until readback confirms it', as
   await expect(appendPlaylistSync('fixture', empty, [song(1)], signal())).rejects.toThrow(/unconfirmed/)
   expect(posts()).toHaveLength(1)
 })
+
+it('handles a blank unrelated name without weakening ownership checks on the matching playlist', async () => {
+  mock(me, page([{ name: ' ', id: 'unrelated', owner: null }, playlist]), page([]))
+  expect((await spotifySnapshot('fixture', signal(), 'evening')).id).toBe('p')
+})

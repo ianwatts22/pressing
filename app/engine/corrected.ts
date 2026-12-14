@@ -45,7 +45,7 @@ export function selectCorrected(source: Track, tracks: Track[], incomplete: bool
 export async function previewCorrected(
   sources: Track[],
   pilot: boolean,
-  developer: string,
+  access: string | (() => Promise<string>),
   user: string,
   signal: AbortSignal,
   progress: (done: number, total: number) => void,
@@ -57,6 +57,7 @@ export async function previewCorrected(
   const ids = new Set<string>()
   for (let i = 0; i < input.length; i += 2) {
     signal.throwIfAborted()
+    const developer = typeof access === 'string' ? access : await access()
     const choices = await Promise.all(
       input.slice(i, i + 2).map(async (source): Promise<Choice> => {
         if (!code(source) || source.explicit === null || !source.available)
@@ -85,7 +86,7 @@ export async function previewCorrected(
 
 export async function createCorrected(
   plan: CorrectedPlan,
-  developer: string,
+  access: string | (() => Promise<string>),
   user: string,
   signal: AbortSignal,
   progress: (text: string) => void,
@@ -98,6 +99,7 @@ export async function createCorrected(
     seen.add(code(track))
     return [track.id]
   })
+  let developer = typeof access === 'string' ? access : await access()
   if (!ids.length || new Set(ids).size !== ids.length || !user || !developer)
     throw Error('No valid playlist to create.')
   const headers = { Authorization: 'Bearer ' + developer, 'Music-User-Token': user }
@@ -106,7 +108,13 @@ export async function createCorrected(
   const data = (start: number) => ({
     data: ids.slice(start, start + batchSize).map((id) => ({ type: 'songs', id })),
   })
-  const post = (path: string, body: unknown) => {
+  async function renew() {
+    if (typeof access === 'string') return
+    developer = await access()
+    headers.Authorization = 'Bearer ' + developer
+  }
+  const post = async (path: string, body: unknown) => {
+    await renew()
     signal.throwIfAborted()
     return fetch(base + path, {
       method: 'POST',
@@ -125,6 +133,7 @@ export async function createCorrected(
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
       signal.throwIfAborted()
       try {
+        await renew()
         const response = await session.apple.request(new URL(base + '/' + id), headers)
         const result = privatePlaylist.safeParse(response)
         if (!result.success) {
@@ -144,6 +153,7 @@ export async function createCorrected(
   }
   if (!navigator.locks) throw Error('Use a browser with Web Locks to prevent concurrent playlist creation.')
   return navigator.locks.request(lock, { signal }, async () => {
+    await renew()
     progress('Checking for an existing playlist…')
     const existing = await applePlaylists(developer, user, session, true)
     if (existing.some((p) => words(p.name) === words(plan.name)))

@@ -95,6 +95,11 @@ it('blocks ambiguous names, skipped tracks, and changes after preview', async ()
   await expect(preview()).rejects.toThrow('incomplete')
   vi.mocked(appleTracks).mockResolvedValueOnce({ tracks: [source], skipped: 0 })
   await expect(applyPlaylistSync(access, plan, signal)).rejects.toThrow('changed')
+  vi.mocked(appleTracks).mockResolvedValueOnce({
+    tracks: [{ ...source, available: false }, source],
+    skipped: 0,
+  })
+  await expect(applyPlaylistSync(access, plan, signal)).rejects.toThrow('changed')
   expect(appendPlaylistSync).not.toHaveBeenCalled()
 })
 it('holds same-title alternatives already on Spotify', async () => {

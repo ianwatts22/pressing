@@ -91,7 +91,9 @@ export async function applyPlaylistSync(access: Access, plan: Plan, signal: Abor
     !spotify.ownerId ||
     current.id !== apple.id ||
     current.tracks.length !== apple.tracks.length ||
-    current.tracks.some((t, i) => identity(t) !== identity(apple.tracks[i]!))
+    current.tracks.some(
+      (t, i) => t.available !== apple.tracks[i]!.available || identity(t) !== identity(apple.tracks[i]!),
+    )
   )
     throw Error('The Apple playlist changed. Preview again before syncing.')
   const additions = changes.flatMap((c) => (c.pick ? [c.pick] : []))

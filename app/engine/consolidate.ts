@@ -138,10 +138,16 @@ export function ratingEdits(saved: Track[]) {
   const results: Track[][] = []
   for (const group of buckets.values()) {
     const explicit = group.filter((t) => t.explicit)
-    const clean = group.filter((t) => !t.explicit && explicit.some((e) => ratingPair(t, e)))
-    if (!clean.length) continue
-    const options = explicit.filter((e) => clean.every((t) => ratingPair(t, e)))
-    if (options.length) results.push([...options, ...clean])
+    const pairs = new Map<string, Track[]>()
+    for (const clean of group.filter((t) => t.explicit === false)) {
+      const options = explicit.filter((e) => ratingPair(clean, e))
+      if (!options.length) continue
+      const key = JSON.stringify(options.map((t) => t.id))
+      const tracks = pairs.get(key) ?? options
+      tracks.push(clean)
+      pairs.set(key, tracks)
+    }
+    results.push(...pairs.values())
   }
   return results
 }

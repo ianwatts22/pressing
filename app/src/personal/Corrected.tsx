@@ -35,6 +35,17 @@ export function Corrected({ sources, developer, user, onSaving }: Props) {
     const controller = new AbortController()
     active.current = controller
     const signal = controller.signal
+    let last = 0,
+      current = ''
+    async function access(): Promise<string> {
+      if (current && Date.now() - last < 300000) return current
+      const response = await fetch('/config', { method: 'POST', headers: { 'X-Audit': 'local' }, signal })
+      if (!response.ok) throw Error('Could not refresh Apple Music. Please reconnect.')
+      current = (await response.json()).developer
+      if (!current) throw Error('Apple Music access unavailable.')
+      last = Date.now()
+      return current
+    }
     setBusy(action === 'save' ? 'save' : 'preview')
     setError('')
     setStatus('')
@@ -43,7 +54,7 @@ export function Corrected({ sources, developer, user, onSaving }: Props) {
         if (!plan) return
         window.addEventListener('beforeunload', warnBeforeLeaving)
         onSaving(true)
-        const count = await createCorrected(plan, developer, user, signal, (text) => {
+        const count = await createCorrected(plan, access, user, signal, (text) => {
           if (!signal.aborted) setStatus(text)
         })
         signal.throwIfAborted()
@@ -58,7 +69,7 @@ export function Corrected({ sources, developer, user, onSaving }: Props) {
         const result = await previewCorrected(
           sources,
           action === 'pilot',
-          developer,
+          access,
           user,
           signal,
           (n, total) => {

@@ -35,16 +35,19 @@ function reads(token: string, signal: AbortSignal) {
 const playlistPage = z.object({
   offset: z.int().nonnegative(),
   total: z.int().nonnegative(),
-  next: z.string().min(1).nullable(),
+  next: z.string().min(1).nullish(),
   items: z.array(
-    z.object({
-      id: spotifyId,
-      name: z.string().trim().min(1),
-      owner: z.object({ id: z.string() }).nullish(),
-      public: z.boolean().nullish(),
-      collaborative: z.boolean().optional(),
+    z.looseObject({
+      id: z.string().trim().min(1),
+      name: z.string().trim(),
     }),
   ),
+})
+const ownedPlaylist = z.object({
+  id: spotifyId,
+  owner: z.object({ id: z.string() }),
+  public: z.literal(false),
+  collaborative: z.literal(false),
 })
 
 export async function spotifySnapshot(
@@ -61,25 +64,30 @@ export async function spotifySnapshot(
   let total: number | undefined
   do {
     const parsed = playlistPage.safeParse(await get('me/playlists?limit=50&offset=' + seen.size))
-    if (!parsed.success) throw Error(incomplete)
+    if (!parsed.success) {
+      const path = parsed.error.issues[0]?.path.join('.')
+      throw Error(incomplete + ' Invalid field ' + path + '.')
+    }
     const page = parsed.data
-    if ((total !== undefined && total !== page.total) || page.offset !== seen.size) throw Error(incomplete)
+    if ((total !== undefined && total !== page.total) || page.offset !== seen.size)
+      throw Error(incomplete + ' Collection changed.')
     total = page.total
     for (const item of page.items) {
-      if (seen.has(item.id)) throw Error(incomplete)
+      if (seen.has(item.id)) throw Error(incomplete + ' Repeated playlist ID.')
       seen.add(item.id)
       if (item.name.toLowerCase() !== name.toLowerCase()) continue
       if (id) throw Error('More than one Spotify playlist has that name. Choose a unique name first.')
-      if (item.owner?.id !== ownerId || item.public !== false || item.collaborative !== false)
+      const match = ownedPlaylist.safeParse(item)
+      if (!match.success || match.data.owner.id !== ownerId)
         throw Error('The Spotify playlist must be your own private, non-collaborative playlist.')
       id = item.id
     }
     if (
       seen.size > total ||
-      (page.next === null) !== (seen.size === total) ||
+      (page.next == null) !== (seen.size === total) ||
       (page.next && !page.items.length)
     )
-      throw Error(incomplete)
+      throw Error(incomplete + ' Read ' + seen.size + ' of ' + total + '.')
   } while (seen.size < total)
   if (!id) return { id, name, ownerId, tracks: [], skipped: 0 }
   return { id, name, ownerId, ...(await spotifyTracks(token, id, () => {}, session)) }

@@ -184,3 +184,11 @@ it('blocks stale or incomplete rating previews and preserves unreadable slots', 
     expect(plan.replaceIds).toEqual([])
   }
 })
+
+it('keeps independent edit pairs with the same title and different lengths', () => {
+  const live = [
+    { ...album, id: 'live', album: 'Live', seconds: 333 },
+    { ...clean, id: 'cleanlive', album: 'Live', seconds: 333 },
+  ]
+  expect(ratingEdits([album, clean, ...live])).toEqual([[album, clean], live])
+})
