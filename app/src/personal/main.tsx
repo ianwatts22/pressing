@@ -1,8 +1,16 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { siSpotify, siApplemusic } from 'simple-icons'
 import { authorizeSpotify, exchange, musicKit } from './auth'
-import { spotifyPlaylists, spotifyTracks, applePlaylists, appleTracks } from '../../engine/readers'
+import { ArrowRight, Check, Disc3, LockKeyhole, RefreshCw, X, ChevronDown } from 'lucide-react'
+import { Progress, elapsed, type Scan } from './Progress'
+import {
+  createReadSession,
+  spotifyPlaylists,
+  spotifyTracks,
+  applePlaylists,
+  appleTracks,
+} from '../../engine/readers'
 import { audit } from '../../engine/audit'
 import { Results, sourceSummary, SpotifyResults } from './Results'
 import './personal.css'
@@ -11,13 +19,15 @@ const callback = location.pathname === '/auth/spotify/callback' ? new URLSearchP
 if (callback) history.replaceState(null, '', '/')
 type Playlist = { name: string; id: string }
 type Kit = Awaited<ReturnType<typeof musicKit>>
-type Snapshot = Awaited<ReturnType<typeof spotifyTracks>>
+
 export type Summary = {
   report: ReturnType<typeof audit>
   source: string
   target: string
   sizes: number[]
   skips: number[]
+  degraded: number
+  playlist?: { id: string; name: string; tracks: import('../../engine/types').Track[]; skipped: number }
 }
 function options(lists: Playlist[]) {
   return lists.map((p) => (
@@ -40,6 +50,8 @@ function App() {
   const [error, fail] = useState('')
   const [result, show] = useState<Summary>()
   const [preview, setPreview] = useState<ReturnType<typeof sourceSummary>>()
+  const active = useRef<AbortController | null>(null)
+  const [scan, setScan] = useState<Scan>()
   const [notice, note] = useState('')
   async function init() {
     try {
@@ -87,6 +99,7 @@ function App() {
   async function connect() {
     if (!player) return
     setPreview(undefined)
+    setScan(undefined)
     status('Waiting for Apple Music…')
     fail('')
     try {
@@ -108,149 +121,207 @@ function App() {
       setTarget(id)
       await run(user, id, lists ?? [])
     } catch {
-      fail('Apple Music didn’t return access to this tab. Keep the sign-in window open through approval and retry.')
-      status('')
-    }
-  }
-  async function checkSpotify() {
-    fail('')
-    setPreview(undefined)
-    status('Reading Spotify…')
-    try {
-      const { tracks, skipped } = await spotifyTracks(spotify, source || null, (n) =>
-        status('Spotify · ' + n.toLocaleString() + ' tracks read'),
+      fail(
+        'Apple Music didn’t return access to this tab. Keep the sign-in window open through approval and retry.',
       )
-      setPreview(sourceSummary(tracks, skipped, !!source))
-    } catch (e) {
-      fail(e instanceof Error && !(e instanceof SyntaxError) ? e.message : 'Couldn’t finish reading Spotify.')
-    } finally {
       status('')
     }
   }
   async function run(user: string, id: string, lists: Playlist[]) {
+    if (active.current) return
+    const controller = new AbortController()
+    active.current = controller
+    const session = createReadSession(controller.signal)
+    const sourceName = sources.find((p) => p.id === source)?.name ?? 'Liked Songs'
+    const targetName = lists.find((p) => p.id === id)?.name ?? 'Entire library'
+    const names = [
+      'Spotify · ' + sourceName,
+      ...(user ? ['Apple Music · All saved songs'] : []),
+      ...(user && id ? ['Apple playlist · ' + targetName] : []),
+    ]
+    const started = Date.now()
+    setScan({ started, rows: names.map((name) => ({ name, tracks: 0 })) })
     fail('')
-    show(undefined)
-    const progress = (label: string) => (n: number) =>
-      status(label + ' · ' + n.toLocaleString() + ' tracks read')
-    const read = (label: string, p: Snapshot) => {
-      if (!p.tracks.length && p.skipped) throw Error(label + ' had no readable music tracks.')
-      return p.tracks
+    status('Reading')
+    const update = (index: number, changes: Partial<Scan['rows'][number]>) => {
+      if (controller.signal.aborted) return
+      setScan(
+        (prev) =>
+          prev && { ...prev, rows: prev.rows.map((row, i) => (i === index ? { ...row, ...changes } : row)) },
+      )
+    }
+    const progress = (index: number) => (n: number, total?: number, phase?: 'tracks' | 'catalog') =>
+      update(index, phase === 'catalog' ? { catalog: n, catalogTotal: total } : { tracks: n, total })
+    const complete = (index: number) => (snapshot: Awaited<ReturnType<typeof spotifyTracks>>) => {
+      if (!snapshot.tracks.length && snapshot.skipped)
+        throw Error(names[index] + ' had no readable music tracks.')
+      if (!index && !snapshot.tracks.length) throw Error('This Spotify collection is empty.')
+      update(index, { done: true, tracks: snapshot.tracks.length + snapshot.skipped })
+      return snapshot
     }
     try {
-      status('Reading Spotify…')
-      const a = await spotifyTracks(spotify, source || null, progress('Spotify'))
-      if (!read('Spotify', a).length) throw Error('This Spotify collection is empty.')
-      status('Reading Apple Music…')
-      const b = await appleTracks(developer, user, null, progress('Apple Music library'))
-      read('Apple Music', b)
-      const c = id ? await appleTracks(developer, user, id, progress('Apple Music playlist')) : undefined
-      if (c) read('Apple Music playlist', c)
-      const snapshots = c ? [a, b, c] : [a, b]
-      show({
-        report: audit(a.tracks, b.tracks, c?.tracks),
-        sizes: snapshots.map((s) => s.tracks.length),
-        skips: snapshots.map((s) => s.skipped),
-        source: sources.find((p) => p.id === source)?.name ?? 'Liked Songs',
-        target: lists.find((p) => p.id === id)?.name ?? 'Entire library',
-      })
+      const [a, b, c] = await Promise.all([
+        spotifyTracks(spotify, source || null, progress(0), session).then(complete(0)),
+        user ? appleTracks(developer, user, null, progress(1), session).then(complete(1)) : undefined,
+        user && id ? appleTracks(developer, user, id, progress(2), session).then(complete(2)) : undefined,
+      ])
+      if (controller.signal.aborted) return
+      if (b) {
+        const snapshots = c ? [a, b, c] : [a, b]
+        show({
+          report: audit(a.tracks, b.tracks, c?.tracks),
+          sizes: snapshots.map((s) => s.tracks.length),
+          skips: snapshots.map((s) => s.skipped),
+          source: sourceName,
+          target: targetName,
+          degraded: snapshots.reduce((sum, s) => sum + (s.degradedCatalog ?? 0), 0),
+          playlist: c ? { id, name: targetName, tracks: c.tracks, skipped: c.skipped } : undefined,
+        })
+      } else {
+        setPreview(sourceSummary(a.tracks, a.skipped, !!source))
+      }
+      setScan((prev) => prev && { ...prev, finished: Date.now() })
     } catch (e) {
-      fail(
-        e instanceof Error && !(e instanceof SyntaxError)
-          ? e.message
-          : 'Couldn’t read a complete library. Please retry.',
-      )
+      if (!controller.signal.aborted) {
+        controller.abort()
+        fail(
+          e instanceof Error && !(e instanceof SyntaxError)
+            ? e.message
+            : 'Couldn’t read a complete library. Please retry.',
+        )
+      }
     } finally {
-      status('')
+      if (active.current === controller) {
+        active.current = null
+        status('')
+      }
     }
   }
+  function stop() {
+    active.current?.abort()
+    active.current = null
+    status('')
+    setScan(undefined)
+    note('Stopped. No changes made.')
+  }
+  function resetReport() {
+    setScan(undefined)
+    setPreview(undefined)
+    show(undefined)
+    fail('')
+    note('')
+  }
+  const scanning = busy === 'Reading' && scan
+  const reportReady = !!(preview || result)
   return (
     <>
       <header>
-        <strong>◉ Pass the Set</strong>
-        <span>Read only</span>
+        <strong>
+          <Disc3 strokeWidth={2.3} size={29} /> Pass the Set
+        </strong>
+        <span>
+          <LockKeyhole size={13} /> Read only
+        </span>
       </header>
-      <h1>Library audit</h1>
-      <p>
-        Find repeat tracks, compilation swaps and different versions. Your music stays in this tab. Nothing
-        gets added or removed.
-      </p>
-      <section className="connections">
+      <section className="intro">
         <div>
-          <h2>
-            <svg viewBox="0 0 24 24" fill="#158844">
-              <path d={siSpotify.path} />
-            </svg>
-            Spotify
-          </h2>
-          {spotify ? (
-            <select
-              aria-label="Spotify source"
-              disabled={!!busy}
-              value={source}
-              onChange={(e) => {
-                setSource(e.target.value)
-                setPreview(undefined)
-                show(undefined)
-              }}
-            >
-              <option value="">Liked Songs</option>
-              {options(sources)}
-            </select>
-          ) : (
-            <button
-              disabled={!client || !!busy}
-              onClick={() =>
-                authorizeSpotify(client).catch(() => fail('Please allow tab storage and reconnect.'))
-              }
-            >
-              Connect Spotify
-            </button>
+          <div className="tag">
+            <span /> Library audit
+          </div>
+          <h1>{scanning ? 'Checking your music' : reportReady ? 'Your results' : 'Compare libraries'}</h1>
+          {!scanning && !reportReady && (
+            <p>Spot duplicate tracks, compilation swaps and different versions before you sync.</p>
           )}
         </div>
-        <div>
-          <h2>
-            <svg viewBox="0 0 24 24" fill="#ed3153">
-              <path d={siApplemusic.path} />
-            </svg>
-            Apple Music
-          </h2>
-          {apple ? (
-            <select
-              aria-label="Apple destination"
-              disabled={!!busy}
-              value={target}
-              onChange={(e) => {
-                setTarget(e.target.value)
-                show(undefined)
-                note('')
-              }}
-            >
-              <option value="">Entire library</option>
-              {options(targets)}
-            </select>
-          ) : (
-            <button
-              disabled={!spotify || !!busy}
-              onClick={() => (player ? connect() : prepare(spotify, developer))}
-            >
-              {spotify && !player ? 'Retry Apple Music' : 'Connect Apple Music'}
-            </button>
-          )}
-        </div>
+        {scan?.finished && reportReady && !scanning && !error && (
+          <span className="duration">
+            <Check size={15} /> Completed in {elapsed(scan.finished - scan.started)}
+          </span>
+        )}
       </section>
-      {!apple && (
-        <p>
-          Connect Spotify first. After you approve Apple Music, the audit starts automatically with Liked
-          Songs and your Apple library, including “liked (transfer)” if available.
+      <section className="connections" aria-label="Music services">
+        {(['Spotify', 'Apple Music'] as const).map((name, i) => {
+          const linked = i ? apple : spotify
+          return (
+            <div key={name} className="deck">
+              <div className="service">
+                <svg viewBox="0 0 24 24" fill={i ? '#ef3554' : '#159447'} aria-hidden>
+                  <path d={i ? siApplemusic.path : siSpotify.path} />
+                </svg>
+                <h2>{name}</h2>
+                {linked && (
+                  <span className="connected">
+                    <Check size={14} />
+                    Connected
+                  </span>
+                )}
+              </div>
+              {linked ? (
+                <div className="picker">
+                  <select
+                    aria-label={i ? 'Apple destination' : 'Spotify source'}
+                    disabled={!!busy}
+                    value={i ? target : source}
+                    onChange={(e) => {
+                      if (i) setTarget(e.target.value)
+                      else setSource(e.target.value)
+                      resetReport()
+                    }}
+                  >
+                    <option value="">{i ? 'Entire library' : 'Liked Songs'}</option>
+                    {options(i ? targets : sources)}
+                  </select>
+                  <ChevronDown size={17} />
+                </div>
+              ) : i ? (
+                <button
+                  disabled={!spotify || !!busy}
+                  onClick={() => (player ? connect() : prepare(spotify, developer))}
+                >
+                  {spotify && !player ? 'Retry Apple Music' : 'Connect Apple Music'}
+                  <ArrowRight size={16} />
+                </button>
+              ) : (
+                <button
+                  disabled={!client || !!busy}
+                  onClick={() =>
+                    authorizeSpotify(client).catch(() => fail('Please allow tab storage and reconnect.'))
+                  }
+                >
+                  Connect Spotify
+                  <ArrowRight size={16} />
+                </button>
+              )}
+            </div>
+          )
+        })}
+        <span className="bridge">
+          <ArrowRight size={18} />
+        </span>
+      </section>
+      {!apple && !scanning && !reportReady && (
+        <p className="hint">
+          {spotify
+            ? 'Connect Apple Music to check your library and “liked (transfer)” if available.'
+            : 'Start with Spotify, then connect Apple Music. The audit runs in this tab.'}
         </p>
       )}
-      {notice && <p>{notice}</p>}
-      {busy && <p role="status">{busy}</p>}
-      {error && <p role="alert">{error}</p>}
-      <div className="actions">
-        {spotify && !apple && !busy && <button onClick={checkSpotify}>Check Spotify only</button>}
-        {apple && !busy && <button onClick={() => run(apple, target, targets)}>Run audit</button>}
-        {!busy && (spotify || error) && (
+      {notice && <p className="notice">{notice}</p>}
+      {scanning ? <Progress scan={scanning} cancel={stop} /> : busy ? <p role="status">{busy}</p> : null}
+      {error && (
+        <p role="alert">
+          {error}
+          {reportReady ? ' The previous result is still shown.' : ''}
+        </p>
+      )}
+      {!busy && (spotify || error) && (
+        <div className="actions toolbar">
+          {spotify && (
+            <button onClick={() => run(apple, target, targets)}>
+              <RefreshCw size={15} />
+              {apple ? 'Run audit' : 'Check Spotify only'}
+            </button>
+          )}
           <button
             className="light"
             onClick={async () => {
@@ -261,12 +332,12 @@ function App() {
               }
             }}
           >
-            Start over
+            <X size={16} /> Start over
           </button>
-        )}
-      </div>
-      {preview && <SpotifyResults data={preview} />}
-      {result && <Results data={result} />}
+        </div>
+      )}
+      {!scanning && preview && <SpotifyResults data={preview} />}
+      {!scanning && result && <Results data={result} user={apple} developer={developer} />}
     </>
   )
 }

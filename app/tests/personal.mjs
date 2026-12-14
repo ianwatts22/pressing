@@ -9,6 +9,7 @@ try {
   const base = 'http://127.0.0.1:4357'
   const scope = 'user-library-read playlist-read-private'
   const track = {
+    duration_ms: 205000,
     id: 'test',
     type: 'track',
     name: 'Home',
@@ -23,6 +24,7 @@ try {
     attributes: {
       name: 'Home',
       artistName: 'Citrine',
+      durationInMillis: 205000,
       playParams: { id, kind: 'song' },
       contentRating: 'explicit',
       albumName,
@@ -34,9 +36,15 @@ try {
     '/v1/me/playlists': { total: 0, offset: 0, items: [] },
     '/v1/me/tracks': { total: 1, offset: 0, items: [{ track }] },
     '/v1/me/library/playlists': { data: [{ id: 'p.set', attributes: { name: 'liked (transfer)' } }] },
-    '/v1/me/library/songs': { data: [song('i.album', 'Studio')] },
+    '/v1/me/library/songs': { data: [song('i.album', 'Studio'), party] },
     '/v1/me/library/playlists/p.set/tracks': { data: [party, party] },
   }
+  const held = new Set()
+  let pause = false
+  let release
+  const barrier = new Promise((resolve) => {
+    release = resolve
+  })
   let challenge
   let exchanges = 0
   await page.route('**/*', async (route) => {
@@ -78,6 +86,10 @@ try {
         }})}; document.dispatchEvent(new Event('musickitloaded'))`,
       })
     expect(req.method()).toBe('GET')
+    if (pause && pages[url.pathname] && !url.pathname.endsWith('/playlists')) {
+      held.add(url.pathname)
+      await barrier
+    }
     return pages[url.pathname] ? ok(pages[url.pathname]) : route.abort()
   })
   let consentOrigin
@@ -95,17 +107,39 @@ try {
   await page.getByText('Connect Spotify', { exact: true }).click()
   await page.getByText('Check Spotify only', { exact: true }).click()
   await expect(page.locator('#spotify-check')).toContainText('1 readable · 0 skipped · 1 with ISRC')
+  pause = true
   await page.getByText('Connect Apple Music', { exact: true }).click()
+  await expect.poll(() => held.size).toBe(3)
+  await expect(page.getByRole('progressbar')).toHaveCount(3)
+  await expect(page.getByText('Apple playlist · liked (transfer)', { exact: true })).toBeVisible()
+  await expect(page.getByText('Apple Music · All saved songs', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  release()
+  pause = false
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
+  await expect(page.locator('#report')).toHaveCount(0)
+  await page.getByText('Run audit', { exact: true }).click()
   await expect(page.locator('#report')).toContainText('Possible compilations · 1')
   expect(consentOrigin).toBe(base + '/')
   await expect(page.locator('#report')).toContainText('Also in your library')
   expect(page.url()).toBe(base + '/')
   expect(exchanges).toBe(1)
-  await page.getByRole('button', { name: 'Duplicate groups · 1' }).click()
-  await expect(page.locator('article')).toContainText('Repeated ID')
+  const save = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save review sample' }).click()
+  const download = await save
+  const sample = JSON.parse(await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'))
+  expect(sample.decisions[0].review).toBeNull()
+  expect(sample.decisions[0].alternative.id).toBe('i.album')
+  await page.locator('summary').click()
+  await expect(page.locator('details')).toContainText('Would replace entries 1, 2')
+  await page.getByRole('button', { name: 'Check all Apple playlists' }).click()
+  await expect(page.locator('details')).toContainText('accessible playlists checked')
+  await page.getByRole('button', { name: /Duplicate groups ·/ }).click()
+  await expect(page.locator('article').filter({ hasText: 'Repeated ID' })).toHaveCount(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   console.log(
-    'Passed simulated consent, invalid state, read-only requests, automatic playlist selection, compilation and duplicate review on mobile.',
+    'Passed simulated consent, invalid state, read-only requests, parallel reads, cancellation, local export, compilation and playlist cleanup preview on mobile.',
   )
 } finally {
   await browser.close()

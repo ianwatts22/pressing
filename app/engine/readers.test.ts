@@ -1,7 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { applePlaylists, appleTracks, spotifyPlaylists, spotifyTracks } from './readers'
+import { applePlaylists, appleTracks, createReadSession, spotifyPlaylists, spotifyTracks } from './readers'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 function responses(...pages: unknown[]) {
   const get = vi.fn(async (_url: URL, _options: RequestInit) => {
@@ -75,7 +78,10 @@ it('reads saved Spotify pages, counts unsupported rows, and preserves repeated e
     redirect: 'error',
     cache: 'no-store',
   })
-  expect(progress.mock.calls).toEqual([[2], [6]])
+  expect(progress.mock.calls).toEqual([
+    [2, 6, 'tracks'],
+    [6, 6, 'tracks'],
+  ])
   expect(skipped).toBe(4)
   expect(tracks).toHaveLength(2)
   expect(tracks[0]).toMatchObject({ id: 'spotifyId', library: true, inPlaylist: false, seconds: 200.1 })
@@ -123,7 +129,12 @@ it('merges Apple catalog details by ID without collapsing repeats or overwriting
   )
   const { tracks, skipped } = await appleTracks('developer', 'user', 'p.id', progress)
   expect(skipped).toBe(1)
-  expect(progress.mock.calls).toEqual([[2], [4]])
+  expect(progress.mock.calls).toEqual([
+    [2, 4, 'tracks'],
+    [4, 4, 'tracks'],
+    [0, 1, 'catalog'],
+    [1, 1, 'catalog'],
+  ])
   expect(tracks.map((track) => track.id)).toEqual(['99', '99', 'i.local'])
   expect(tracks[0]).toMatchObject({
     isrc: 'USXYZ2500001',
@@ -177,13 +188,79 @@ it.each([
   expect(get).toHaveBeenCalledTimes(1)
 })
 
-it('rejects an Apple page missing after a successful first read', async () => {
+it('rejects a second Apple authorization failure after one retry on a later page', async () => {
+  vi.useFakeTimers()
   const get = responses(
     { data: [entry], next: '/v1/me/library/songs?offset=1' },
+    Response.json({}, { status: 401 }),
     Response.json({ errors: [{ detail: 'private data' }] }, { status: 401 }),
   )
-  await expect(appleTracks('developer', 'user', null, vi.fn())).rejects.toThrow(/^Reconnect Apple Music/)
-  expect(get).toHaveBeenCalledTimes(2)
+  const rejected = expect(appleTracks('developer', 'user', null, vi.fn())).rejects.toThrow(
+    /^Reconnect Apple Music/,
+  )
+  await vi.runAllTimersAsync()
+  await rejected
+  expect(get).toHaveBeenCalledTimes(3)
+})
+
+it('recovers one transient Apple 401 on a continuation and respects server delay on 503', async () => {
+  vi.useFakeTimers()
+  const get = responses(
+    { data: [entry], next: '?offset=1' },
+    Response.json({}, { status: 401 }),
+    { data: [entry] },
+    storefront,
+    Response.json({}, { status: 503, headers: { 'Retry-After': '2' } }),
+    { data: [details] },
+  )
+  const result = appleTracks('dev', 'user', null, vi.fn())
+  await vi.advanceTimersByTimeAsync(2499)
+  expect(get).toHaveBeenCalledTimes(5)
+  await vi.runAllTimersAsync()
+  expect((await result).tracks.map((t) => t.isrc)).toEqual([details.attributes.isrc, details.attributes.isrc])
+})
+
+it.each(['network', '5xx'])('degrades only failed catalog IDs after persistent %s errors', async (mode) => {
+  vi.useFakeTimers()
+  const data = Array.from({ length: 101 }, (_, i) => ({
+    ...entry,
+    attributes: {
+      ...entry.attributes,
+      isrc: details.attributes.isrc,
+      playParams: { id: entry.id, catalogId: String(i + 1) },
+    },
+  }))
+  data.push(data[100]!)
+  const get = vi.fn(async (url: URL) => {
+    if (url.pathname.endsWith('/storefront')) return Response.json(storefront)
+    if (!url.pathname.includes('/catalog/')) return Response.json({ data })
+    if (url.searchParams.get('ids') !== '101') return Response.json({ data: [details] })
+    if (mode === 'network') throw new TypeError('Failed to fetch')
+    return Response.json({}, { status: 502 })
+  })
+  vi.stubGlobal('fetch', get)
+  const result = appleTracks('dev', 'user', null, vi.fn())
+  await vi.runAllTimersAsync()
+  const { tracks, degradedCatalog } = await result
+  expect(get).toHaveBeenCalledTimes(6)
+  expect(degradedCatalog).toBe(1)
+  expect(tracks[98]?.isrc).toBe(details.attributes.isrc)
+  expect(tracks.slice(100).map((t) => t.isrc)).toEqual(['', ''])
+})
+
+it('rejects exhausted collection errors and never softens a catalog permission denial', async () => {
+  vi.useFakeTimers()
+  const get = responses(
+    ...Array.from({ length: 3 }, () => Response.json({}, { status: 503 })),
+    { data: [entry] },
+    storefront,
+    Response.json({}, { status: 403 }),
+  )
+  const failed = expect(appleTracks('dev', 'user', null, vi.fn())).rejects.toThrow('temporarily unavailable')
+  await vi.runAllTimersAsync()
+  await failed
+  await expect(appleTracks('dev', 'user', null, vi.fn())).rejects.toThrow('Check access')
+  expect(get).toHaveBeenCalledTimes(6)
 })
 
 it('honors short rate limit waits and avoids automatic retries for Spotify quota exhaustion', async () => {
@@ -196,4 +273,97 @@ it('honors short rate limit waits and avoids automatic retries for Spotify quota
   expect(await spotifyPlaylists('spotify')).toEqual([])
   await expect(spotifyPlaylists('spotify')).rejects.toThrow('temporarily limited')
   expect(get).toHaveBeenCalledTimes(3)
+})
+
+it('fills Spotify offset windows concurrently and joins out-of-order completions in source order', async () => {
+  let active = 0
+  let peak = 0
+  const finished: number[] = []
+  vi.stubGlobal('fetch', async (url: URL) => {
+    const offset = Number(url.searchParams.get('offset'))
+    peak = Math.max(peak, ++active)
+    await new Promise((resolve) => setTimeout(resolve, offset === 50 ? 20 : 0))
+    active--
+    finished.push(offset)
+    const items = Array.from({ length: Math.min(50, 207 - offset) }, (_, i) => ({
+      track: { ...saved, id: String(offset + i) },
+    }))
+    const next = offset < 200 ? '?limit=50&offset=' + (offset + 50) : null
+    return Response.json({ items, offset, total: 207, next })
+  })
+  const { tracks } = await spotifyTracks('token', null, vi.fn())
+  expect(peak).toBe(3)
+  expect(finished.indexOf(50)).toBeGreaterThan(finished.indexOf(100))
+  expect(tracks.map((t) => t.id)).toEqual(Array.from({ length: 207 }, (_, i) => String(i)))
+})
+
+it('shares Apple capacity and one storefront and catalog lookup across playlist and library', async () => {
+  let active = 0
+  let peak = 0
+  const get = vi.fn(async (url: URL) => {
+    peak = Math.max(peak, ++active)
+    await new Promise((resolve) => setTimeout(resolve, 1))
+    active--
+    if (url.pathname.endsWith('/storefront')) return Response.json(storefront)
+    if (url.pathname.includes('/catalog/')) return Response.json({ data: [details] })
+    expect(url.searchParams.get('limit')).toBe('100')
+    const offset = Number(url.searchParams.get('offset'))
+    return Response.json({
+      data: Array(Math.min(100, 408 - offset)).fill(entry),
+      meta: { total: 408 },
+      next: offset < 400 ? '?offset=' + (offset + 100) : null,
+    })
+  })
+  vi.stubGlobal('fetch', get)
+  const session = createReadSession()
+  const results = await Promise.all(
+    [null, 'p.a'].map((key) => appleTracks('dev', 'user', key, vi.fn(), session)),
+  )
+  expect(peak).toBe(4)
+  expect(get).toHaveBeenCalledTimes(12)
+  for (const result of results) {
+    expect(result.tracks).toHaveLength(408)
+    expect(result.tracks.every((t) => t.isrc === saved.external_ids.isrc)).toBe(true)
+  }
+})
+
+it('does not guess pages without totals and keeps opaque cursors intact', async () => {
+  const get = responses(
+    { data: Array(100).fill({}), next: '?offset=100' },
+    { data: [{}], next: '?cursor=xyz' },
+    { data: [{}] },
+  )
+  await appleTracks('dev', 'user', null, vi.fn())
+  expect(get.mock.calls.map(([url]) => url.search)).toEqual([
+    '?limit=100',
+    '?offset=100&limit=100',
+    '?cursor=xyz',
+  ])
+})
+
+it('rejects inconsistent continuations even when a later offset has already loaded', async () => {
+  const get = responses(
+    { data: Array(100).fill({}), next: '?offset=100', meta: { total: 201 } },
+    { data: Array(100).fill({}), next: '?offset=200&cursor=changed' },
+    { data: [{}] },
+  )
+  await expect(appleTracks('dev', 'user', null, vi.fn())).rejects.toThrow('incomplete')
+  expect(get).toHaveBeenCalledTimes(3)
+})
+
+it('shares a cooldown within a provider, permits the other provider, and cancels queued retries', async () => {
+  vi.useFakeTimers()
+  const get = responses(Response.json({}, { status: 429, headers: { 'Retry-After': '5' } }), { data: [] })
+  const controller = new AbortController()
+  const session = createReadSession(controller.signal)
+  const first = spotifyPlaylists('token', session)
+  await vi.advanceTimersByTimeAsync(1)
+  const second = spotifyPlaylists('token', session)
+  expect(await applePlaylists('dev', 'user', session)).toEqual([])
+  await vi.advanceTimersByTimeAsync(4900)
+  expect(get).toHaveBeenCalledTimes(2)
+  controller.abort()
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+  await expect(second).rejects.toMatchObject({ name: 'AbortError' })
+  expect(get).toHaveBeenCalledTimes(2)
 })

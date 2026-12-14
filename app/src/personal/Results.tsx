@@ -1,3 +1,6 @@
+import { Cleanup } from './Cleanup'
+import { reviewSample } from '../../engine/sampling'
+import { Download } from 'lucide-react'
 import { useState } from 'react'
 import type { Summary } from './main'
 import { duplicates, type AuditStatus } from '../../engine/audit'
@@ -81,7 +84,17 @@ function Song({ track, spotify = false }: { track: Track; spotify?: boolean }) {
     </div>
   )
 }
-export function Results({ data }: { data: Summary }) {
+function downloadSample(data: Summary) {
+  const blob = new Blob([JSON.stringify(reviewSample(data.report))], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'pass-the-set-review-' + Date.now() + '.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+
+export function Results({ data, user, developer }: { data: Summary; user: string; developer: string }) {
   const {
     sizes,
     skips,
@@ -111,7 +124,7 @@ export function Results({ data }: { data: Summary }) {
         {sizes
           .map(
             (n, i) =>
-              ['Spotify', 'Apple library', 'Apple playlist'][i] +
+              ['Spotify', 'Apple · all saved songs', 'Apple playlist · ' + target][i] +
               ' ' +
               n.toLocaleString() +
               ' (' +
@@ -121,9 +134,22 @@ export function Results({ data }: { data: Summary }) {
           .join(' · ')}
       </p>
       <p>
-        Counts cover readable tracks in these collections today. Duplicate groups count separately for each
-        Apple collection. A difference alone can’t tell us who changed a track.
+        {data.playlist &&
+          'The playlist and saved songs can overlap. We check both to find originals you already have. '}
+        Counts exclude skipped entries. Duplicate groups are counted separately for each Apple collection.
       </p>
+      {data.degraded > 0 && (
+        <p role="alert">
+          {data.degraded} Apple catalog lookups failed. Treat unverified results as incomplete.
+        </p>
+      )}
+      <Cleanup data={data} user={user} developer={developer} />
+      <div className="reviewInfo">
+        <button className="light" onClick={() => downloadSample(data)}>
+          <Download size={14} /> Save review sample
+        </button>
+        <small>Private JSON · up to 50 examples per outcome · no upload</small>
+      </div>
       <div className="actions">
         {filters.map((k) => (
           <button

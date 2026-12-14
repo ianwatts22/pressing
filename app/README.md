@@ -33,6 +33,14 @@ After consent, the audit compares Spotify Liked Songs against the Apple library 
 
 Before connecting Apple Music, choose **Check Spotify only** to count repeated IDs, recordings with different IDs, possible compilations and recording code coverage in the source collection.
 
+Spotify and Apple read concurrently, capped at three Spotify and four Apple requests per audit. The Apple library and selected playlist share a queue and catalog lookups. Rate limits pause one provider at a time. Stop cancels outstanding requests. Partial collection reads cannot produce a report. Unavailable album details are flagged for review.
+
+**Preview cleanup** compares copies in saved songs and shows positions that would change for a chosen release. The selected playlist is a starting point. **Check all Apple playlists** reads accessible playlists for a broader preview. Unreadable entries, missing coverage and conflicting versions block a complete plan. The preview preserves repeated slots and never edits playlists or deletes music.
+
+**Save review sample** downloads sensitive JSON to the user's device. It includes up to 50 evenly spaced cases per outcome and 25 per duplicate group type and collection. This is a stratified diagnostic sample. Use the full report counts for prevalence. Treat the predictions as unreviewed until a listener confirms them. Keep personal examples out of Git, PostHog and model inputs.
+
+The [remote MCP endpoint](MCP.md) compares records supplied by an authenticated caller. It cannot read this tab or personal music accounts.
+
 With the launcher running, `node tests/personal.mjs` exercises the mobile flow using simulated providers. It requires no personal sign-in.
 
 ## Release
