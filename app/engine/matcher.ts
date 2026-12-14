@@ -37,6 +37,14 @@ const compilations =
   /\b(various artists|compilation|party hits|bar mitzvah|best of|greatest hits|now thats what i call)\b/
 const creditSeparator = /;|\s+(?:feat(?:uring)?|ft)\.?\s+/i
 
+export function albumCredit(track: Track) {
+  return words(track.albumArtist.split(creditSeparator)[0] ?? '')
+}
+
+export function isCompilation(track: Track, artist = albumCredit(track), album = words(track.album)) {
+  return track.compilation || /^(?:various(?: artists)?|v a)$/.test(artist) || compilations.test(album)
+}
+
 function describe(track: Track) {
   const [primary = '', ...guests] = track.artist.split(creditSeparator)
   const artist = words(primary)
@@ -52,9 +60,8 @@ function describe(track: Track) {
   const album = words(track.album)
   const version = words(track.version)
   const qualifiers = [...new Set((title + ' ' + album + ' ' + version).match(editions))].sort().join()
-  const albumArtist = words(track.albumArtist.split(creditSeparator)[0] ?? '')
-  const compilation =
-    track.compilation || /^(?:various(?: artists)?|v a)$/.test(albumArtist) || compilations.test(album)
+  const albumArtist = albumCredit(track)
+  const compilation = isCompilation(track, albumArtist, album)
   const isrc = code(track)
   const base = words(title.replace(editions, ''))
   const titleKey = artist && base ? JSON.stringify([artist, base]) : ''

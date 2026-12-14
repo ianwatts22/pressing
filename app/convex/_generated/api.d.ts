@@ -9,6 +9,10 @@
  */
 
 import type * as adjudicate from "../adjudicate.js";
+import type * as http from "../http.js";
+import type * as mcp from "../mcp.js";
+import type * as mcpTools from "../mcpTools.js";
+import type * as musicKit from "../musicKit.js";
 import type * as shares from "../shares.js";
 
 import type {
@@ -19,6 +23,10 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   adjudicate: typeof adjudicate;
+  http: typeof http;
+  mcp: typeof mcp;
+  mcpTools: typeof mcpTools;
+  musicKit: typeof musicKit;
   shares: typeof shares;
 }>;
 

@@ -1,0 +1,407 @@
+import { parseTracks } from './import'
+import type { Track } from './types'
+
+const spotify = 'https://api.spotify.com/v1/'
+const apple = 'https://api.music.apple.com/v1/'
+type Playlist = { id: string; name: string }
+type ReadResult = { tracks: Track[]; skipped: number; degradedCatalog?: number; skippedPositions?: number[] }
+type Progress = (n: number, total?: number, phase?: 'tracks' | 'catalog') => void
+type RecordData = Record<string, unknown>
+
+function wait(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const cancel = () => {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', cancel, { once: true })
+  })
+}
+
+class TemporaryFailure extends Error {}
+
+function retryDelay(response: Response, fallback: number) {
+  const retry = response.headers.get('Retry-After')
+  const delay = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry ?? '') - Date.now()
+  return Number.isFinite(delay) ? Math.max(0, delay) : fallback
+}
+
+function provider(name: string, parallel: number, signal?: AbortSignal) {
+  let free = parallel
+  let blockedUntil = 0
+  let exhausted = false
+  let succeeded = false
+  const queue: (() => void)[] = []
+  async function request(url: URL, headers: HeadersInit) {
+    signal?.throwIfAborted()
+    if (free) free--
+    else await new Promise<void>((resolve) => queue.push(resolve))
+    try {
+      let retriedAuth = false
+      const failure = name + ' is temporarily unavailable. Try again later.'
+      for (let attempt = 0; ; attempt++) {
+        signal?.throwIfAborted()
+        while (!exhausted && blockedUntil > Date.now()) {
+          if (blockedUntil - Date.now() > 30000) throw new TemporaryFailure(failure)
+          await wait(blockedUntil - Date.now(), signal)
+          signal?.throwIfAborted()
+        }
+        if (exhausted) throw Error(name + ' has temporarily limited requests. Try again later.')
+        const timeout = AbortSignal.timeout(30000)
+        const backoff = 500 * 2 ** attempt
+        let response: Response
+        try {
+          response = await fetch(url, {
+            method: 'GET',
+            headers,
+            redirect: 'error',
+            cache: 'no-store',
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+          })
+          if (response.status === 401 && name === 'Apple Music' && succeeded && !retriedAuth && attempt < 2) {
+            retriedAuth = true
+            await wait(backoff, signal)
+            continue
+          }
+          if (response.status >= 500) {
+            const ms = retryDelay(response, backoff)
+            blockedUntil = Math.max(blockedUntil, Date.now() + ms)
+            if (attempt >= 2 || ms > 30000) throw new TemporaryFailure(failure)
+            continue
+          }
+          if (response.status !== 429) {
+            const data = await readResponse(response, name)
+            succeeded = true
+            return data
+          }
+        } catch (error) {
+          signal?.throwIfAborted()
+          if (!(
+            error instanceof TypeError ||
+            timeout.aborted ||
+            (error instanceof Error && /failed to fetch|networkerror/i.test(error.message))
+          ))
+            throw error
+          if (attempt >= 2) throw new TemporaryFailure(failure)
+          await wait(backoff, signal)
+          continue
+        }
+        const body = await response.json().catch(() => null)
+        const ms = retryDelay(response, 1000 * 2 ** (attempt + 1))
+        blockedUntil = Math.max(blockedUntil, Date.now() + ms)
+        if (object(object(body).error).reason === 'QUOTA_EXCEEDED' || ms > 30000 || attempt >= 2)
+          exhausted = true
+      }
+    } finally {
+      const next = queue.shift()
+      if (next) next()
+      else free++
+    }
+  }
+  return { parallel, request }
+}
+
+// One account pair per audit. Discard the session after each run.
+export function createReadSession(signal?: AbortSignal) {
+  return {
+    spotify: provider('Spotify', 3, signal),
+    apple: provider('Apple Music', 4, signal),
+    storefront: undefined as Promise<string> | undefined,
+    catalog: new Map<string, Promise<Track | undefined>>(),
+    failedCatalogIds: new Set<string>(),
+  }
+}
+
+type ReadSession = ReturnType<typeof createReadSession>
+
+function object(value: unknown): RecordData {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as RecordData) : {}
+}
+
+function id(value: unknown) {
+  return typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(value) ? value : ''
+}
+
+function playlist(idValue: string) {
+  if (!id(idValue)) throw Error('Choose a valid playlist.')
+  return idValue
+}
+
+function auth(token: string, user?: string) {
+  if (!token || user === '') throw Error('Connect your music account first.')
+  const headers = { Authorization: 'Bearer ' + token }
+  return user ? { ...headers, 'Music-User-Token': user } : headers
+}
+
+async function readResponse(response: Response, service: string): Promise<RecordData> {
+  if (response.status === 401) throw Error('Reconnect ' + service + ' to continue.')
+  if (response.status === 403 || response.status === 404)
+    throw Error(service + ' could not open this collection. Check access or choose another playlist.')
+  if (!response.ok) throw Error(service + ' could not finish reading your music. Try again later.')
+  const data = object(await response.json())
+  if (data.errors) throw Error(service + ' returned an incomplete result.')
+  return data
+}
+
+async function* pages(start: string, headers: HeadersInit, session: ReadSession) {
+  const first = new URL(start)
+  const isSpotify = start.startsWith(spotify)
+  const service = isSpotify ? session.spotify : session.apple
+  const limit = Number(first.searchParams.get('limit'))
+  let urls = [first]
+  let total: number | undefined
+  let count = 0
+  const visited = new Set<string>()
+  const incomplete = 'The collection changed or a page was incomplete. Run the audit again.'
+  function validate(url: URL) {
+    if (
+      url.origin !== first.origin ||
+      url.pathname !== first.pathname ||
+      url.username ||
+      url.password ||
+      url.hash ||
+      visited.has(url.href) ||
+      visited.size >= 5000
+    )
+      throw Error(incomplete)
+  }
+  while (urls.length) {
+    const batch = urls
+    urls = []
+    for (const url of batch) {
+      validate(url)
+      visited.add(url.href)
+    }
+    const responses = await Promise.all(batch.map((url) => service.request(url, headers)))
+    for (const [i, body] of responses.entries()) {
+      const url = batch[i]!
+      const rows: unknown = isSpotify ? body.items : body.data
+      const expected = isSpotify ? body.total : object(body.meta).total
+      if (!Array.isArray(rows) || (isSpotify && body.offset !== count)) throw Error(incomplete)
+      if (isSpotify || expected != null) {
+        if (typeof expected !== 'number' || !Number.isSafeInteger(expected) || expected < 0)
+          throw Error(incomplete)
+        if (total !== undefined && total !== expected) throw Error(incomplete)
+        total = expected
+      }
+      count += rows.length
+      if (total !== undefined && (count > total || (body.next == null) !== (count === total)))
+        throw Error(incomplete)
+      yield { rows: rows as unknown[], total }
+      if (body.next == null) {
+        if (i !== batch.length - 1) throw Error(incomplete)
+        return
+      }
+      if (typeof body.next !== 'string' || !body.next || !rows.length) throw Error(incomplete)
+      const next = new URL(body.next, url)
+      const params = next.searchParams
+      const offset = params.get('offset')
+      const numeric = offset !== null && /^\d+$/.test(offset)
+      if (numeric && Number(offset) !== count) throw Error(incomplete)
+      const plain =
+        numeric &&
+        params.getAll('offset').length === 1 &&
+        [...params.keys()].every((k) => k === 'offset' || k === 'limit')
+      // Apple often omits the requested page size from its next link, reverting to 25.
+      if (!isSpotify && plain && !params.has('limit')) params.set('limit', String(limit))
+      const predicted = batch[i + 1]
+      if (predicted) {
+        if (next.href !== predicted.href) throw Error(incomplete)
+        continue
+      }
+      urls.push(next)
+      if (plain && total !== undefined && rows.length === limit && Number(params.get('limit')) === limit) {
+        for (let n = count + limit; n < total && urls.length < service.parallel; n += limit) {
+          const ahead = new URL(next)
+          ahead.searchParams.set('offset', String(n))
+          urls.push(ahead)
+        }
+      }
+    }
+  }
+}
+
+async function playlists(
+  start: string,
+  headers: HeadersInit,
+  session: ReadSession,
+  strict = false,
+): Promise<Playlist[]> {
+  const result: Playlist[] = []
+  for await (const { rows: page } of pages(start, headers, session)) {
+    for (const row of page) {
+      const entry = object(row)
+      const name = entry.name ?? object(entry.attributes).name
+      const key = id(entry.id)
+      if (key && typeof name === 'string' && name.trim()) result.push({ id: key, name })
+      else if (strict) throw Error('Could not verify every playlist in this account.')
+    }
+  }
+  return result
+}
+
+export function spotifyPlaylists(token: string, session = createReadSession()) {
+  return playlists(spotify + 'me/playlists?limit=50', auth(token), session)
+}
+
+export function applePlaylists(
+  developer: string,
+  user: string,
+  session = createReadSession(),
+  strict = false,
+) {
+  return playlists(apple + 'me/library/playlists?limit=100', auth(developer, user), session, strict)
+}
+
+function normalize(song: RecordData) {
+  if (!id(song.id)) return
+  try {
+    return parseTracks(JSON.stringify([song]))[0]
+  } catch {
+    // Some uploads and unavailable songs lack title or artist credits.
+    return
+  }
+}
+
+export async function spotifyTracks(
+  token: string,
+  playlistId: string | null,
+  progress: Progress,
+  session = createReadSession(),
+): Promise<ReadResult> {
+  const path = playlistId === null ? 'me/tracks' : 'playlists/' + playlist(playlistId) + '/items'
+  const tracks: Track[] = []
+  let skipped = 0
+  for await (const { rows: page, total } of pages(spotify + path + '?limit=50', auth(token), session)) {
+    for (const item of page) {
+      const wrapper = object(item)
+      const song = object('item' in wrapper ? wrapper.item : wrapper.track)
+      const track = song.type === 'track' && !wrapper.is_local && !song.is_local ? normalize(song) : undefined
+      if (!track) skipped++
+      else tracks.push({ ...track, library: playlistId === null, inPlaylist: playlistId !== null })
+    }
+    progress(tracks.length + skipped, total, 'tracks')
+  }
+  return { tracks, skipped }
+}
+
+async function getMarket(headers: HeadersInit, session: ReadSession) {
+  const storefront = await session.apple.request(new URL(apple + 'me/storefront'), headers)
+  const market = Array.isArray(storefront.data) ? id(object(storefront.data[0]).id) : ''
+  if (!/^[a-z]{2}$/.test(market)) throw Error('Apple Music did not return a storefront.')
+  return market
+}
+
+async function catalogBatch(batch: string[], market: string, developer: string, session: ReadSession) {
+  const details = new Map<string, Track>()
+  const url = new URL(apple + 'catalog/' + market + '/songs')
+  url.searchParams.set('ids', batch.join(','))
+  url.searchParams.set('include', 'albums')
+  const page = await session.apple.request(url, auth(developer)).catch((error) => {
+    if (!(error instanceof TemporaryFailure)) throw error
+    for (const key of batch) session.failedCatalogIds.add(key)
+    return null
+  })
+  if (!page) return details
+  if (!Array.isArray(page.data) || page.next) throw Error('Apple Music returned incomplete catalog details.')
+  for (const entry of page.data) {
+    const song = object(entry)
+    const track = song.type === 'songs' ? normalize(song) : undefined
+    if (!track || !batch.includes(track.id)) continue
+    const albums = object(object(song.relationships).albums).data
+    const album = object(object(Array.isArray(albums) ? albums[0] : null).attributes)
+    if (typeof album.artistName === 'string') track.albumArtist = album.artistName
+    track.compilation ||= album.isCompilation === true
+    details.set(track.id, track)
+  }
+  return details
+}
+
+async function enrichApple(
+  tracks: Track[],
+  developer: string,
+  headers: HeadersInit,
+  session: ReadSession,
+  progress: Progress,
+) {
+  const ids = [...new Set(tracks.map((track) => track.id).filter((key) => /^\d+$/.test(key)))]
+  if (!ids.length) return 0
+  progress(0, ids.length, 'catalog')
+  session.storefront ??= getMarket(headers, session)
+  const market = await session.storefront
+  const details = new Map<string, Track>()
+  const width = session.apple.parallel * 100
+  for (let start = 0; start < ids.length; start += width) {
+    const window = ids.slice(start, start + width)
+    const missing = window.filter((key) => !session.catalog.has(key))
+    for (let i = 0; i < missing.length; i += 100) {
+      const batch = missing.slice(i, i + 100)
+      const result = catalogBatch(batch, market, developer, session)
+      for (const key of batch)
+        session.catalog.set(
+          key,
+          result.then((map) => map.get(key)),
+        )
+    }
+    const songs = await Promise.all(window.map((key) => session.catalog.get(key)))
+    for (const song of songs) if (song) details.set(song.id, song)
+    progress(start + window.length, ids.length, 'catalog')
+  }
+  for (const track of tracks) {
+    if (session.failedCatalogIds.has(track.id)) track.isrc = ''
+    const info = details.get(track.id)
+    if (!info) continue
+    track.isrc ||= info.isrc
+    track.album ||= info.album
+    track.albumArtist ||= info.albumArtist
+    track.compilation ||= info.compilation
+    track.explicit ??= info.explicit
+    track.seconds ??= info.seconds
+  }
+  return ids.filter((key) => session.failedCatalogIds.has(key)).length
+}
+
+export async function appleTracks(
+  developer: string,
+  user: string,
+  playlistId: string | null,
+  progress: Progress,
+  session = createReadSession(),
+): Promise<ReadResult> {
+  const path = playlistId === null ? 'songs' : 'playlists/' + playlist(playlistId) + '/tracks'
+  const headers = auth(developer, user)
+  const tracks: Track[] = []
+  const skippedPositions: number[] = []
+  let skipped = 0
+  for await (const { rows: page, total } of pages(
+    apple + 'me/library/' + path + '?limit=100',
+    headers,
+    session,
+  )) {
+    for (const item of page) {
+      const song = object(item)
+      const track = song.type === 'library-songs' || song.type === 'songs' ? normalize(song) : undefined
+      if (!track) {
+        skippedPositions.push(tracks.length + skipped + 1)
+        skipped++
+        continue
+      }
+      const params = object(object(song.attributes).playParams)
+      if (song.type === 'library-songs') track.libraryId = track.id
+      const catalogId = id(params.catalogId)
+      if (/^\d+$/.test(catalogId)) track.id = catalogId
+      track.library = playlistId === null
+      track.inPlaylist = playlistId !== null
+      tracks.push(track)
+    }
+    progress(tracks.length + skipped, total, 'tracks')
+  }
+  const degradedCatalog = await enrichApple(tracks, developer, headers, session, progress)
+  return { tracks, skipped, degradedCatalog, skippedPositions }
+}

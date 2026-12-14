@@ -23,6 +23,26 @@ A browser generates two independent 256-bit keys per share. AES-GCM encrypts a s
 
 The browser book of followed links and editing keys is local to the origin. Avoid shared devices for private sets. This preview has no account recovery or cross-device editor login. When the listener supplies an export for a live comparison, their file stays in tab memory and choices stay in browser storage. Reopening a link requires selecting that file again.
 
+## Personal library audit on this Mac
+
+The audit uses a separate browser build on [127.0.0.1:4357](http://127.0.0.1:4357/). It is excluded from the Vercel build. Register `http://127.0.0.1:4357/auth/spotify/callback` for the Spotify app. Set `VITE_SPOTIFY_CLIENT_ID` in the launch environment and select the intended project's Convex deployment for the CLI. Its production backend needs the internal MusicKit signer with `APPLE_MUSIC_TEAM_ID`, `APPLE_MUSIC_KEY_ID` and `APPLE_MUSIC_PRIVATE_KEY` set in Convex.
+
+From `app/`, build with `pnpm exec vite build --config audit.vite.ts` and run `node personal.mjs`. The local launcher uses the signed-in Convex CLI to request an origin-limited developer token valid for one hour. The browser obtains Spotify access via PKCE and Apple Music access via MusicKit. Only GET requests read the music collections. The comparison runs in the browser without product analytics, model requests or account writes. Apple controls its own MusicKit sign-in persistence. Start over discards the report and requests MusicKit sign-out. Reloading loses the report.
+
+After consent, the audit compares Spotify Liked Songs against the Apple library and also checks the playlist named “liked (transfer)” when exactly one matches. Change either selection and run again to check other pairs. The results describe current membership. Skipped tracks and unmatched candidates need review. Repeated playlist entries and separate releases can be intentional. The audit cannot establish who added them or reconstruct a prior library state.
+
+Before connecting Apple Music, choose **Check Spotify only** to count repeated IDs, recordings with different IDs, possible compilations and recording code coverage in the source collection.
+
+Spotify and Apple read concurrently, capped at three Spotify and four Apple requests per audit. The Apple library and selected playlist share a queue and catalog lookups. Rate limits pause one provider at a time. Stop cancels outstanding requests. Partial collection reads cannot produce a report. Unavailable album details are flagged for review.
+
+**Preview cleanup** compares copies in saved songs and shows positions that would change for a chosen release. The selected playlist is a starting point. **Check all Apple playlists** reads accessible playlists for a broader preview. Unreadable entries, missing coverage and conflicting versions block a complete plan. The preview preserves repeated slots and never edits playlists or deletes music.
+
+**Save review sample** downloads sensitive JSON to the user's device. It includes up to 50 evenly spaced cases per outcome and 25 per duplicate group type and collection. This is a stratified diagnostic sample. Use the full report counts for prevalence. Treat the predictions as unreviewed until a listener confirms them. Keep personal examples out of Git, PostHog and model inputs.
+
+The [remote MCP endpoint](MCP.md) compares records supplied by an authenticated caller. It cannot read this tab or personal music accounts.
+
+With the launcher running, `node tests/personal.mjs` exercises the mobile flow using simulated providers. It requires no personal sign-in.
+
 ## Release
 
 [Vercel](https://passtheset.vercel.app/) builds `app/` on Node 24 with pnpm, runs `pnpm build` and serves `dist/client`. The landing page is prerendered at /, with /studio for private comparisons and links and /looks for the brand preview. Only / belongs in the sitemap. If you change the production domain update the canonical URL, social metadata, robots and sitemap. Keep VITE_CONVEX_URL scoped to the intended deployment in each environment. Never inject provider credentials or private deploy keys into the client build.
