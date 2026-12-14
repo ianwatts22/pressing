@@ -11,7 +11,7 @@ Share a set with someone who uses a different music service. They can find the s
 3. Choose **Share**. A **Snapshot** fixes the tracklist at that moment. A **Sync link** lets you replace it later. Copy the resulting link.
 4. For a revision, open the updated playlist and use **Share → Update a sync link**. Confirm which link to replace. A listener with the link open sees the new version and a fresh comparison against their private library. A listener who uses **Follow** can reopen the link from **Links** in that browser.
 
-A sync link follows published revisions. It does not watch a music account or change a playlist at Spotify or Apple. Comparisons, search links and exported plans are previews. The examples use synthetic IDs and track times.
+A sync link follows published revisions. It does not watch a music account or change a playlist at Spotify or Apple. Comparisons, search links and exported plans are previews. The public examples use synthetic IDs and track times.
 
 ## Privacy
 
@@ -23,7 +23,7 @@ Convex stores encrypted content and revision metadata. The URL fragment contains
 
 - [Web app and development guide](app/README.md) — TanStack Start, TypeScript and Convex.
 - [Release engine](app/engine/matcher.ts) — ranking, existing library checks, duplicate handling and personal overrides.
-- [Release evaluation](app/evals/README.md) — 48 synthetic examples, a development and holdout split, and a scorer for release and duplicate decisions.
+- [Release evaluation](app/evals/README.md) — 160 synthetic examples, including 112 provider-shaped imports, a development and holdout split, and a scorer for release and duplicate decisions.
 - [Decision adapters](app/decisions/README.md) — offline tests for OpenAI and Gemini. The public app sends no music metadata to models.
 - [Recognition tools](recognition/README.md) — optional local audio sampling with a private Cloudflare Worker, R2 and ACRCloud. The public website accepts tracklists, not audio or set URLs.
 - [Offline prototype](Pressing.html) — a standalone earlier build without online sharing.
