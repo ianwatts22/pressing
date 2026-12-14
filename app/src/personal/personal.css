@@ -643,3 +643,18 @@ article .releases {
 .playlistName small {
   font-weight: 450;
 }
+
+.copyChoice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.copyChoice input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  accent-color: var(--ink);
+  flex-shrink: 0;
+}

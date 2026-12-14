@@ -218,7 +218,7 @@ try {
     },
   }
   await page.goto(base + '/?sync=1')
-  await page.locator('input').fill('Night')
+  await page.getByLabel(/Apple playlist name/).fill('Night')
   await page.getByText('Connect Spotify for sync').click()
   await page.getByText('Connect Apple Music', { exact: true }).click()
   await page.getByText('Preview playlist').click()
@@ -229,6 +229,85 @@ try {
   expect(writes).toBe(2)
   await page.getByText('Enable automatic additions').click()
   await page.getByText('Pause automatic additions').click()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  const id = 'abcdefghijABCDEFGHIJ12'
+  const path = '/v1/playlists/' + id
+  scope = 'playlist-modify-public ugc-image-upload'
+  pages[path] = {
+    id,
+    owner: { id: 'me' },
+    public: true,
+    collaborative: false,
+    name: 'Night',
+    description: '',
+    images: [],
+  }
+  pages[path + '/items'] = { items: [], total: 0, offset: 0, next: null }
+  pages['/v1/me/library/playlists/p.night'] = {
+    data: [
+      {
+        id: 'p.night',
+        attributes: {
+          name: 'Night',
+          description: { standard: 'A new mix' },
+          artwork: { url: 'https://is1-ssl.mzstatic.com/image/thumb/Playlist/test/{w}x{h}bb.jpg' },
+        },
+      },
+    ],
+  }
+  const cover = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 100
+    return canvas.toDataURL('image/jpeg').split(',')[1]
+  })
+  const edits = []
+  await page.route('https://is1-ssl.mzstatic.com/**', (route) =>
+    route.fulfill({
+      contentType: 'image/jpeg',
+      body: Buffer.from(cover, 'base64'),
+      headers: { 'Access-Control-Allow-Origin': '*' },
+    }),
+  )
+  await page.route('https://api.spotify.com/v1/playlists/' + id + '**', async (route) => {
+    const req = route.request(),
+      url = new URL(req.url())
+    if (req.method() === 'GET') return route.fallback()
+    if (url.pathname === path && req.method() === 'PUT') {
+      expect(req.postDataJSON()).toEqual({ description: 'A new mix' })
+      pages[path].description = 'A new mix'
+      edits.push('description')
+      return route.fulfill({ status: 200 })
+    }
+    if (url.pathname === path + '/images' && req.method() === 'PUT') {
+      expect(req.headers()['content-type']).toBe('image/jpeg')
+      expect(req.postData()).toMatch(/^\/9j\//)
+      expect(req.postData().length).toBeLessThanOrEqual(256000)
+      edits.push('cover')
+      return route.fulfill({ status: 202 })
+    }
+    expect(url.pathname).toBe(path + '/items')
+    expect(req.method()).toBe('POST')
+    expect(req.postDataJSON()).toEqual({ uris: ['spotify:track:test'] })
+    pages[path + '/items'] = { items: [{ item: track }], offset: 0, total: 1, next: null }
+    edits.push('tracks')
+    return route.fulfill({ status: 201, json: {} })
+  })
+  await page.goto(base + '/?sync=1')
+  await page.getByLabel(/Apple playlist name/).fill('Night')
+  await page
+    .getByLabel(/Public Spotify playlist link/)
+    .fill('https://open.spotify.com/playlist/' + id + '?si=test')
+  await page.getByText('Connect Spotify for sync').click()
+  await page.getByText('Connect Apple Music', { exact: true }).click()
+  await page.getByText('Preview playlist').click()
+  await expect(page.getByText('Preview ready. No changes made.')).toBeVisible()
+  expect(edits).toEqual([])
+  await page.getByLabel(/Publish the Apple description/).check()
+  await page.getByLabel(/Publish this cover/).check()
+  await page.getByRole('button', { name: /Publish selected details/ }).click()
+  await expect(page.getByText(/Description verified.*Cover accepted/)).toBeVisible()
+  expect(edits).toEqual(['description', 'cover', 'tracks'])
+  expect(writes).toBe(2)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   console.log(
     'Passed simulated consent, invalid state, read-only requests, parallel reads, cancellation, local export, compilation and playlist cleanup preview on mobile.',

@@ -6,7 +6,7 @@ import type { Track } from './types'
 
 const spotify = 'https://api.spotify.com/v1/'
 const apple = 'https://api.music.apple.com/v1/'
-type Playlist = { id: string; name: string }
+type Playlist = { id: string; name: string; artwork?: string }
 type ReadResult = { tracks: Track[]; skipped: number; degradedCatalog?: number; skippedPositions?: number[] }
 type Progress = (n: number, total?: number, phase?: 'tracks' | 'catalog') => void
 type RecordData = Record<string, unknown>
@@ -248,8 +248,10 @@ async function playlists(
       const entry = object(row)
       const name = entry.name ?? object(entry.attributes).name
       const key = id(entry.id)
-      if (key && typeof name === 'string' && name.trim()) result.push({ id: key, name })
-      else if (strict) throw Error('Could not verify every playlist in this account.')
+      if (key && typeof name === 'string' && name.trim()) {
+        const url = object(object(entry.attributes).artwork).url
+        result.push(strict && typeof url === 'string' ? { id: key, name, artwork: url } : { id: key, name })
+      } else if (strict) throw Error('Could not verify every playlist in this account.')
     }
   }
   return result
@@ -266,6 +268,28 @@ export function applePlaylists(
   strict = false,
 ) {
   return playlists(apple + 'me/library/playlists?limit=100', auth(developer, user), session, strict)
+}
+
+export async function appleDetails(
+  developer: string,
+  user: string,
+  id: string,
+  name: string,
+  session: ReadSession,
+) {
+  const data = await session.apple.request(
+    new URL(apple + 'me/library/playlists/' + playlist(id)),
+    auth(developer, user),
+  )
+  const row = object(Array.isArray(data.data) && data.data.length === 1 ? data.data[0] : null)
+  const attrs = object(row.attributes)
+  if (row.id !== id || attrs.name !== name) throw Error('Apple playlist changed. Preview again.')
+  const text = typeof attrs.description === 'string' ? attrs.description : object(attrs.description).standard
+  const url = object(attrs.artwork).url
+  return {
+    description: typeof text === 'string' && text.trim() ? text.trim() : undefined,
+    artwork: typeof url === 'string' && url ? url : undefined,
+  }
 }
 
 function normalize(song: RecordData) {

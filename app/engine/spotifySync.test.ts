@@ -305,3 +305,52 @@ it.each([
     expect(posts()).toHaveLength(0)
   },
 )
+
+const publicId = 'abcdefghijABCDEFGHIJ12'
+const target = { ...playlist, id: publicId, public: true, images: [], description: '' }
+it.each([
+  { public: false },
+  { public: null },
+  { collaborative: true },
+  { id: 'different' },
+  { name: 'Other' },
+  { owner: { id: 'another' } },
+])('rejects unexpected public playlist details before writing %#', async (change) => {
+  const { calls } = mock(me, { ...target, ...change })
+  await expect(
+    appendPlaylistSync('fixture', { ...existing, publicId, id: publicId }, [song(1)], signal()),
+  ).rejects.toThrow()
+  expect(calls.every((c) => c.method === 'GET')).toBe(true)
+  expect(calls[1]?.path).toBe('/v1/playlists/' + publicId)
+})
+it('never creates a playlist from a missing public destination', async () => {
+  const { calls } = mock()
+  await expect(appendPlaylistSync('fixture', { ...empty, publicId }, [song(1)], signal())).rejects.toThrow()
+  expect(calls).toEqual([])
+})
+it('refuses changed descriptions before metadata and song writes', async () => {
+  const { calls } = mock(me, target, page([]), { ...target, description: 'edited elsewhere' })
+  await expect(
+    appendPlaylistSync(
+      'fixture',
+      { ...existing, publicId, id: publicId, description: '' },
+      [song(1)],
+      signal(),
+      { description: 'New' },
+    ),
+  ).rejects.toThrow(/changed/)
+  expect(calls.every((c) => c.method === 'GET')).toBe(true)
+})
+it('stops when Spotify throttles metadata updates without replaying a write', async () => {
+  const { calls } = mock(me, target, page([]), target, new Response(null, { status: 429 }))
+  await expect(
+    appendPlaylistSync(
+      'fixture',
+      { ...existing, publicId, id: publicId, description: '' },
+      [song(1)],
+      signal(),
+      { description: 'New' },
+    ),
+  ).rejects.toThrow(/confirm/)
+  expect(calls.filter((c) => c.method !== 'GET').map((c) => c.method)).toEqual(['PUT'])
+})
