@@ -113,3 +113,25 @@ it('holds same-title alternatives already on Spotify', async () => {
   expect((await preview()).changes.every((c) => c.status === 'review')).toBe(true)
   expect(spotifyMatches).not.toHaveBeenCalled()
 })
+
+it('requires unique exact album evidence for an unrated Apple source and refuses any explicit collision', () => {
+  const unrated = { ...source, explicit: null }
+  const original = { ...standard, explicit: false }
+  expect(choosePlaylistSync(unrated, [original])).toEqual(original)
+  for (const variant of [
+    { album: 'Different' },
+    { albumArtist: '' },
+    { explicit: true },
+    { explicit: null },
+    { version: 'Remix' },
+    { compilation: true },
+    { available: false },
+    { isrc: '' },
+    { seconds: source.seconds! + 1.2 },
+    { artist: 'Else' },
+  ]) {
+    expect(choosePlaylistSync(unrated, [{ ...original, ...variant }])).toBeUndefined()
+  }
+  expect(choosePlaylistSync(unrated, [original, deluxe])).toBeUndefined()
+  expect(choosePlaylistSync(unrated, [original, { ...original, id: 'second' }])).toBeUndefined()
+})

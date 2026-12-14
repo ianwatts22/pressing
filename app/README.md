@@ -65,4 +65,6 @@ The default audit stays read-only. Only the local launcher serves these two opt-
 
 Keep the tab open through verification. If a write is interrupted, inspect the destination before retrying. A local pending marker guards against replays. No playlist data goes to MCP or a decision model.
 
-With the local launcher running, use `node tests/catalog-editions.mjs` from this directory to compare ten public US catalog album pairs in Chrome. The test pairs songs by title and duration and checks the top edition. It measures ranking given the candidates, not catalog retrieval or listener preference.
+With the local launcher running, use `node tests/catalog-editions.mjs` from this directory to compare ten public US catalog album pairs in Chrome. The test pairs songs by title and duration and checks the top edition. It measures ranking given the candidates. It cannot establish retrieval coverage or listener preference.
+
+When Apple omits a rating on the source playlist, a Spotify addition requires one non-explicit match with the same recording code, track and album credits, title, album and version, duration within one second and no explicit recording with that code in the returned candidates. Apple’s rating stays unknown. See [optional private monitoring](ANALYTICS.md#private-sync-diagnostics) for error handling.

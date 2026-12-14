@@ -254,3 +254,13 @@ it('handles a blank unrelated name without weakening ownership checks on the mat
   mock(me, page([{ name: ' ', id: 'unrelated', owner: null }, playlist]), page([]))
   expect((await spotifySnapshot('fixture', signal(), 'evening')).id).toBe('p')
 })
+
+it('accepts repeated IDs only after two identical full directory reads', async () => {
+  const list = page([playlist, playlist])
+  mock(me, list, list, page([]))
+  expect((await spotifySnapshot('fixture', signal(), 'evening')).id).toBe('p')
+  mock(me, list, listed)
+  await expect(spotifySnapshot('fixture', signal(), 'evening')).rejects.toThrow(/changed/)
+  mock(me, page([playlist, { ...playlist, public: true }]))
+  await expect(spotifySnapshot('fixture', signal(), 'evening')).rejects.toThrow(/Inconsistent/)
+})

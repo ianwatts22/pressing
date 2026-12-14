@@ -1,4 +1,4 @@
-import { code, identity, words, isCompilation } from './matcher'
+import { code, identity, words, isCompilation, compareCatalogRelease } from './matcher'
 import { applePlaylists, appleTracks, createReadSession } from './readers'
 import { rankReleases } from './releases'
 import { spotifySnapshot, spotifyMatches, appendPlaylistSync, type SpotifySnapshot } from './spotifySync'
@@ -6,7 +6,7 @@ import type { Track } from './types'
 
 type Access = { name: string; developer: string; user: string; token: string }
 type Origin = { id: string; tracks: Track[] }
-type Change = { source: Track; pick?: Track; status: 'present' | 'review' | 'add' }
+type Change = { reason?: string; source: Track; pick?: Track; status: 'present' | 'review' | 'add' }
 export type Plan = { apple: Origin; spotify: SpotifySnapshot; changes: Change[] }
 export type Anchor = { appleId: string; spotifyId: string; ownerId: string; seen: Set<string> }
 
@@ -26,6 +26,39 @@ async function readSource({ developer, user, name }: Access, signal: AbortSignal
 const titleKey = (track: Track) =>
   words(track.artist.split(';')[0]!) + '|' + words(track.title.split(/[(\[]feat\.?\s/i)[0]!)
 export function choosePlaylistSync(source: Track, candidates: Track[]) {
+  // Apple omits the rating on many releases. Accept only the same album
+  // with independent recording evidence and no conflicting edit in the pool.
+  if (source.explicit === null) {
+    if (
+      !code(source) ||
+      !source.available ||
+      !source.seconds ||
+      !words(source.album) ||
+      !words(source.albumArtist) ||
+      isCompilation(source)
+    )
+      return
+    const same = candidates.filter((t) => code(t) === code(source))
+    if (same.some((t) => t.explicit === true)) return
+    const exact = same.filter((t) => {
+      if (
+        t.explicit !== false ||
+        isCompilation(t) ||
+        !t.seconds ||
+        Math.abs(t.seconds - source.seconds!) > 1 ||
+        words(t.album) !== words(source.album) ||
+        words(t.albumArtist) !== words(source.albumArtist)
+      )
+        return false
+      const comparison = compareCatalogRelease(source, t)
+      return (
+        comparison.creditsAgree &&
+        comparison.reasons.length === 1 &&
+        comparison.reasons[0] === 'Content rating unknown'
+      )
+    })
+    return exact.length === 1 ? exact[0] : undefined
+  }
   const ranked = rankReleases(source, candidates, { library: new Set(), playlist: new Set() }, true).filter(
     (r) => r.canChoose && r.sameCode && r.recording && !isCompilation(r.track),
   )
@@ -62,23 +95,41 @@ export async function previewPlaylistSync(
       changes.push({ source, status: choosePlaylistSync(source, [seen.get(key)!]) ? 'present' : 'review' })
       continue
     }
-    if (
-      !key ||
-      !source.available ||
-      source.explicit === null ||
-      !source.seconds ||
-      titles.has(title) ||
-      isCompilation(source)
-    ) {
-      changes.push({ source, status: 'review' })
+    const reason = !key
+      ? 'Missing Apple recording code'
+      : !source.available
+        ? 'Unavailable on Apple Music'
+        : !source.seconds
+          ? 'Missing duration'
+          : titles.has(title)
+            ? 'Possible existing edition'
+            : isCompilation(source)
+              ? 'Compilation source'
+              : undefined
+    if (reason) {
+      changes.push({ source, status: 'review', reason })
       continue
     }
-    const pick = choosePlaylistSync(source, await spotifyMatches(access.token, source, signal))
-    if (pick) {
-      seen.set(key, pick)
-      titles.add(title)
+    const candidates = await spotifyMatches(access.token, source, signal)
+    const pick = choosePlaylistSync(source, candidates)
+    if (!pick) {
+      const exact = candidates.filter((t) => code(t) === key)
+      const best = rankReleases(source, exact, { library: new Set(), playlist: new Set() }, true)[0]
+      changes.push({
+        source,
+        status: 'review',
+        reason: !best ? 'No Spotify recording code match' : best.canChoose ? 'Multiple editions' : best.label,
+      })
+      continue
     }
-    changes.push({ source, pick, status: pick ? 'add' : 'review' })
+    seen.set(key, pick)
+    titles.add(title)
+    changes.push({
+      source,
+      pick,
+      status: 'add',
+      reason: source.explicit === null ? 'Exact album · Apple unrated · Spotify non-explicit' : undefined,
+    })
   }
   return { apple, spotify, changes }
 }

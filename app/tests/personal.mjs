@@ -67,6 +67,13 @@ try {
     const req = route.request()
     const url = new URL(req.url())
     const ok = (json) => route.fulfill({ json })
+    if (url.hostname === 'us.i.posthog.com') {
+      const { properties } = req.postDataJSON()
+      expect(JSON.stringify(properties)).not.toMatch(
+        /Night|Citrine|Studio|Bearer|playlistId|callback|127\.0\.0\.1/,
+      )
+      return ok({ status: 1 })
+    }
     if (url.origin === base) {
       if (url.pathname === '/preference') {
         const body = req.postDataJSON()
@@ -192,10 +199,10 @@ try {
   const sample = JSON.parse(await (await import('node:fs/promises')).readFile(await download.path(), 'utf8'))
   expect(sample.decisions[0].review).toBeNull()
   expect(sample.decisions[0].alternative.id).toBe('i.album')
-  await page.locator('summary').click()
-  await expect(page.locator('details')).toContainText('Would replace entries 1, 2')
+  await page.locator('#report summary').click()
+  await expect(page.locator('#report details')).toContainText('Would replace entries 1, 2')
   await page.getByRole('button', { name: 'Check all Apple playlists' }).click()
-  await expect(page.locator('details')).toContainText('accessible playlists checked')
+  await expect(page.locator('#report details')).toContainText('accessible playlists checked')
   await page.getByRole('button', { name: /Duplicate groups ·/ }).click()
   await expect(page.locator('article').filter({ hasText: 'Repeated ID' })).toHaveCount(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

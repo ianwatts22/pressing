@@ -1,3 +1,5 @@
+import { Diagnostics, startMonitoring } from './Diagnostics'
+import { report } from '../../engine/operations'
 import { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { siSpotify, siApplemusic } from 'simple-icons'
@@ -16,6 +18,7 @@ import { audit } from '../../engine/audit'
 import { previewEditions, Results, sourceSummary, SpotifyResults } from './Results'
 import './personal.css'
 
+startMonitoring()
 const callback = location.pathname === '/auth/spotify/callback' ? new URLSearchParams(location.search) : null
 const sync = callback ? isPlaylistSyncCallback() : new URLSearchParams(location.search).get('sync') === '1'
 if (callback) history.replaceState(null, '', sync ? '/?sync=1' : '/')
@@ -76,6 +79,7 @@ function App() {
         await prepare(token, jwt)
       }
     } catch (e) {
+      report(callback ? 'Spotify' : 'Local', 'authorize', 'invalid')
       fail(
         e instanceof Error && e.message.startsWith('This sign-in')
           ? e.message
@@ -100,6 +104,7 @@ function App() {
       if (lists) setSources(lists)
       else if (!sync) note('Spotify playlist names were unavailable. Using Liked Songs.')
     } catch {
+      report('Apple Music', 'authorize', 'invalid')
       fail('Apple Music could not start. Check your connection and retry.')
     } finally {
       status('')
@@ -134,6 +139,7 @@ function App() {
       setTarget(id)
       await run(user, id, lists ?? [])
     } catch {
+      report('Apple Music', 'authorize', 'denied')
       fail(
         'Apple Music didn’t return access to this tab. Keep the sign-in window open through approval and retry.',
       )
@@ -202,6 +208,7 @@ function App() {
       setScan((prev) => prev && { ...prev, finished: Date.now() })
     } catch (e) {
       if (!controller.signal.aborted) {
+        report('Local', 'audit', 'invalid')
         controller.abort()
         fail(
           e instanceof Error && !(e instanceof SyntaxError)
@@ -378,4 +385,9 @@ function App() {
     </>
   )
 }
-createRoot(document.getElementById('audit')!).render(<App />)
+createRoot(document.getElementById('audit')!).render(
+  <>
+    <App />
+    <Diagnostics />
+  </>,
+)

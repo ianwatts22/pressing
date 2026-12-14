@@ -1,4 +1,9 @@
 type Event =
+  | 'monitoring_ready'
+  | 'provider_incident'
+  | 'provider_recovered'
+  | 'sync_verified'
+  | '$exception'
   | 'landing_viewed'
   | 'studio_opened'
   | 'brand_preview_viewed'
@@ -22,6 +27,10 @@ type Event =
   | 'demo_switched'
 
 type Details = {
+  phase?: string
+  outcome?: string
+  backoff?: string
+  retry?: boolean
   mode?: string
   kind?: string
   origin?: string
@@ -51,11 +60,46 @@ const choices = {
   mode: ['snapshot', 'sync', 'update'],
   kind: ['playlist', 'set'],
   origin: ['home', 'demo', 'new', 'shared', 'direct', 'library'],
-  service: ['Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music'],
+  service: ['Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music', 'Local'],
+  phase: [
+    'authorize',
+    'directory',
+    'library',
+    'catalog',
+    'playlist',
+    'write',
+    'verify',
+    'preview',
+    'background',
+    'audit',
+    'runtime',
+  ],
+  outcome: [
+    'rate_limit',
+    'quota',
+    'network',
+    'server',
+    'denied',
+    'invalid',
+    'unconfirmed',
+    'recovered',
+    'complete',
+  ],
+  backoff: ['none', 'under_5s', '5_to_30s', 'over_30s'],
   from: services,
   to: services,
   action: ['select', 'skip', 'clear'],
-  result: ['success', 'validation', 'storage', 'network', 'rejected', 'unavailable', 'too_large', 'decode', 'decrypt'],
+  result: [
+    'success',
+    'validation',
+    'storage',
+    'network',
+    'rejected',
+    'unavailable',
+    'too_large',
+    'decode',
+    'decrypt',
+  ],
 } as const
 
 function bucket(size: number) {
@@ -71,8 +115,10 @@ export function safeProperties(details: Details = {}) {
   const properties: Record<string, string | boolean> = {}
   for (const field of Object.keys(choices) as Array<keyof typeof choices>) {
     const value = details[field]
-    if (typeof value === 'string' && (choices[field] as readonly string[]).includes(value)) properties[field] = value
+    if (typeof value === 'string' && (choices[field] as readonly string[]).includes(value))
+      properties[field] = value
   }
+  if (typeof details.retry === 'boolean') properties.retry = details.retry
   if (typeof details.existing === 'boolean') properties.existing = details.existing
   for (const field of ['size', 'add', 'reuse', 'present', 'review'] as const) {
     const value = details[field]
@@ -115,7 +161,14 @@ function endpoint() {
   if (!host || !key) return null
   try {
     const url = new URL(host)
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/')
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      url.pathname !== '/'
+    )
       return null
     return { url: url.origin + '/i/v0/e/', key }
   } catch {
@@ -129,6 +182,19 @@ export function capture(event: Event, details?: Details) {
   if (!config) return
   const distinctId = anonymousSession()
   if (!distinctId) return
+  const safe = safeProperties(details)
+  const exception =
+    event === '$exception'
+      ? {
+          $exception_list: [
+            {
+              type: 'PlaylistOperationError',
+              value: [safe.service, safe.phase, safe.outcome].join(' / '),
+              mechanism: { type: 'generic', handled: true },
+            },
+          ],
+        }
+      : {}
   const body = {
     api_key: config.key,
     event,
@@ -138,7 +204,8 @@ export function capture(event: Event, details?: Details) {
       $process_person_profile: false,
       $geoip_disable: true,
       app: 'pass-the-set',
-      ...safeProperties(details),
+      ...safe,
+      ...exception,
     },
   }
   try {

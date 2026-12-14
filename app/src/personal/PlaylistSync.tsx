@@ -1,3 +1,4 @@
+import { report } from '../../engine/operations'
 import { useEffect, useRef, useState } from 'react'
 import { Disc3, Plus, RefreshCw } from 'lucide-react'
 import { syncAccess } from './auth'
@@ -68,6 +69,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       note('Verifying the source and Spotify track order…')
       const next = await applyPlaylistSync(access, result, signal)
       signal.throwIfAborted()
+      report('Spotify', mode === 'poll' ? 'background' : 'verify', 'complete')
       bind(next)
       show(undefined)
       note(
@@ -80,6 +82,11 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       )
     } catch (e) {
       if (!signal.aborted) {
+        report(
+          'Local',
+          mode === 'poll' ? 'background' : mode === 'apply' ? 'verify' : 'preview',
+          mode === 'preview' ? 'invalid' : 'unconfirmed',
+        )
         show(undefined)
         setWatch(false)
         fail(
@@ -102,6 +109,12 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
     const timer = setTimeout(() => void run('poll'), 15 * 60 * 1000)
     return () => clearTimeout(timer)
   }, [watch, anchor, active])
+  const reasons = new Map<string, number>()
+  for (const entry of plan?.changes ?? []) {
+    if (entry.status !== 'review') continue
+    const reason = entry.reason ?? 'Existing recording conflict'
+    reasons.set(reason, (reasons.get(reason) ?? 0) + 1)
+  }
   const added = plan?.changes.filter((c) => c.pick).length ?? 0
   return (
     <>
@@ -207,18 +220,31 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
             {added} to add · {plan.changes.filter((c) => c.status === 'present').length} already covered ·{' '}
             {plan.changes.filter((c) => c.status === 'review').length} for review
           </p>
+          {plan.changes.some((c) => c.pick && c.source.explicit === null) && (
+            <small>
+              {plan.changes.filter((c) => c.pick && c.source.explicit === null).length} exact album matches
+              have no Apple rating. Spotify marks them non-explicit.
+            </small>
+          )}
+          <div aria-label="Review reasons">
+            {[...reasons].map(([reason, rows]) => (
+              <small key={reason}>
+                {reason} · {rows}
+              </small>
+            ))}
+          </div>
           <details>
             <summary>Review track choices</summary>
             <ol>
-              {plan.changes.map(({ source, pick, status }, i) => (
+              {plan.changes.map(({ source, pick, status, reason }, i) => (
                 <li key={i}>
                   {source.artist} · {source.title}
                   <small>
                     {pick
-                      ? 'Add · ' + pick.album
+                      ? 'Add · ' + pick.album + (reason ? ' · ' + reason : '')
                       : status === 'present'
                         ? 'Already covered'
-                        : 'Skipped · check recording, credits or rating'}
+                        : 'Skipped · ' + (reason ?? 'Existing recording conflict')}
                   </small>
                 </li>
               ))}

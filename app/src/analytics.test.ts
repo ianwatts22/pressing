@@ -98,3 +98,24 @@ describe('analytics allowlist', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 })
+
+it('reports only fixed operation names and categories on exceptions', () => {
+  vi.stubEnv('VITE_POSTHOG_KEY', 'phc_test')
+  vi.stubEnv('VITE_POSTHOG_HOST', 'https://example.test')
+  vi.stubGlobal('window', {})
+  const send = vi.fn().mockResolvedValue({ ok: true })
+  vi.stubGlobal('fetch', send)
+  capture('$exception', {
+    service: 'Spotify',
+    phase: 'verify',
+    outcome: 'unconfirmed',
+    backoff: 'over_30s',
+    retry: false,
+    origin: 'private',
+    action: 'sensitive name',
+  })
+  const event = JSON.parse(send.mock.calls[0]![1].body)
+  expect(event.properties.$exception_list[0].value).toBe('Spotify / verify / unconfirmed')
+  expect(event.properties.retry).toBe(false)
+  expect(JSON.stringify(event)).not.toMatch(/private|sensitive/)
+})

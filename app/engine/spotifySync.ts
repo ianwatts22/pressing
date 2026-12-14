@@ -1,3 +1,4 @@
+import { checkWrite, writeResult, report } from './operations'
 import { z } from 'zod'
 import { rankReleases } from './releases'
 import { parseTracks } from './import'
@@ -59,36 +60,52 @@ export async function spotifySnapshot(
   const { get, session } = reads(token, signal)
   const { id: ownerId } = await get('me')
   if (typeof ownerId !== 'string' || !ownerId.trim()) throw Error('Reconnect Spotify to verify your account.')
-  let id: string | null = null
-  const seen = new Set<string>()
-  let total: number | undefined
-  do {
-    const parsed = playlistPage.safeParse(await get('me/playlists?limit=50&offset=' + seen.size))
-    if (!parsed.success) {
-      const path = parsed.error.issues[0]?.path.join('.')
-      throw Error(incomplete + ' Invalid field ' + path + '.')
-    }
-    const page = parsed.data
-    if ((total !== undefined && total !== page.total) || page.offset !== seen.size)
-      throw Error(incomplete + ' Collection changed.')
-    total = page.total
-    for (const item of page.items) {
-      if (seen.has(item.id)) throw Error(incomplete + ' Repeated playlist ID.')
-      seen.add(item.id)
-      if (item.name.toLowerCase() !== name.toLowerCase()) continue
-      if (id) throw Error('More than one Spotify playlist has that name. Choose a unique name first.')
-      const match = ownedPlaylist.safeParse(item)
-      if (!match.success || match.data.owner.id !== ownerId)
-        throw Error('The Spotify playlist must be your own private, non-collaborative playlist.')
-      id = item.id
-    }
-    if (
-      seen.size > total ||
-      (page.next == null) !== (seen.size === total) ||
-      (page.next && !page.items.length)
-    )
-      throw Error(incomplete + ' Read ' + seen.size + ' of ' + total + '.')
-  } while (seen.size < total)
+  async function directory() {
+    let id: string | null = null
+    const seen = new Map<string, string>()
+    const rows: string[] = []
+    let total: number | undefined
+    do {
+      const parsed = playlistPage.safeParse(await get('me/playlists?limit=50&offset=' + rows.length))
+      if (!parsed.success)
+        throw Error(incomplete + ' Invalid field ' + parsed.error.issues[0]?.path.join('.') + '.')
+      const page = parsed.data
+      if ((total !== undefined && total !== page.total) || page.offset !== rows.length)
+        throw Error(incomplete + ' Collection changed.')
+      total = page.total
+      for (const item of page.items) {
+        const key = JSON.stringify([
+          item.id,
+          item.name,
+          (item.owner as { id?: string } | null)?.id,
+          item.public,
+          item.collaborative,
+        ])
+        rows.push(key)
+        if (seen.has(item.id)) {
+          if (seen.get(item.id) !== key) throw Error(incomplete + ' Inconsistent repeated entry.')
+          continue
+        }
+        seen.set(item.id, key)
+        if (item.name.toLowerCase() !== name.toLowerCase()) continue
+        if (id) throw Error('More than one Spotify playlist has that name. Choose a unique name first.')
+        const match = ownedPlaylist.safeParse(item)
+        if (!match.success || match.data.owner.id !== ownerId)
+          throw Error('The Spotify playlist must be your own private, non-collaborative playlist.')
+        id = item.id
+      }
+      if (
+        rows.length > total ||
+        (page.next == null) !== (rows.length === total) ||
+        (page.next && !page.items.length)
+      )
+        throw Error(incomplete + ' Read ' + rows.length + ' of ' + total + '.')
+    } while (rows.length < total)
+    return { id, rows, repeated: rows.length !== seen.size }
+  }
+  const { id, rows, repeated } = await directory()
+  if (repeated && JSON.stringify(rows) !== JSON.stringify((await directory()).rows))
+    throw Error(incomplete + ' The playlist order changed between reads.')
   if (!id) return { id, name, ownerId, tracks: [], skipped: 0 }
   return { id, name, ownerId, ...(await spotifyTracks(token, id, () => {}, session)) }
 }
@@ -131,7 +148,9 @@ export async function spotifyMatches(token: string, source: Track, signal: Abort
     { library: new Set(), playlist: new Set() },
     true,
   ).some((r) => r.canChoose && r.tier === 0 && r.recording)
-  if (!exact && title && artist) await search('track:' + title + ' artist:' + artist)
+  // A supplemental title search cannot resolve a missing Apple rating.
+  if (source.explicit !== null && !exact && title && artist)
+    await search('track:' + title + ' artist:' + artist)
   return [...candidates.values()]
 }
 
@@ -139,6 +158,7 @@ export async function spotifyMatches(token: string, source: Track, signal: Abort
 async function post(token: string, path: string, body: object, signal: AbortSignal) {
   signal.throwIfAborted()
   const uncertain = 'Spotify could not confirm the write. Refresh the playlist before trying again.'
+  checkWrite('Spotify')
   const response = await fetch(api + path, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -149,8 +169,10 @@ async function post(token: string, path: string, body: object, signal: AbortSign
     referrerPolicy: 'no-referrer',
     cache: 'no-store',
   }).catch(() => {
+    report('Spotify', 'write', 'unconfirmed')
     throw Error(uncertain)
   })
+  writeResult('Spotify', response)
   if (response.status === 401 || response.status === 403)
     throw Error(
       'Reconnect Spotify and allow private playlist changes. Refresh the playlist before continuing.',
@@ -214,6 +236,7 @@ export async function appendPlaylistSync(
       localStorage.removeItem(marker)
     }
     if (!id) {
+      checkWrite('Spotify')
       localStorage.setItem(marker, 'creating')
       const created = await post(
         token,
@@ -230,6 +253,7 @@ export async function appendPlaylistSync(
     }
     for (let i = 0; i < additions.length; i += 100) {
       const batch = additions.slice(i, i + 100)
+      checkWrite('Spotify')
       localStorage.setItem(marker, await digest([id, ...ids, ...batch]))
       await post(
         token,

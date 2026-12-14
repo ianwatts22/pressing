@@ -1,3 +1,4 @@
+import { cooldown, phaseOf, report, retryDelay, type Service } from './operations'
 import { editionRank } from './editions'
 import { parseTracks } from './import'
 import { albumCredit, code, eligibleForSuggestion, words } from './matcher'
@@ -26,13 +27,7 @@ function wait(ms: number, signal?: AbortSignal) {
 
 class TemporaryFailure extends Error {}
 
-function retryDelay(response: Response, fallback: number) {
-  const retry = response.headers.get('Retry-After')
-  const delay = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry ?? '') - Date.now()
-  return Number.isFinite(delay) ? Math.max(0, delay) : fallback
-}
-
-function provider(name: string, parallel: number, signal?: AbortSignal) {
+function provider(name: Service, parallel: number, signal?: AbortSignal) {
   let free = parallel
   let blockedUntil = 0
   let exhausted = false
@@ -40,6 +35,9 @@ function provider(name: string, parallel: number, signal?: AbortSignal) {
   const queue: (() => void)[] = []
   async function request(url: URL, headers: HeadersInit) {
     signal?.throwIfAborted()
+    const phase = phaseOf(url)
+    const paused = cooldown(name)
+    if (paused) blockedUntil = Math.max(blockedUntil, Date.now() + paused)
     if (free) free--
     else await new Promise<void>((resolve) => queue.push(resolve))
     try {
@@ -67,18 +65,23 @@ function provider(name: string, parallel: number, signal?: AbortSignal) {
             signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           })
           if (response.status === 401 && name === 'Apple Music' && succeeded && !retriedAuth && attempt < 2) {
+            report(name, phase, 'denied', backoff, true)
             retriedAuth = true
             await wait(backoff, signal)
             continue
           }
           if (response.status >= 500) {
             const ms = retryDelay(response, backoff)
+            report(name, phase, 'server', ms, attempt < 2 && ms <= 30000)
             blockedUntil = Math.max(blockedUntil, Date.now() + ms)
             if (attempt >= 2 || ms > 30000) throw new TemporaryFailure(failure)
             continue
           }
           if (response.status !== 429) {
+            if (!response.ok)
+              report(name, phase, response.status === 401 || response.status === 403 ? 'denied' : 'invalid')
             const data = await readResponse(response, name)
+            if (attempt) report(name, phase, 'recovered')
             succeeded = true
             return data
           }
@@ -90,6 +93,7 @@ function provider(name: string, parallel: number, signal?: AbortSignal) {
             (error instanceof Error && /failed to fetch|networkerror/i.test(error.message))
           ))
             throw error
+          report(name, phase, 'network', backoff, attempt < 2)
           if (attempt >= 2) throw new TemporaryFailure(failure)
           await wait(backoff, signal)
           continue
@@ -97,8 +101,11 @@ function provider(name: string, parallel: number, signal?: AbortSignal) {
         const body = await response.json().catch(() => null)
         const ms = retryDelay(response, 1000 * 2 ** (attempt + 1))
         blockedUntil = Math.max(blockedUntil, Date.now() + ms)
-        if (object(object(body).error).reason === 'QUOTA_EXCEEDED' || ms > 30000 || attempt >= 2)
-          exhausted = true
+        const quota = object(object(body).error).reason === 'QUOTA_EXCEEDED'
+        exhausted = exhausted || quota || ms > 30000 || attempt >= 2
+        const delay = quota ? Math.max(ms, 60000) : ms
+        cooldown(name, delay)
+        report(name, phase, quota ? 'quota' : 'rate_limit', delay, !exhausted)
       }
     } finally {
       const next = queue.shift()
@@ -425,8 +432,12 @@ export async function appleCandidates(
     (t) =>
       words(t.album) === words(source.album) && albumCredit(t) === credit && eligibleForSuggestion(source, t),
   )
-  if (!hasOriginal || (preferEditions && (source.explicit === false ||
-    ![...tracks.values()].some((t) => editionRank(t) === 0 && eligibleForSuggestion(source, t))))) {
+  if (
+    !hasOriginal ||
+    (preferEditions &&
+      (source.explicit === false ||
+        ![...tracks.values()].some((t) => editionRank(t) === 0 && eligibleForSuggestion(source, t))))
+  ) {
     // Search is a supplemental shortlist. Its next page is not a failed recording-code lookup.
     const url = new URL(base + '/search')
     url.searchParams.set('term', artist + ' ' + source.title)

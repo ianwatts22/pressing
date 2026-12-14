@@ -1,3 +1,4 @@
+import { report } from '../../engine/operations'
 import { useEffect, useRef, useState } from 'react'
 import { createCorrected, previewCorrected, type CorrectedPlan } from '../../engine/corrected'
 import type { Track } from '../../engine/types'
@@ -58,6 +59,7 @@ export function Corrected({ sources, developer, user, onSaving }: Props) {
           if (!signal.aborted) setStatus(text)
         })
         signal.throwIfAborted()
+        report('Apple Music', 'verify', 'complete')
         setSaved(true)
         setStatus('Verified all ' + count + ' tracks in order in your new private playlist.')
       } else {
@@ -82,6 +84,7 @@ export function Corrected({ sources, developer, user, onSaving }: Props) {
       }
     } catch (err) {
       if (!signal.aborted) {
+        if (action !== 'save') report('Apple Music', 'preview', 'invalid')
         setStatus('')
         setError(
           action === 'save' && err instanceof Error

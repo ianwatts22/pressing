@@ -1,3 +1,4 @@
+import { checkWrite, writeResult, report } from './operations'
 import { z } from 'zod'
 import { code, isCompilation, words } from './matcher'
 import { appleCandidates, applePlaylists, appleTracks, createReadSession } from './readers'
@@ -116,7 +117,8 @@ export async function createCorrected(
   const post = async (path: string, body: unknown) => {
     await renew()
     signal.throwIfAborted()
-    return fetch(base + path, {
+    checkWrite('Apple Music')
+    const response = await fetch(base + path, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -126,6 +128,8 @@ export async function createCorrected(
       referrerPolicy: 'no-referrer',
       signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
     })
+    writeResult('Apple Music', response)
+    return response
   }
   async function verify(id: string, count: number) {
     progress('Checking privacy, tracks and order…')
@@ -162,6 +166,7 @@ export async function createCorrected(
       throw Error('A previous attempt may still be syncing. Check Apple Music before creating another copy.')
     signal.throwIfAborted()
     // A timed-out POST may already have succeeded. Keep only a device-local marker, never replay the write.
+    checkWrite('Apple Music')
     localStorage.setItem(lock, 'pending')
     try {
       progress('Creating a private playlist…')
@@ -191,6 +196,7 @@ export async function createCorrected(
       localStorage.setItem(lock, 'verified')
       return ids.length
     } catch {
+      report('Apple Music', 'verify', 'unconfirmed')
       throw Error(
         'Couldn’t verify the new playlist. It may be incomplete. Check Apple Music. No write was retried.',
       )
