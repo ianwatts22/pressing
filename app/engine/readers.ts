@@ -1,4 +1,5 @@
 import { parseTracks } from './import'
+import { albumCredit, code, eligibleForSuggestion, words } from './matcher'
 import type { Track } from './types'
 
 const spotify = 'https://api.spotify.com/v1/'
@@ -118,7 +119,7 @@ export function createReadSession(signal?: AbortSignal) {
   }
 }
 
-type ReadSession = ReturnType<typeof createReadSession>
+export type ReadSession = ReturnType<typeof createReadSession>
 
 function object(value: unknown): RecordData {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as RecordData) : {}
@@ -298,6 +299,17 @@ async function getMarket(headers: HeadersInit, session: ReadSession) {
   return market
 }
 
+function catalogTrack(entry: unknown) {
+  const song = object(entry)
+  const track = song.type === 'songs' ? normalize(song) : undefined
+  if (!track || !/^\d+$/.test(track.id)) return
+  const albums = object(object(song.relationships).albums).data
+  const album = object(object(Array.isArray(albums) ? albums[0] : null).attributes)
+  if (typeof album.artistName === 'string') track.albumArtist = album.artistName
+  track.compilation ||= album.isCompilation === true
+  return track
+}
+
 async function catalogBatch(batch: string[], market: string, developer: string, session: ReadSession) {
   const details = new Map<string, Track>()
   const url = new URL(apple + 'catalog/' + market + '/songs')
@@ -311,14 +323,8 @@ async function catalogBatch(batch: string[], market: string, developer: string, 
   if (!page) return details
   if (!Array.isArray(page.data) || page.next) throw Error('Apple Music returned incomplete catalog details.')
   for (const entry of page.data) {
-    const song = object(entry)
-    const track = song.type === 'songs' ? normalize(song) : undefined
-    if (!track || !batch.includes(track.id)) continue
-    const albums = object(object(song.relationships).albums).data
-    const album = object(object(Array.isArray(albums) ? albums[0] : null).attributes)
-    if (typeof album.artistName === 'string') track.albumArtist = album.artistName
-    track.compilation ||= album.isCompilation === true
-    details.set(track.id, track)
+    const track = catalogTrack(entry)
+    if (track && batch.includes(track.id)) details.set(track.id, track)
   }
   return details
 }
@@ -365,6 +371,70 @@ async function enrichApple(
     track.seconds ??= info.seconds
   }
   return ids.filter((key) => session.failedCatalogIds.has(key)).length
+}
+
+export async function appleCandidates(
+  source: Track,
+  developer: string,
+  user: string,
+  session: ReadSession,
+): Promise<{ market: string; tracks: Track[]; incomplete: boolean }> {
+  const headers = auth(developer, user)
+  session.storefront ??= getMarket(headers, session)
+  const market = await session.storefront
+  const base = apple + 'catalog/' + market
+  const catalog = auth(developer)
+  const tracks = new Map<string, Track>()
+  let incomplete = false
+
+  function collect(data: unknown, expectedCode?: string) {
+    if (!Array.isArray(data)) throw Error('Apple Music returned incomplete catalog results.')
+    for (const entry of data) {
+      const track = catalogTrack(entry)
+      if (!track || (expectedCode && code(track) !== expectedCode)) {
+        incomplete = true
+        continue
+      }
+      if (!tracks.has(track.id)) tracks.set(track.id, track)
+    }
+  }
+
+  const isrc = code(source)
+  if (isrc) {
+    const url = new URL(base + '/songs')
+    url.searchParams.set('filter[isrc]', isrc)
+    url.searchParams.set('include', 'albums')
+    const page = await session.apple.request(url, catalog)
+    collect(page.data, isrc)
+    if (page.next || (Array.isArray(page.data) && Number(object(page.meta).total) > page.data.length))
+      incomplete = true
+  }
+
+  const artist = source.artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!.trim()
+  const credit = albumCredit(source) || words(artist)
+  const hasOriginal = [...tracks.values()].some(
+    (t) => words(t.album) === words(source.album) && albumCredit(t) === credit && eligibleForSuggestion(source, t),
+  )
+  if (!hasOriginal) {
+    // Search is a supplemental shortlist. Its next page is not a failed recording-code lookup.
+    const url = new URL(base + '/search')
+    url.searchParams.set('term', artist + ' ' + source.title)
+    url.searchParams.set('types', 'songs')
+    url.searchParams.set('limit', '25')
+    const page = await session.apple.request(url, catalog)
+    if (!page.results || typeof page.results !== 'object' || Array.isArray(page.results))
+      throw Error('Apple Music returned incomplete search results.')
+    const songs = object(page.results).songs
+    if (songs !== undefined) collect(object(songs).data)
+  }
+
+  const candidates = [...tracks.values()]
+  const missing = candidates.filter((t) => !albumCredit(t))
+  if (missing.length) {
+    const failed = await enrichApple(missing, developer, headers, session, () => {})
+    if (failed || missing.some((t) => !albumCredit(t))) incomplete = true
+  }
+  return { market, tracks: candidates, incomplete }
 }
 
 export async function appleTracks(

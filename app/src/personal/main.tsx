@@ -21,6 +21,7 @@ type Playlist = { name: string; id: string }
 type Kit = Awaited<ReturnType<typeof musicKit>>
 
 export type Summary = {
+  collection: import('../../engine/releases').Collection
   report: ReturnType<typeof audit>
   source: string
   target: string
@@ -169,6 +170,10 @@ function App() {
       if (b) {
         const snapshots = c ? [a, b, c] : [a, b]
         show({
+          collection: {
+            library: new Set(b.tracks.map((t) => t.id)),
+            playlist: new Set(c?.tracks.map((t) => t.id)),
+          },
           report: audit(a.tracks, b.tracks, c?.tracks),
           sizes: snapshots.map((s) => s.tracks.length),
           skips: snapshots.map((s) => s.skipped),

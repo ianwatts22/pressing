@@ -1,0 +1,115 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { appleCandidates, createReadSession } from './readers'
+import { parseTracks } from './import'
+
+const source = parseTracks(
+  JSON.stringify([
+    {
+      id: 'source',
+      artist: 'Paper Cup;Guest',
+      title: 'Dawn & Dusk',
+      album: 'On Ice',
+      albumArtist: 'Paper Cup',
+      explicit: true,
+      isrc: 'US-XYZ-25-00001',
+    },
+  ]),
+)[0]!
+
+function song(id: number, compilation = false, isrc = 'USXYZ2500001') {
+  const album = { artistName: compilation ? 'Various Artists' : 'Paper Cup', isCompilation: compilation }
+  return {
+    id: String(id),
+    type: 'songs',
+    attributes: {
+      name: source.title,
+      artistName: 'Paper Cup',
+      albumName: compilation ? 'Pop' : source.album,
+      contentRating: 'explicit',
+      playParams: { id: String(id) },
+      isrc,
+    },
+    relationships: { albums: { data: [{ attributes: album }] } },
+  }
+}
+
+function setup(...responses: unknown[]) {
+  responses.unshift({ data: [{ id: 'ca' }] })
+  const get = vi.fn(async (_url: URL, _options: RequestInit) => {
+    const next = responses.shift()
+    if (next === undefined) throw Error('Unexpected request')
+    return next instanceof Response ? next : Response.json(next)
+  })
+  vi.stubGlobal('fetch', get)
+  return get.mock.calls
+}
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+it('keeps distinct releases even when the artist album is beyond the first hundred', async () => {
+  const data = Array.from({ length: 138 }, (_, i) => song(i + 1, i !== 137))
+  const calls = setup({ data })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession())
+  expect(result.market).toBe('ca')
+  expect(result.incomplete).toBe(false)
+  expect(result.tracks).toHaveLength(138)
+  expect(result.tracks[137]).toMatchObject({ albumArtist: 'Paper Cup', compilation: false, library: false })
+  expect(result.tracks[0]).toMatchObject({ albumArtist: 'Various Artists', compilation: true })
+  expect(calls).toHaveLength(2)
+  expect(calls[0]![1].headers).toMatchObject({ 'Music-User-Token': 'listener' })
+  const [url, request] = calls[1]!
+  expect(url.pathname).toBe('/v1/catalog/ca/songs')
+  expect(url.searchParams.get('filter[isrc]')).toBe('USXYZ2500001')
+  expect(url.searchParams.get('include')).toBe('albums')
+  expect(request.method).toBe('GET')
+  expect(request.headers).toEqual({ Authorization: 'Bearer developer' })
+})
+
+it('falls back to title and artist, retaining different codes and hydrating missing album credits', async () => {
+  const original = song(2, false, 'USXYZ2500002')
+  const alternate = { ...original, relationships: undefined }
+  const calls = setup(
+    { data: [song(1, true)] },
+    { results: { songs: { data: [song(1, true), alternate], next: '/more' } } },
+    { data: [original] },
+  )
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession())
+  expect(result.incomplete).toBe(false)
+  expect(result.tracks.map((t) => t.id)).toEqual(['1', '2'])
+  expect(result.tracks[1]).toMatchObject({ isrc: 'USXYZ2500002', albumArtist: 'Paper Cup' })
+  expect(calls[2]![0].searchParams.get('term')).toBe('Paper Cup Dawn & Dusk')
+  expect(calls[3]![0].searchParams.get('ids')).toBe('2')
+  for (const [, options] of calls.slice(1))
+    expect(options.headers).toEqual({ Authorization: 'Bearer developer' })
+})
+
+it('uses search alone without a valid ISRC and shares the storefront across lookups', async () => {
+  const calls = setup({ results: {} }, { results: { songs: { data: [song(5)] } } })
+  const session = createReadSession()
+  const track = { ...source, isrc: '' }
+  expect((await appleCandidates(track, 'developer', 'listener', session)).tracks).toEqual([])
+  expect((await appleCandidates(track, 'developer', 'listener', session)).tracks).toHaveLength(1)
+  expect(calls.map(([url]) => url.pathname)).toEqual([
+    '/v1/me/storefront',
+    '/v1/catalog/ca/search',
+    '/v1/catalog/ca/search',
+  ])
+})
+
+it('reports truncated or invalid code results without trusting mismatched IDs', async () => {
+  setup({ data: [song(1), song(2, false, 'USXYZ2500002'), {}], next: '/more' })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession())
+  expect(result.incomplete).toBe(true)
+  expect(result.tracks.map((t) => t.id)).toEqual(['1'])
+})
+
+it('marks missing album credits and rejects malformed searches', async () => {
+  setup({ results: { songs: { data: [{ ...song(1), relationships: undefined }] } } }, { data: [] })
+  const track = { ...source, isrc: '' }
+  expect((await appleCandidates(track, 'developer', 'listener', createReadSession())).incomplete).toBe(true)
+  setup({})
+  await expect(appleCandidates(track, 'developer', 'listener', createReadSession())).rejects.toThrow(
+    'incomplete',
+  )
+})

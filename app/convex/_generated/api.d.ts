@@ -13,6 +13,7 @@ import type * as http from "../http.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpTools from "../mcpTools.js";
 import type * as musicKit from "../musicKit.js";
+import type * as preferences from "../preferences.js";
 import type * as shares from "../shares.js";
 
 import type {
@@ -27,6 +28,7 @@ declare const fullApi: ApiFromModules<{
   mcp: typeof mcp;
   mcpTools: typeof mcpTools;
   musicKit: typeof musicKit;
+  preferences: typeof preferences;
   shares: typeof shares;
 }>;
 

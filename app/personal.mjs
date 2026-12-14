@@ -6,13 +6,39 @@ import { fileURLToPath } from 'node:url'
 const origin = 'http://127.0.0.1:4357'
 const clientId = process.env.VITE_SPOTIFY_CLIENT_ID
 if (!clientId) throw Error('Set VITE_SPOTIFY_CLIENT_ID to your registered Spotify client ID')
-async function issue() {
+async function runPrivate(name, args) {
   const { stdout } = await promisify(execFile)(
     'pnpm',
-    ['exec', 'convex', 'run', '--prod', 'musicKit:localDeveloperToken', '{}'],
+    ['exec', 'convex', 'run', '--prod', name, JSON.stringify(args)],
     { cwd: fileURLToPath(new URL('.', import.meta.url)), timeout: 45000 },
   )
-  const token = JSON.parse(stdout)
+  return JSON.parse(stdout)
+}
+async function preference(req, res) {
+  const end = (status) => res.writeHead(status).end()
+  if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
+    return end(403)
+  const hash = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+  const optional = (value) => value === null || hash(value)
+  let body = ''
+  req.setEncoding('utf8')
+  for await (const part of req) {
+    body += part
+    if (body.length > 512) return end(413)
+  }
+  const { key, choice, expected } = JSON.parse(body)
+  if (!hash(key)) return end(400)
+  let result
+  if (choice === undefined) result = (await runPrivate('preferences:lookup', { key })).choice
+  else {
+    if (!optional(choice) || !optional(expected)) return end(400)
+    result = await runPrivate('preferences:update', { key, choice, expected })
+    if (!result) return end(409)
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ result }))
+}
+async function issue() {
+  const token = await runPrivate('musicKit:localDeveloperToken', {})
   if (typeof token !== 'string' || token.split('.').length !== 3) throw Error('MusicKit unavailable')
   return token
 }
@@ -40,6 +66,7 @@ createServer(async (req, res) => {
   if (req.headers.host !== '127.0.0.1:4357' || !req.url?.startsWith('/')) return end(403)
   const path = req.url.split('?')[0]
   try {
+    if (path === '/preference') return await preference(req, res)
     if (path === '/config') {
       if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
         return end(403)
