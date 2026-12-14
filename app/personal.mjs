@@ -12,7 +12,7 @@ async function runPrivate(name, args) {
     ['exec', 'convex', 'run', '--prod', name, JSON.stringify(args)],
     { cwd: fileURLToPath(new URL('.', import.meta.url)), timeout: 45000 },
   )
-  return JSON.parse(stdout)
+  return stdout.trim() ? JSON.parse(stdout) : null
 }
 async function preference(req, res) {
   const end = (status) => res.writeHead(status).end()
@@ -66,6 +66,18 @@ createServer(async (req, res) => {
   if (req.headers.host !== '127.0.0.1:4357' || !req.url?.startsWith('/')) return end(403)
   const path = req.url.split('?')[0]
   try {
+    if (path === '/catalog') {
+      if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
+        return end(403)
+      let body = ''
+      for await (const part of req) {
+        body += part
+        if (body.length > 12) return end(413)
+      }
+      if (!/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(body)) return end(400)
+      const result = await runPrivate('catalog:lookup', { isrc: body })
+      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
+    }
     if (path === '/preference') return await preference(req, res)
     if (path === '/config') {
       if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')

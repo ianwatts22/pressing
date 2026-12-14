@@ -154,3 +154,95 @@ it('checks every validated page of recording-code matches', async () => {
   expect(result.tracks.map((t) => t.id)).toEqual(['1', '2'])
   expect(calls).toHaveLength(3)
 })
+
+it('looks up alternate codes only after Apple confirms the original code, preserving each release once', async () => {
+  const extra = 'USXYZ2500002'
+  const calls = setup(
+    { data: [song(1, true)] },
+    { results: { songs: { data: [song(2, false, extra)] } } },
+    { data: [song(2, false, extra)] },
+  )
+  const result = await appleCandidates(
+    source,
+    'developer',
+    'listener',
+    createReadSession(),
+    true,
+    async () => [extra],
+  )
+  expect(result.tracks.map((t) => t.id)).toEqual(['1', '2'])
+  expect(result.incomplete).toBe(false)
+  expect(calls[3]![0].searchParams.get('filter[isrc]')).toBe(extra)
+  expect(calls[3]![1].headers).toEqual({ Authorization: 'Bearer developer' })
+})
+
+it('blocks preferences when two code lookups claim the same Apple ID', async () => {
+  const extra = 'USXYZ2500002'
+  setup({ data: [song(1)] }, { results: {} }, { data: [song(1, false, extra)] })
+  const result = await appleCandidates(
+    source,
+    'developer',
+    'listener',
+    createReadSession(),
+    true,
+    async () => [extra],
+  )
+  expect(result.incomplete).toBe(true)
+  expect(result.tracks).toHaveLength(1)
+})
+it('skips external evidence if only the text search returns a match', async () => {
+  const related = vi.fn(async () => [])
+  setup({ data: [] }, { results: { songs: { data: [song(1)] } } })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true, related)
+  expect(related).not.toHaveBeenCalled()
+  expect(result.tracks).toHaveLength(1)
+})
+
+it('compares hydration with alternate code claims even if search omitted the code', async () => {
+  const extra = 'USXYZ2500002'
+  const sparse = { ...song(2, false, ''), relationships: undefined }
+  setup(
+    { data: [song(1)] },
+    { results: { songs: { data: [sparse] } } },
+    { data: [song(2, false, extra)] },
+    { data: [song(2)] },
+  )
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true, async () => [extra])
+  expect(result.incomplete).toBe(true)
+})
+
+it('distinguishes missing album names in search from contradictory ones', async () => {
+  const sparse = song(1)
+  sparse.attributes.albumName = ''
+  setup({ data: [song(1)] }, { results: { songs: { data: [sparse] } } })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true)
+  expect(result.incomplete).toBe(false)
+  expect(result.tracks[0]?.album).toBe(source.album)
+})
+
+it('hydrates an album title missed by the code lookup before choosing an edition', async () => {
+  const sparse = song(2)
+  sparse.attributes.albumName = ''
+  const full = song(2)
+  full.attributes.albumName = 'On Ice (Deluxe)'
+  setup({ data: [song(1), sparse] }, { results: { songs: { data: [full] } } }, { data: [full] })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true)
+  expect(result.incomplete).toBe(false)
+  expect(result.tracks[1]?.album).toBe('On Ice (Deluxe)')
+})
+
+it('holds sparse editions if Apple cannot confirm an album title', async () => {
+  const sparse = song(2)
+  sparse.attributes.albumName = ''
+  setup({ data: [song(1), sparse] }, { results: {} }, { data: [sparse] })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true)
+  expect(result.incomplete).toBe(true)
+})
+
+it('distinguishes symbol-only credits from missing values', async () => {
+  const disputed = song(1)
+  disputed.attributes.artistName = '!!!'
+  setup({ data: [song(1)] }, { results: { songs: { data: [disputed] } } })
+  const result = await appleCandidates(source, 'developer', 'listener', createReadSession(), true)
+  expect(result.incomplete).toBe(true)
+})

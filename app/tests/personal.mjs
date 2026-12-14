@@ -75,6 +75,35 @@ try {
       return ok({ status: 1 })
     }
     if (url.origin === base) {
+      if (url.pathname === '/catalog') {
+        expect(req.postData()).toBe('USAAA2400001')
+        return ok({
+          fresh: true,
+          ambiguous: false,
+          isrc: 'USAAA2400001',
+          entries: [
+            {
+              recording: {
+                title: 'Home',
+                artist: 'Citrine',
+                durationMs: 205000,
+                isrcs: ['USAAA2400001'],
+                tracks: [{ releaseId: 'a', title: 'Home' }],
+              },
+              releases: [
+                {
+                  mbid: 'a',
+                  title: 'Studio',
+                  artist: 'Citrine',
+                  status: 'Official',
+                  type: 'Album',
+                  secondaryTypes: [],
+                },
+              ],
+            },
+          ],
+        })
+      }
       if (url.pathname === '/preference') {
         const body = req.postDataJSON()
         expect(body.key).toMatch(/^[a-f0-9]{64}$/)
@@ -182,6 +211,7 @@ try {
   expect(lookups).toBe(0)
   await page.getByText('Find releases', { exact: true }).click()
   await expect(page.locator('.edition').first()).toContainText('Studio')
+  await expect(page.locator('.edition').first()).toContainText('Album confirmed by MusicBrainz')
   await expect(page.getByText('Remember release', { exact: true })).toHaveCount(1)
   await page.getByText('Remember release', { exact: true }).click()
   await expect(page.locator('.edition').first()).toContainText('Remembered')
