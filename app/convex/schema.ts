@@ -1,3 +1,4 @@
+import { coverage, plan } from './dialData'
 import { defineSchema, defineTable } from 'convex/server'
 import { recording, release } from './catalogData'
 import { v } from 'convex/values'
@@ -14,10 +15,14 @@ export default defineSchema({
     owner: v.string(),
     grant: v.string(),
     seen: v.array(v.string()),
+    coverage: v.optional(coverage),
+    preview: v.optional(plan),
     enabled: v.boolean(),
     generation: v.number(),
     runningUntil: v.number(),
     retryAt: v.number(),
+    recoveryAt: v.optional(v.number()),
+    recoveryJob: v.optional(v.id('_scheduled_functions')),
     pending: v.boolean(),
     checkedAt: v.number(),
     outcome: v.string(),

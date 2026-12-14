@@ -1,5 +1,8 @@
+import type { Doc } from './_generated/dataModel'
+import type { Infer } from 'convex/values'
+import { coverage, reconcile, plan } from './dialData'
 import { v } from 'convex/values'
-import { internalMutation, internalQuery, type QueryCtx } from './_generated/server'
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from './_generated/server'
 import { internal } from './_generated/api'
 
 // One private subscription for the personal launcher. No public functions.
@@ -23,11 +26,13 @@ export const status = internalQuery({
       running: v.boolean(),
       pending: v.boolean(),
       retryAt: v.number(),
+      recoveryAt: v.optional(v.number()),
       checkedAt: v.number(),
       outcome: v.string(),
       added: v.number(),
       held: v.number(),
       size: v.number(),
+      coverage: v.optional(coverage),
     }),
   ),
   handler: async (ctx) => {
@@ -41,11 +46,13 @@ export const status = internalQuery({
       running,
       pending,
       retryAt,
+      recoveryAt: row.recoveryAt,
       checkedAt,
       outcome: !running && row.runningUntil ? 'interrupted' : outcome,
       added,
       held,
       size: row.seen.length,
+      coverage: row.coverage,
     }
   },
 })
@@ -86,6 +93,7 @@ export const connect = internalMutation({
         row.pending ||
         row.outcome === 'batch' ||
         row.retryAt > Date.now() ||
+        row.recoveryAt ||
         row.owner !== data.owner ||
         row.source !== data.source ||
         row.target !== data.target ||
@@ -124,29 +132,132 @@ export const control = internalMutation({
   handler: async (ctx, { command }) => {
     const row = await current(ctx)
     if (!row || row.runningUntil > Date.now()) return false
+    if (row.recoveryJob) await ctx.scheduler.cancel(row.recoveryJob)
     if (command === 'disconnect') await ctx.db.delete(row._id)
     else {
       if ((row.pending || row.outcome === 'batch') && command === 'resume') return false
-      await ctx.db.patch(row._id, { enabled: command === 'resume' })
+      await ctx.db.patch(row._id, {
+        enabled: command === 'resume',
+        recoveryAt: undefined,
+        recoveryJob: undefined,
+      })
     }
     return true
   },
 })
 
+const scheduled = v.object({ ...ticket, at: v.number(), attempt: v.number() })
+async function deferRepair(
+  ctx: MutationCtx,
+  row: Doc<'dailySync'>,
+  retryAt: number,
+  attempt: number,
+  repair: Infer<typeof reconcile>,
+) {
+  const at = Math.max(Date.now(), retryAt) + 60000
+  const recoveryJob = await ctx.scheduler.runAt(at, internal.daily.request, {
+    manual: true,
+    repair,
+    recovery: { id: row._id, generation: row.generation, at, attempt },
+  })
+  await ctx.db.patch(row._id, { recoveryAt: at, recoveryJob })
+  return at
+}
+
+// A previously queued recovery may only be narrowed to the exact Apple
+// positions from its read-only comparison, never expanded.
+export const restrictRecovery = internalMutation({
+  args: { target: v.string(), previewAt: v.number(), present: v.array(v.number()) },
+  returns: v.boolean(),
+  handler: async (ctx, { target, previewAt, present }) => {
+    const row = await current(ctx)
+    if (
+      !row?.recoveryAt ||
+      !row.enabled ||
+      row.target !== target ||
+      row.preview ||
+      row.runningUntil ||
+      row.pending ||
+      !row.coverage ||
+      row.coverage.at !== previewAt ||
+      present.length !== row.coverage.matched ||
+      new Set(present).size !== present.length ||
+      present.some((n) => !Number.isInteger(n) || n < 1 || n > row.seen.length)
+    )
+      return false
+    const held = new Set([...present, ...row.coverage.reasons.flatMap((r) => r.positions)])
+    const positions = row.seen.map((_, i) => i + 1).filter((n) => !held.has(n))
+    if (positions.length !== row.coverage.planned) return false
+    await ctx.db.patch(row._id, { preview: { at: previewAt, present, positions } })
+    return true
+  },
+})
+
+export const scheduleRepair = internalMutation({
+  args: { target: v.string(), previewAt: v.number() },
+  returns: v.union(v.null(), v.number()),
+  handler: async (ctx, { target, previewAt }) => {
+    const row = await current(ctx)
+    if (
+      !row?.enabled ||
+      row.target !== target ||
+      row.runningUntil ||
+      row.pending ||
+      row.recoveryAt ||
+      row.outcome !== 'cooldown' ||
+      !row.coverage?.planned ||
+      row.coverage.at !== previewAt ||
+      row.preview?.at !== previewAt ||
+      row.coverage.apple !== row.seen.length ||
+      row.coverage.planned > 100
+    )
+      return null
+    return deferRepair(ctx, row, row.retryAt, 1, {
+      target,
+      expectedSize: row.seen.length,
+      apply: true,
+      exclude: row.coverage.reasons.flatMap((r) => r.positions),
+    })
+  },
+})
+
 export const request = internalMutation({
-  args: { manual: v.boolean() },
+  args: { manual: v.boolean(), repair: v.optional(reconcile), recovery: v.optional(scheduled) },
   returns: v.string(),
-  handler: async (ctx, { manual }) => {
+  handler: async (ctx, { manual, repair, recovery }) => {
     const row = await current(ctx)
     if (!row || !row.enabled) return 'paused'
     const now = Date.now()
+    if (
+      recovery &&
+      (!repair ||
+        row._id !== recovery.id ||
+        row.generation !== recovery.generation ||
+        row.recoveryAt !== recovery.at ||
+        now < recovery.at)
+    )
+      return 'stale'
+    if (row.recoveryAt && !recovery) return 'cooldown'
+    if (repair && (!manual || repair.target !== row.target || repair.expectedSize !== row.seen.length))
+      return 'conflict'
     if (row.runningUntil > now) return 'busy'
     if (row.pending) return 'unconfirmed'
     if (row.retryAt > now) return 'cooldown'
     if (!manual && now - row.checkedAt < 30 * 60 * 1000) return 'recent'
     const generation = row.generation + 1
-    await ctx.db.patch(row._id, { generation, runningUntil: now + 11 * 60 * 1000 })
-    await ctx.scheduler.runAfter(0, internal.dialRunner.run, { id: row._id, generation })
+    await ctx.db.patch(row._id, {
+      generation,
+      runningUntil: now + 11 * 60 * 1000,
+      recoveryAt: undefined,
+      recoveryJob: undefined,
+    })
+    await ctx.scheduler.runAfter(0, internal.dialRunner.run, {
+      id: row._id,
+      generation,
+      manual,
+      repair,
+      attempt: recovery?.attempt,
+    })
     return 'queued'
   },
 })
@@ -180,13 +291,17 @@ export const finish = internalMutation({
   args: {
     ...ticket,
     seen: v.optional(v.array(v.string())),
+    preview: v.optional(plan),
+    retryRepair: v.optional(reconcile),
+    attempt: v.optional(v.number()),
+    coverage: v.optional(coverage),
     added: v.number(),
     held: v.number(),
     retryAt: v.number(),
     outcome: v.string(),
   },
   returns: v.null(),
-  handler: async (ctx, { id, generation, ...result }) => {
+  handler: async (ctx, { id, generation, retryRepair, attempt, ...result }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.runningUntil) return null
     const enabled =
@@ -194,8 +309,20 @@ export const finish = internalMutation({
       result.outcome !== 'reconnect' &&
       result.outcome !== 'changed' &&
       result.outcome !== 'batch'
+    if (
+      enabled &&
+      result.outcome === 'cooldown' &&
+      retryRepair?.apply &&
+      (result.preview ?? row.preview) &&
+      (attempt ?? 0) < 2 &&
+      result.retryAt > Date.now()
+    )
+      await deferRepair(ctx, row, result.retryAt, (attempt ?? 0) + 1, retryRepair)
     await ctx.db.patch(id, {
       ...result,
+      preview: row.pending
+        ? undefined
+        : (result.preview ?? (result.outcome === 'cooldown' ? row.preview : undefined)),
       checkedAt: Date.now(),
       runningUntil: 0,
       enabled,

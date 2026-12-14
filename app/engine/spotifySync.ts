@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { rankReleases } from './releases'
 import { parseTracks } from './import'
 import { code, words } from './matcher'
-import { createReadSession, spotifyTracks, type ReadSession } from './readers'
+import { createReadSession, playlistDescription, spotifyTracks, type ReadSession } from './readers'
 import type { Track } from './types'
 
 const api = 'https://api.spotify.com/v1/'
@@ -82,7 +82,7 @@ export async function publicDetails(
   const target = data.data
   if (target.id !== id || target.owner.id !== ownerId || target.name.toLowerCase() !== name.toLowerCase())
     throw Error(stale)
-  return { description: target.description ?? '', image: target.images?.[0]?.url ?? '' }
+  return { description: playlistDescription(target.description), image: target.images?.[0]?.url ?? '' }
 }
 
 export async function spotifySnapshot(
@@ -299,7 +299,10 @@ async function publishDetails(
 ) {
   const { publicId, name, ownerId } = target
   if (!publicId || publicId !== target.id || !ownerId) throw Error(stale)
-  if (edits.description !== undefined && (!edits.description.trim() || edits.description.length > 300))
+  if (
+    edits.description !== undefined &&
+    (!playlistDescription(edits.description) || edits.description.length > 300)
+  )
     throw Error('Choose a nonempty description up to 300 characters.')
   if (edits.jpeg !== undefined && (!edits.jpeg.startsWith('/9j/') || edits.jpeg.length > 256000))
     throw Error('Invalid Spotify cover.')

@@ -21,7 +21,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
-async function setup() {
+async function setup(initial = ['11']) {
   vi.useFakeTimers()
   vi.stubEnv('DIAL_ENCRYPTION_KEY', key)
   vi.stubEnv('APPLE_MUSIC_TEAM_ID', 'demo')
@@ -30,7 +30,7 @@ async function setup() {
   const t = convexTest(schema, modules)
   const fixture = {
     owner: 'me',
-    source: ['11'],
+    source: initial,
     dest: ['11'],
     calls: [] as string[],
     writes: 0,
@@ -167,7 +167,7 @@ it('only appends verified new tracks once, confirms order and stores a rotated g
   fixture.source.push('13')
   expect(await run()).toMatchObject({ outcome: 'verified', held: 1, added: 0 })
   expect(fixture.writes).toBe(1)
-  expect(fixture.rotations).toBe(3)
+  expect(fixture.rotations).toBe(4)
 })
 it('never retries an uncertain write, including after resume', async () => {
   const { t, fixture, run, request } = await setup()
@@ -238,4 +238,62 @@ it('excludes browser appends to the enrolled playlist and blocks overlapping enr
   expect(await t.mutation(daily.connect, { ...binding, owner: 'me', grant: 'mock', seen: [] })).toBe(false)
   await t.mutation(daily.release, { lease: lease! })
   expect(await t.mutation(daily.connect, { ...binding, owner: 'me', grant: 'mock', seen: [] })).toBe(true)
+})
+it('distinguishes an untouched Apple baseline from Spotify coverage and repairs only missing entries', async () => {
+  const { fixture, t, status, run } = await setup(['11', '12'])
+  expect(await run()).toMatchObject({ outcome: 'unchanged', coverage: { apple: 2, spotify: 1, matched: 1 } })
+  expect(fixture.writes).toBe(0)
+  const repair = { target, expectedSize: 2, apply: false, exclude: [] }
+  const request = async (apply: boolean) => {
+    expect(await t.mutation(daily.request, { manual: true, repair: { ...repair, apply } })).toBe('queued')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    return status()
+  }
+  expect(await request(false)).toMatchObject({ outcome: 'preview', coverage: { planned: 1, matched: 1 } })
+  expect(fixture.writes).toBe(0)
+  expect(await request(true)).toMatchObject({ added: 1, coverage: { apple: 2, spotify: 2, matched: 2 } })
+  expect(await request(true)).toMatchObject({ added: 0, coverage: { matched: 2 } })
+  expect(fixture.writes).toBe(1)
+})
+it.each(['retry', 'pause', 'changed'])('respects cooldown and recovery boundaries for %s', async (mode) => {
+  const { fixture, t, status, request } = await setup(['11', '12'])
+  const repair = { target, expectedSize: 2, apply: false, exclude: [] }
+  await t.mutation(daily.request, { manual: true, repair })
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  const previewAt = (await status())!.coverage!.at
+  fixture.limited = true
+  await request()
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  const until = (await status())!.retryAt
+  expect(until).toBeGreaterThan(Date.now())
+  const at = await t.mutation(daily.scheduleRepair, { target, previewAt })
+  expect(at).toBe(until + 60000)
+  expect(await t.mutation(daily.scheduleRepair, { target, previewAt })).toBeNull()
+  expect(await request()).toBe('cooldown')
+  expect(fixture.writes).toBe(0)
+  if (mode === 'pause') await t.mutation(daily.control, { command: 'pause' })
+  if (mode === 'changed') fixture.dest.push('13')
+  fixture.limited = false
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(fixture.writes).toBe(mode === 'retry' ? 1 : 0)
+  if (mode === 'retry')
+    expect(await status()).toMatchObject({ added: 1, coverage: { matched: 2, spotify: 2 } })
+  expect((await status())?.recoveryAt).toBeUndefined()
+})
+it('rejects a same-size destination replacement between preview and repair', async () => {
+  const { fixture, t, status } = await setup(['11', '12'])
+  const repair = { target, expectedSize: 2, apply: false, exclude: [] }
+  await t.mutation(daily.request, { manual: true, repair })
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  fixture.dest[0] = '12'
+  await t.mutation(daily.request, { manual: true, repair: { ...repair, apply: true } })
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(await status()).toMatchObject({ outcome: 'stale', enabled: true })
+  expect(fixture.writes).toBe(0)
+})
+it('handles a source-only removal on manual check without changing Spotify or pausing', async () => {
+  const { fixture, run } = await setup(['11', '12'])
+  fixture.source.pop()
+  expect(await run()).toMatchObject({ enabled: true, size: 1, coverage: { matched: 1, spotify: 1 } })
+  expect(fixture.writes).toBe(0)
 })

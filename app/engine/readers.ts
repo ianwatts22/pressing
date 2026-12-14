@@ -276,6 +276,12 @@ export function applePlaylists(
   return playlists(apple + 'me/library/playlists?limit=100', auth(developer, user), session, strict)
 }
 
+export function playlistDescription(value: unknown) {
+  if (typeof value !== 'string') return ''
+  const text = value.trim()
+  return /^(null|undefined)$/i.test(text) ? '' : text
+}
+
 export async function appleDetails(
   developer: string,
   user: string,
@@ -294,7 +300,7 @@ export async function appleDetails(
   const url = object(attrs.artwork).url
   return {
     sharedId: id(object(attrs.playParams).globalId),
-    description: typeof text === 'string' && text.trim() ? text.trim() : undefined,
+    description: playlistDescription(text) || undefined,
     artwork: typeof url === 'string' && url ? url : undefined,
   }
 }
