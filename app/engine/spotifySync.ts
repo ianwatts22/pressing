@@ -261,8 +261,13 @@ async function post(
   })
   writeResult('Spotify', response)
   if ([401, 403, 429].includes(response.status)) localStorage.removeItem(marker)
-  if (response.status === 401 || response.status === 403)
-    throw Error('Reconnect Spotify and allow playlist changes. Refresh the playlist before continuing.')
+  if (response.status === 401) throw Error('Spotify session expired. Reconnect and preview again.')
+  if (response.status === 403) {
+    const reason = (await response.json().catch(() => null))?.error?.message
+    if (typeof reason === 'string' && /scope/i.test(reason))
+      throw Error('Spotify denied the playlist permission. Reconnect and preview again.')
+    throw Error('Spotify refused this playlist write (403). Check account access and playlist permissions.')
+  }
   if (response.status === 429)
     throw Error('Spotify limited writes. Wait and refresh the playlist before trying again.')
   if (!response.ok) throw Error(uncertain)
@@ -323,6 +328,7 @@ async function publishDetails(
   }
   if (edits.description) {
     const current = await read()
+    if (edits.jpeg && current.image !== target.image) throw Error('Spotify cover changed. Preview again.')
     if (current.description !== edits.description) {
       if (target.description !== current.description) throw Error(stale)
       await write(false, JSON.stringify({ description: edits.description }))

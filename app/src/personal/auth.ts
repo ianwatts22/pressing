@@ -2,7 +2,7 @@ const storageKey = 'pass-the-set.spotify.pending'
 const redirect = 'http://127.0.0.1:4357/auth/spotify/callback'
 const scopes = ['user-library-read', 'playlist-read-private']
 const syncScopes = ['playlist-read-private', 'playlist-modify-private']
-const publicScopes = ['playlist-modify-public', 'ugc-image-upload']
+const publicScopes = [...syncScopes, 'playlist-modify-public', 'ugc-image-upload']
 let granted = syncScopes
 export function isPlaylistSyncCallback() {
   try {

@@ -354,3 +354,17 @@ it('stops when Spotify throttles metadata updates without replaying a write', as
   ).rejects.toThrow(/confirm/)
   expect(calls.filter((c) => c.method !== 'GET').map((c) => c.method)).toEqual(['PUT'])
 })
+
+it('validates both edits before publishing either field', async () => {
+  const { calls } = mock(me, target, page([]), { ...target, images: [{ url: 'changed' }] })
+  await expect(
+    appendPlaylistSync(
+      'fixture',
+      { ...existing, publicId, id: publicId, description: '', image: '' },
+      [song(1)],
+      signal(),
+      { description: 'New', jpeg: '/9j/' },
+    ),
+  ).rejects.toThrow(/cover changed/)
+  expect(calls.every((c) => c.method === 'GET')).toBe(true)
+})

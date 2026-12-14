@@ -232,7 +232,7 @@ try {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   const id = 'abcdefghijABCDEFGHIJ12'
   const path = '/v1/playlists/' + id
-  scope = 'playlist-modify-public ugc-image-upload'
+  scope = 'playlist-read-private playlist-modify-private playlist-modify-public ugc-image-upload'
   pages[path] = {
     id,
     owner: { id: 'me' },

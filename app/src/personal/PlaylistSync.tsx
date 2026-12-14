@@ -1,4 +1,3 @@
-import { artworkURL } from '../../engine/playlistCover'
 import { report } from '../../engine/operations'
 import { useEffect, useRef, useState } from 'react'
 import { Disc3, Plus, RefreshCw } from 'lucide-react'
@@ -22,9 +21,10 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
     const id = sessionStorage.getItem('pts.publicId')
     return id ? 'https://open.spotify.com/playlist/' + id : ''
   })
-  const publicId = /^https:\/\/open\.spotify\.com\/playlist\/([A-Za-z0-9]{22})\/?(?:[?#].*)?$/.exec(
-    link.trim(),
-  )?.[1]
+  const publicId =
+    /^https:\/\/open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?playlist\/([A-Za-z0-9]{22})\/?(?:[?#].*)?$/.exec(
+      link.trim(),
+    )?.[1]
   const [plan, show] = useState<Plan>()
   const [message, note] = useState('')
   const [failure, fail] = useState('')
@@ -238,7 +238,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       {!spotify && (
         <p className="hint">
           {publicId
-            ? 'Allow Spotify public playlist edits and cover uploads. You’ll preview changes first.'
+            ? 'Allow Spotify playlist access, public and private edits, and cover uploads. You’ll preview changes first.'
             : 'Start with Spotify. This connection requires permission to read and edit private playlists.'}
         </p>
       )}
@@ -318,14 +318,14 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
               ) : (
                 <small>No Apple description. Spotify text stays unchanged.</small>
               )}
-              {artworkURL(plan.apple.artwork) ? (
+              {plan.jpeg ? (
                 <>
                   <img
                     width={112}
                     height={112}
                     referrerPolicy="no-referrer"
                     alt="Apple playlist cover"
-                    src={artworkURL(plan.apple.artwork)}
+                    src={'data:image/jpeg;base64,' + plan.jpeg}
                   />
                   <label className="copyChoice">
                     <input
@@ -341,7 +341,9 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
                   </small>
                 </>
               ) : (
-                <small>No eligible custom cover. Spotify artwork stays unchanged.</small>
+                <small>
+                  {plan.coverNotice ?? 'Apple returned no playlist cover. Spotify artwork stays unchanged.'}
+                </small>
               )}
             </div>
           )}

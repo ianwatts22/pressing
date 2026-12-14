@@ -8,7 +8,13 @@ import type { Track } from './types'
 type Access = { publicId?: string; name: string; developer: string; user: string; token: string }
 type Origin = { description?: string; artwork?: string; id: string; tracks: Track[] }
 type Change = { reason?: string; source: Track; pick?: Track; status: 'present' | 'review' | 'add' }
-export type Plan = { apple: Origin; spotify: SpotifySnapshot; changes: Change[] }
+export type Plan = {
+  jpeg?: string
+  coverNotice?: string
+  apple: Origin
+  spotify: SpotifySnapshot
+  changes: Change[]
+}
 export type Anchor = {
   description?: string
   artwork?: string
@@ -144,7 +150,23 @@ export async function previewPlaylistSync(
       reason: source.explicit === null ? 'Exact album · Apple unrated · Spotify non-explicit' : undefined,
     })
   }
-  return { apple, spotify, changes }
+  const plan: Plan = { apple, spotify, changes }
+  if (!anchor && access.publicId && apple.artwork) {
+    try {
+      plan.jpeg = await coverJPEG(apple.artwork, signal)
+    } catch {
+      signal.throwIfAborted()
+      const source = URL.parse(apple.artwork)
+      const host = source?.hostname
+      const label =
+        host &&
+        (host.endsWith('.apple.com') || host.endsWith('.mzstatic.com') || host.endsWith('.icloud.com'))
+          ? host
+          : 'this Apple artwork source'
+      plan.coverNotice = 'No usable image from ' + label + '. Spotify artwork stays unchanged.'
+    }
+  }
+  return plan
 }
 
 export type DetailChoices = { description?: boolean; cover?: boolean }
@@ -172,7 +194,8 @@ export async function applyPlaylistSync(
     throw Error('The Apple playlist changed. Preview again before syncing.')
   const additions = changes.flatMap((c) => (c.pick ? [c.pick] : []))
   const description = choices.description ? apple.description : undefined
-  const jpeg = choices.cover && apple.artwork ? await coverJPEG(apple.artwork, signal) : undefined
+  if (choices.cover && (!apple.artwork || !plan.jpeg)) throw Error('Preview the cover before publishing.')
+  const jpeg = choices.cover ? plan.jpeg : undefined
   const id =
     description || jpeg
       ? await appendPlaylistSync(access.token, spotify, additions, signal, { description, jpeg })
