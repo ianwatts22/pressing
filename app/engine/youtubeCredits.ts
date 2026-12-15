@@ -12,11 +12,18 @@ export function timestampedCredits(raw: string) {
   const lines: string[] = []
   let known = 0
   let previous = -1
-  for (const row of raw.slice(0, 18000).split(/\r?\n/)) {
+  const rows = raw.slice(0, 18000).split(/\r?\n/)
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!
     const line = row.trim().replace(/^(?:[-•*]\s*|\d+[.)]\s*)/, '')
     const parts = line.match(/^\[?(\d{1,3}:\d\d(?::\d\d)?)\]?\s*(?:[-–—|:]\s*|\s+)(.+)$/)
     if (!parts) continue
-    const label = parts[2]!.trim()
+    let label = parts[2]!.trim()
+    while (i + 1 < rows.length && /^w\/\s+/i.test(rows[i + 1]!.trim())) {
+      const continuation = rows[++i]!.trim()
+      if (continuation.length <= 400 && !/https?:\/\/|www\.|@/i.test(continuation))
+        label += ' ' + continuation
+    }
     if (label.length > 400 || /https?:\/\/|www\.|@/i.test(label)) continue
     const candidate =
       parts[1] +

@@ -87,17 +87,23 @@ it('keeps explicit unknown layers but does not export malformed rows as gaps', (
   expect(scanHints(previewDjSet('00:00 Artist - Song\n01:00 credits here\n02:00 ID'))).toBeUndefined()
 })
 it('uses the verified video title for untitled directory entries', async () => {
-  request
-    .mockResolvedValueOnce(Response.json({ status: 'empty', title: 'My mix' }))
-    .mockResolvedValueOnce(
-      Response.json({
-        found: true,
-        run_id: '64a2e138-4520-43f4-91e7-198b5c216ee9',
-        title: null,
-        tracks: [{ start: 5 }],
-      }),
-    )
+  request.mockResolvedValueOnce(Response.json({ status: 'empty', title: 'My mix' })).mockResolvedValueOnce(
+    Response.json({
+      found: true,
+      run_id: '64a2e138-4520-43f4-91e7-198b5c216ee9',
+      title: null,
+      tracks: [{ start: 5 }],
+    }),
+  )
   const found = await findCredits('https://youtu.be/' + videoId, new AbortController().signal)
   expect(found.result?.title).toBe('My mix')
   expect(found.search).toContain('My%20mix')
+})
+it('counts unknown continuation layers and bare placeholders as gaps', () => {
+  const text =
+    '00:00 A - One\nw/ ID - ID\n00:45 TBA\n01:30 TBD\n02:05 Unidentified\n03:00 B - Two\n04:00 C - Last'
+  const result = timestampedCredits(text)!
+  expect(result.known).toBe(2)
+  expect(previewDjSet(result.text).counts.unknown).toBe(4)
+  expect(timestampedCredits(text.split('\n04:00')[0]!)).toBeNull()
 })
