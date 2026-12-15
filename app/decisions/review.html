@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+  />
+  <title>Credit review · Pass the Set</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f6f5ef;
+      color: #191e1b;
+      font: 16px/1.45 system-ui;
+      margin: 0;
+    }
+    main {
+      max-width: 850px;
+      padding: 22px;
+      margin: auto;
+    }
+    header,
+    nav,
+    footer,
+    .line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding-bottom: 18px;
+      border-bottom: 1px solid #cecec4;
+    }
+    header strong {
+      font-size: 21px;
+      letter-spacing: -1px;
+    }
+    h1 {
+      font-size: clamp(38px, 6vw, 58px);
+      line-height: 1.05;
+      letter-spacing: -0.065em;
+      margin: 30px 0 10px;
+    }
+    p {
+      margin: 7px 0 15px;
+      color: #50584f;
+    }
+    small,
+    .eyebrow {
+      font:
+        bold 12px/1.4 ui-monospace,
+        monospace;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #c5c7c0;
+      border-radius: 9px;
+      background: transparent;
+      padding: 10px 14px;
+      cursor: pointer;
+    }
+    button:hover,
+    button:focus-visible {
+      border-color: #00724c;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    button[aria-pressed='true'] {
+      background: #e0f4e6;
+      box-shadow: inset 0 0 0 2px #08734c;
+    }
+    nav {
+      margin: 20px 0 12px;
+    }
+    .card {
+      padding: 20px;
+      background: #fffef9;
+      border-radius: 15px;
+      text-align: left;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .source {
+      background: #162521;
+      color: white;
+    }
+    .source small {
+      color: #9ee3b6;
+    }
+    .card b {
+      display: block;
+      font-size: 21px;
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+      margin: 10px 0 6px;
+    }
+    .card span {
+      display: block;
+      opacity: 0.8;
+      font-size: 14px;
+      margin-top: 5px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin: 12px 0;
+    }
+    .grid button {
+      display: block;
+    }
+    .wide {
+      width: 100%;
+    }
+    footer {
+      margin: 18px 0;
+    }
+    .next {
+      background: #162521;
+      color: white;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 650;
+    }
+    details {
+      border-top: 1px solid #cecec4;
+      padding: 14px 0;
+    }
+    #out {
+      padding-top: 12px;
+    }
+    .line {
+      padding: 6px 0;
+      border-bottom: 1px solid #ddded7;
+    }
+    #out p {
+      font-size: 15px;
+    }
+    #meter {
+      height: 4px;
+      background: #ddd;
+      margin: 16px 0;
+    }
+    #bar {
+      background: #00724c;
+      height: 4px;
+    }
+    @media (max-width: 580px) {
+      main {
+        padding: 14px;
+      }
+      .grid {
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+      .card {
+        padding: 14px;
+      }
+      .card b {
+        font-size: 18px;
+      }
+      button,
+      select {
+        font-size: 14px;
+      }
+      h1 {
+        margin-top: 20px;
+      }
+    }
+  </style>
+  <main>
+    <header><strong>◉ Pass the Set</strong><button id="export">Export my votes ↓</button></header>
+    <h1>Which copy fits?</h1>
+    <p>
+      Choose the same recording and release. All three share a recording code. Pick first to review blind, or
+      reveal both passes below.
+    </p>
+    <small id="progress"></small>
+    <div id="meter"><div id="bar"></div></div>
+    <nav>
+      <b id="caseNo"></b
+      ><select aria-label="Filter cases" id="filter">
+        <option value="all">All cases</option>
+        <option value="different">AI vs. rules</option>
+        <option value="flip">Order changed the pick</option>
+        <option value="wrong">AI vs. test label</option>
+        <option value="missing">Incomplete calls</option>
+      </select>
+    </nav>
+    <section id="content">
+      <div class="card source" id="src"></div>
+      <div class="grid"><button class="card" id="a"></button><button class="card" id="b"></button></div>
+      <button class="wide" id="hold">Neither / needs review</button>
+      <footer>
+        <button id="prev">← Back</button><button id="show">Reveal picks</button
+        ><button class="next" id="next">Next →</button>
+      </footer>
+      <div id="out" aria-live="polite"></div>
+    </section>
+    <details>
+      <summary>Trial summary</summary>
+      <p id="stats"></p>
+    </details>
+    <p id="meta"></p>
+  </main>
+  <script>
+    const run = /*TRIAL_DATA*/ null
+    const el = (id) => document.getElementById(id)
+    const key = 'pass-the-set/vote/' + run.at
+    let votes = {},
+      index = 0,
+      reveal = false
+    try {
+      votes = JSON.parse(localStorage.getItem(key) || '{}')
+    } catch {}
+    const name = (x) => (x === null ? 'Review' : x === 'a' ? 'A' : x === 'b' ? 'B' : 'No result')
+    function call(i, reverse) {
+      const r = run.rows.find((t) => t.index === i && t.reverse === reverse)
+      return r?.result.kind === 'prediction' ? r.result : undefined
+    }
+    const items = run.trials.map((t, i) => {
+      const original = call(i, false),
+        reverse = call(i, true),
+        baseline = run.rows.find((r) => r.index === i)?.baseline
+      const missing = !original || !reverse
+      return {
+        ...t,
+        i,
+        original,
+        reverse,
+        baseline,
+        missing,
+        flip: !missing && original.candidateId !== reverse.candidateId,
+        different: [original, reverse].some((r) => r && r.candidateId !== baseline),
+        wrong: [original, reverse].some((r) => r && r.candidateId !== t.expected),
+      }
+    })
+    const complete = items.filter((t) => !t.missing)
+    const summary =
+      complete.filter((t) => !t.wrong).length +
+      ' of ' +
+      complete.length +
+      ' completed cases agreed with the provisional label in both orders. ' +
+      complete.filter((t) => t.flip).length +
+      ' changed choice. ' +
+      complete.filter((t) => t.baseline === t.expected).length +
+      ' agreed using rules alone. ' +
+      (items.length - complete.length) +
+      ' incomplete.'
+    el('stats').textContent = summary
+    el('meta').textContent =
+      'Synthetic examples · ' +
+      run.model +
+      ' · ' +
+      run.at.slice(0, 10) +
+      ' · Votes stay in this browser. No playlist edits.'
+    const group = () => items.filter((t) => el('filter').value === 'all' || t[el('filter').value])
+    function card(id, label, t) {
+      const c = el(id)
+      c.replaceChildren()
+      const parts = [
+        ['small', label],
+        ['b', t.title],
+        ['div', t.artist.replaceAll(';', ' · ')],
+        [
+          'span',
+          t.album +
+            ' · ' +
+            t.seconds +
+            's · ' +
+            (t.explicit ? 'Explicit' : 'Non-explicit') +
+            (t.compilation ? ' · Compilation' : '') +
+            (t.available === false ? ' · Unavailable' : ''),
+        ],
+      ]
+      for (const [tag, text] of parts) {
+        const n = document.createElement(tag)
+        n.textContent = text
+        c.append(n)
+      }
+    }
+    function render() {
+      const list = group(),
+        t = list[index],
+        count = Object.keys(votes).length
+      el('progress').textContent = count + ' of ' + items.length + ' reviewed'
+      el('bar').style.width = (count / items.length) * 100 + '%'
+      el('content').hidden = !t
+      el('caseNo').textContent = t
+        ? 'Case ' + (t.i + 1) + ' · ' + (index + 1) + ' of ' + list.length
+        : 'No cases in this filter'
+      if (!t) return
+      card('src', 'Source', t.source)
+      card('a', 'A', t.candidates[0])
+      card('b', 'B', t.candidates[1])
+      for (const k of ['a', 'b', 'hold']) el(k).setAttribute('aria-pressed', String(votes[t.i] === k))
+      el('prev').disabled = index === 0
+      el('next').disabled = index === list.length - 1
+      const visible = reveal || votes[t.i] !== undefined
+      el('show').hidden = visible
+      const out = el('out')
+      out.replaceChildren()
+      if (!visible) return
+      const line = (label, value) => {
+        const row = document.createElement('div')
+        row.className = 'line'
+        const b = document.createElement('b')
+        b.textContent = value
+        row.append(label, b)
+        out.append(row)
+      }
+      for (const [title, r] of [
+        ['Gemini · A first', t.original],
+        ['Gemini · B first', t.reverse],
+      ])
+        line(
+          title,
+          r
+            ? name(r.candidateId) + ' · ' + (100 * r.confidence).toFixed(1) + '% confidence'
+            : 'No valid response',
+        )
+      line('Current rules', name(t.baseline))
+      line('Provisional label', name(t.expected))
+      const p = document.createElement('p')
+      p.textContent = t.note + ' Confidence is model-reported.'
+      out.append(p)
+    }
+    for (const k of ['a', 'b', 'hold'])
+      el(k).onclick = () => {
+        votes[group()[index].i] = k
+        try {
+          localStorage.setItem(key, JSON.stringify(votes))
+        } catch {
+          el('meta').textContent = 'Storage unavailable. Export your votes before closing.'
+        }
+        render()
+      }
+    el('filter').onchange = () => {
+      index = 0
+      reveal = false
+      render()
+    }
+    el('show').onclick = () => {
+      reveal = true
+      render()
+    }
+    for (const [k, n] of [
+      ['prev', -1],
+      ['next', 1],
+    ])
+      el(k).onclick = () => {
+        index += n
+        reveal = false
+        render()
+        window.scrollTo(0, 0)
+      }
+    el('export').onclick = () => {
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify({ run: run.at, votes }, null, 2)], { type: 'application/json' }),
+      )
+      a.download = 'credit-votes.json'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000)
+    }
+    render()
+  </script>
+</html>

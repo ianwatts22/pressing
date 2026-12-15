@@ -28,3 +28,12 @@ From `app/`, run `pnpm exec vitest run decisions/ --reporter=verbose`. Tests inj
 [evaluateSynthetic](evaluate.ts) runs five cases, including reversed candidate order and conflicting releases. Calling it with an API key and no injected transport can incur up to three requests to the selected provider. Keep it internal. The two deterministic holds are counted separately from suggestions. Check case reasons to distinguish model abstention from configuration or transport failure.
 
 For a meaningful comparison, assemble a separately licensed, human-labeled set with deliberately hard negatives. Keep every edition of a recording in one split. Compare both APIs against the deterministic baseline. Count wrong suggestions, correct suggestions, missed suggestions and warranted reviews. Track order sensitivity by rerunning each case with shuffled candidates. Tune thresholds on a development split and freeze them before the held-out test. Judge by wrong suggestions at a given review workload.
+
+## Credit trial
+
+Run from the matching deployed revision in `app/`. The internal Convex action accepts only a start index and a batch size of 1–5. It uses the project's Gemini key. It never reads playlists, calls music services, schedules jobs or changes preferences.
+
+- `node decisions/runTrials.mjs --run /tmp/credits.json` can incur 52 model calls. Use a fresh file. The runner stops on failed batches and keeps earlier results.
+- `node decisions/runTrials.mjs --render /tmp/credits.json` rebuilds the offline reviewer with zero calls. Open the resulting `.json.html` file. Export judgments before closing if browser storage is unavailable.
+
+There are 26 invented examples with provisional labels. Each uses the same invented recording code within the comparison. The model sees both candidates, including intentional traps, once in each order. It gets no answer key or identifying codes. The existing matcher is the baseline. A model deferral is a decision. Transport errors and malformed answers are missing data. The viewer shows raw guesses and flags disagreements across orders. Treat these examples as development cases, never an estimate of playlist accuracy.
