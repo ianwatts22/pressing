@@ -13,7 +13,7 @@ export async function convex(name, args) {
       ['run', '--prod', name, JSON.stringify(args)],
       { cwd: app, timeout: 55000, maxBuffer: 2 ** 21 },
     )
-    return JSON.parse(stdout)
+    return stdout.trim() ? JSON.parse(stdout) : null
   } catch (error) {
     // Never include the audio argument or raw provider body in a CLI diagnostic.
     const reason =
@@ -72,38 +72,28 @@ export async function run(args, invoke = convex, extract = clipAt, emit = consol
       throw Error('Invalid or duplicate cue')
     seen.add(key)
     const bytes = await extract(resolve(positionals[0], videoId + '.webm'), offset)
+    if (bytes.length !== 320044 || !bytes.subarray(44).some((x) => x !== 0))
+      throw Error('Malformed or silent audio')
     clips.push({ videoId, start, offset, group, expected, bytes })
   }
   if (!values.send) {
     emit(JSON.stringify({ mode: 'preview', checks: clips.length, seconds: clips.length * 10 }))
     return
   }
+  if (!pilot && (!Number.isSafeInteger(data.expiresAt) || data.expiresAt <= Date.now()))
+    throw Error('Refresh the set and preview before scanning.')
   const revisions = new Map()
-  for (const { videoId, start, offset, group } of clips) {
-    if (!revisions.has(videoId)) {
-      const current = JSON.parse(await invoke('djData:currentPlan', { videoId }))
-      if (
-        !current?.evidence ||
-        current.evidence.videoId !== videoId ||
-        current.evidence.expiresAt <= Date.now() + 30000 ||
-        (!pilot && (current.evidence.revision !== data.revision || data.expiresAt <= Date.now()))
-      )
-        throw Error('Refresh the set and preview before scanning.')
-      revisions.set(videoId, current.evidence)
-    }
-    const e = revisions.get(videoId)
-    if (
-      group !== 'control' &&
-      !e.checks.some(
-        (c) =>
-          c.start === start && offset + 15 <= c.end && !c.exclude?.some((x) => Math.abs(x - offset) < 10),
-      ) &&
-      !e.verdicts.some((v) => v.start === start)
-    )
-      throw Error('Cue is no longer in this plan.')
+  for (const videoId of new Set(clips.map((c) => c.videoId))) {
+    const cues = clips
+      .filter((c) => c.videoId === videoId)
+      .map(({ start, offset, group }) => ({ start, offset, control: group === 'control' }))
+    const revision = await invoke('djData:previewAudio', { videoId, cues })
+    if (!revision || (!pilot && revision !== data.revision))
+      throw Error('Refresh the set and preview before scanning.')
+    revisions.set(videoId, revision)
   }
   for (const { videoId, start, offset, group, expected, bytes } of clips) {
-    const revision = revisions.get(videoId).revision
+    const revision = revisions.get(videoId)
     const response = await invoke('audd:identify', {
       videoId,
       revision,

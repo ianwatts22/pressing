@@ -70,7 +70,7 @@ export const identify = internalAction({
     if (slot.cached) return { status: 'checked', match: slot.match, cached: true }
     // Transport failures may still be billable. No automatic retry or raw provider error logging.
     const result = await recognize(token, bytes).catch(() => 'unavailable' as const)
-    await ctx.runMutation(internal.djData.finishAudio, { ...cue, result })
+    await ctx.runMutation(internal.djData.finishAudio, { ...cue, until: slot.until, result })
     return typeof result === 'string'
       ? { status: result }
       : { status: 'checked', match: result, cached: false }

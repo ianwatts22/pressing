@@ -5,10 +5,23 @@ import { fileURLToPath } from 'node:url'
 const fixture = fileURLToPath(new URL('../../app/evals/djPilot.json', import.meta.url))
 const args = ['.', fixture, '--group', 'control']
 const send = [...args, '--send', '--budget', '3']
-const preview = () => Buffer.alloc(1)
+const preview = () => Buffer.alloc(320044, 1)
 const quiet = () => {}
-const plan = ({ videoId }) =>
-  JSON.stringify({ evidence: { videoId, revision: 'abc', expiresAt: Date.now() + 60000 } })
+const plan = ({ cues }) => {
+  assert.equal(cues.length, 1)
+  assert.equal(cues[0].control, true)
+  return 'abc'
+}
+test('silent clips never reach Convex', async () => {
+  await assert.rejects(
+    run(
+      send,
+      () => assert.fail(),
+      () => Buffer.alloc(320044),
+    ),
+    /silent/,
+  )
+})
 test('preview stays offline, requires a group and enforces budget before calling Convex', async () => {
   const reject = () => assert.fail()
   await run(args, reject, preview, quiet)
@@ -21,7 +34,7 @@ test('stops immediately on failed recognition and does not retry', async () => {
     run(
       send,
       (name, data) => {
-        if (name === 'djData:currentPlan') return plan(data)
+        if (name === 'djData:previewAudio') return plan(data)
         calls++
         return { status: 'limited' }
       },
@@ -38,7 +51,7 @@ test('stale sets prevent all uploads', async () => {
     run(
       send,
       (name, data) => {
-        assert.equal(name, 'djData:currentPlan')
+        assert.equal(name, 'djData:previewAudio')
         return ++checks === 2 ? null : plan(data)
       },
       preview,
@@ -52,7 +65,7 @@ test('three controls go to the internal action, never a public endpoint', async 
   await run(
     send,
     (name, data) => {
-      if (name === 'djData:currentPlan') return plan(data)
+      if (name === 'djData:previewAudio') return plan(data)
       assert.equal(name, 'audd:identify')
       assert.equal(data.control, true)
       assert.equal(data.revision, 'abc')

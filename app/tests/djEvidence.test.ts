@@ -268,3 +268,38 @@ it('keeps a reported remix unresolved when audio returns only the original', () 
   const result = planChecks(a, 1, [], [{ start: 0, offset: 20, artist: 'B', title: 'Two', provider: 'audd' }])
   expect(result.verdicts[0]).toMatchObject({ state: 'unresolved', audioLead: 'B – Two' })
 })
+
+it('checks every window including controls before billing any of them', async () => {
+  const { t, input } = await audioSetup()
+  const args = {
+    videoId,
+    cues: [
+      { start: 60, offset: 70, control: false },
+      { start: 0, offset: 10, control: true },
+    ],
+  }
+  expect(await t.query(internal.djData.previewAudio, args)).toBe(input.revision)
+  args.cues[1]!.offset = 56
+  await expect(t.query(internal.djData.previewAudio, args)).rejects.toThrow(/window/)
+  expect(stub).toHaveBeenCalledTimes(2)
+})
+it('protects a pending check from reports and delayed completions', async () => {
+  const { t, input } = await audioSetup()
+  const { wav: _, ...cue } = input
+  const first = await t.mutation(internal.djData.beginAudio, cue)
+  if (first.cached) throw Error()
+  expect(await t.mutation(internal.djData.report, { videoId, revision: cue.revision, start: 0 })).toEqual({
+    ok: false,
+  })
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(first.until + 1)
+  try {
+    const second = await t.mutation(internal.djData.beginAudio, cue)
+    if (second.cached) throw Error()
+    await expect(
+      t.mutation(internal.djData.finishAudio, { ...cue, until: first.until, result: null }),
+    ).rejects.toThrow(/expired/)
+    await t.mutation(internal.djData.finishAudio, { ...cue, until: second.until, result: null })
+  } finally {
+    clock.mockRestore()
+  }
+})

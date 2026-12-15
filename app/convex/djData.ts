@@ -94,6 +94,7 @@ export const report = internalMutation({
     const sheet: Sheet = JSON.parse(row.sheet)
     if (!sheet.analysis.sections.some((c) => c.start === start)) return { ok: false }
     sheet.reports = [...new Set([...sheet.reports, start])]
+    if (sheet.audioPending && sheet.audioPending.until > Date.now()) return { ok: false }
     delete sheet.audioPending
     const prior = sheet.observations.find((o) => o.start === start)
     if (prior) (sheet.excluded ??= []).push({ start, offset: prior.offset })
@@ -172,7 +173,8 @@ export const observe = internalMutation({
   },
 })
 
-const cueArgs = { ...key, start: v.number(), offset: v.number(), control: v.boolean() }
+const windowArgs = { start: v.number(), offset: v.number(), control: v.boolean() }
+const cueArgs = { ...key, ...windowArgs }
 const match = v.union(v.null(), v.object({ artist: v.string(), title: v.string() }))
 
 // Previewing checks should not increase the popularity count or trigger discovery.
@@ -194,53 +196,80 @@ async function active(ctx: MutationCtx, { videoId, revision }: { videoId: string
   return { row, sheet }
 }
 
+function eligible(
+  row: Doc<'djSets'>,
+  sheet: Sheet,
+  { start, offset, control }: { start: number; offset: number; control: boolean },
+) {
+  const section = sheet.analysis.sections.find((c) => c.start === start)
+  if (
+    !section ||
+    section.end > sheet.analysis.duration ||
+    section.end - start < 30 ||
+    !Number.isSafeInteger(offset) ||
+    offset < start + 5 ||
+    offset + 15 > section.end
+  )
+    throw Error('Invalid sample window')
+  const existing = sheet.observations.find((o) => o.start === start)
+  if (existing) {
+    if (existing.offset !== offset || existing.provider !== 'audd') throw Error('Cue already checked')
+    return {
+      cached: true as const,
+      match: existing.title ? { artist: existing.artist, title: existing.title } : null,
+    }
+  }
+  if (row.expires - Date.now() < 30000) throw Error('Refresh this set before verifying')
+  if (sheet.audioPending && sheet.audioPending.until > Date.now()) throw Error('Audio check in progress')
+  const { checks } = planChecks(
+    sheet.analysis,
+    row.requests,
+    sheet.reports,
+    sheet.observations,
+    sheet.excluded,
+  )
+  const check = checks.find((c) => c.start === start)
+  if (control ? !section.expected || sheet.reports.includes(start) || section.state === 'conflict' : !check)
+    throw Error('Cue is outside the requested plan')
+  if (sheet.excluded?.some((o) => o.start === start && Math.abs(o.offset - offset) < 10))
+    throw Error('Use a fresh sample')
+
+  return { cached: false as const }
+}
+
+export const previewAudio = internalQuery({
+  args: { ...video, cues: v.array(v.object(windowArgs)) },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { videoId, cues }) => {
+    const row = await get(ctx, videoId)
+    if (!row?.sheet || row.expires <= Date.now() + 30000 || !cues.length || cues.length > 100) return null
+    const sheet: Sheet = JSON.parse(row.sheet)
+    for (const cue of cues) eligible(row, sheet, cue)
+    return row.revision
+  },
+})
+
 export const beginAudio = internalMutation({
   args: cueArgs,
-  returns: v.union(v.object({ cached: v.literal(false) }), v.object({ cached: v.literal(true), match })),
+  returns: v.union(
+    v.object({ cached: v.literal(false), until: v.number() }),
+    v.object({ cached: v.literal(true), match }),
+  ),
   handler: async (ctx, args) => {
-    const { start, offset, control } = args
+    const { start, offset } = args
     const { row, sheet } = await active(ctx, args)
-    const section = sheet.analysis.sections.find((c) => c.start === start)
-    if (
-      !section ||
-      section.end > sheet.analysis.duration ||
-      section.end - start < 30 ||
-      !Number.isSafeInteger(offset) ||
-      offset < start + 5 ||
-      offset + 15 > section.end
-    )
-      throw Error('Invalid sample window')
-    const existing = sheet.observations.find((o) => o.start === start)
-    if (existing) {
-      if (existing.offset !== offset || existing.provider !== 'audd') throw Error('Cue already checked')
-      return {
-        cached: true as const,
-        match: existing.title ? { artist: existing.artist, title: existing.title } : null,
-      }
-    }
-    if (row.expires - Date.now() < 30000) throw Error('Refresh this set before verifying')
-    if (sheet.audioPending && sheet.audioPending.until > Date.now()) throw Error('Audio check in progress')
-    const { checks } = planChecks(
-      sheet.analysis,
-      row.requests,
-      sheet.reports,
-      sheet.observations,
-      sheet.excluded,
-    )
-    const check = checks.find((c) => c.start === start)
-    if (control ? !section.expected || sheet.reports.includes(start) || section.state === 'conflict' : !check)
-      throw Error('Cue is outside the requested plan')
-    if (sheet.excluded?.some((o) => o.start === start && Math.abs(o.offset - offset) < 10))
-      throw Error('Use a fresh sample')
+    const slot = eligible(row, sheet, args)
+    if (slot.cached) return slot
     sheet.audioPending = { start, offset, until: Date.now() + 30000 }
     await ctx.db.patch(row._id, { sheet: JSON.stringify(sheet) })
-    return { cached: false as const }
+    return { cached: false as const, until: sheet.audioPending.until }
   },
 })
 
 export const finishAudio = internalMutation({
   args: {
     ...cueArgs,
+    until: v.number(),
     result: v.union(
       match,
       v.literal('rejected'),
@@ -254,7 +283,13 @@ export const finishAudio = internalMutation({
     const { start, offset, result } = args
     const { row, sheet } = await active(ctx, args)
     const pending = sheet.audioPending
-    if (!pending || pending.start !== start || pending.offset !== offset || pending.until <= Date.now())
+    if (
+      !pending ||
+      pending.until !== args.until ||
+      pending.start !== start ||
+      pending.offset !== offset ||
+      pending.until <= Date.now()
+    )
       throw Error('Audio reservation expired')
     delete sheet.audioPending
     if (typeof result !== 'string') {
