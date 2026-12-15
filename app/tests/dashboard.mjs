@@ -227,6 +227,7 @@ try {
           syncs++
           return ok({ result: 'queued' })
         }
+        const at = Date.now()
         if (command === 'status')
           return ok({
             result: {
@@ -235,10 +236,29 @@ try {
               checkedAt: Date.now(),
               size: 109,
               pending,
-              spotifyPauseUntil: sharedPause ? Date.now() + 80000 : 0,
+              spotifyPauseUntil: sharedPause ? at + 80003 : 0,
+              recentRuns: sharedPause
+                ? [
+                    {
+                      requests: [],
+                      incidents: [
+                        {
+                          provider: 'Spotify',
+                          endpoint: 'search',
+                          status: 429,
+                          reason: 'quota',
+                          at,
+                          delayMs: 80000,
+                          retryAfterMs: 80000,
+                          retry: false,
+                        },
+                      ],
+                    },
+                  ]
+                : [],
               recoveryAt: cooldown ? Date.now() + 140000 : undefined,
               outcome: cooldown ? 'cooldown' : 'verified',
-              retryAt: cooldown ? Date.now() + 80000 : 0,
+              retryAt: cooldown || sharedPause ? at + 80000 : 0,
               budgetResetAt: limited ? Date.now() + 100000 : 0,
               coverage: {
                 apple: 109,
@@ -298,6 +318,10 @@ try {
   await expect(page.getByText(/Earliest retry/)).toBeVisible()
   await expect(button('Sync now')).toBeDisabled()
   await expect(button('Connect Spotify')).toBeDisabled()
+  await page.getByRole('link', { name: 'Daily sync details' }).click()
+  await expect(page.getByText(/Spotify · search · HTTP 429/)).toBeVisible()
+  await expect(page.getByText(/Shared Spotify pause/)).toBeVisible()
+  await page.getByRole('link', { name: 'Your music' }).click()
   sharedPause = false
   cooldown = true
   await page.reload()

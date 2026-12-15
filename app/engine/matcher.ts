@@ -137,7 +137,10 @@ function conflicts(a: Facts, b: Facts): string[] {
   const reasons: string[] = []
   if (!track.available) reasons.push('Unavailable in this storefront')
   if (!a.artist || a.artist !== b.artist) reasons.push('Artist differs')
-  const feature = a.credits || b.credits ? sameFeature(source, track) : undefined
+  const feature =
+    a.artist === b.artist && a.title === b.title && (a.credits || b.credits)
+      ? sameFeature(source, track)
+      : undefined
   if (feature === false || (feature === undefined && a.credits && b.credits && a.credits !== b.credits))
     reasons.push('Featured artists differ')
   const differentMasters = /\b(?:remaster|remastered)\b/.test(a.qualifiers) && a.album !== b.album

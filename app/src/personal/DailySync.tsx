@@ -130,7 +130,9 @@ export function DailySync({
     if (compact && state !== undefined) compact(state ? { target: state.target, retryAt } : null)
   }, [compact, state, retryAt])
   const last = state?.recentRuns?.[0]
-  const incident = last?.incidents.find((i) => !i.retry && i.at + i.delayMs === retryAt)
+  const incident = last?.incidents.find(
+    (i) => !i.retry && i.delayMs > 0 && i.at + i.delayMs === state?.retryAt,
+  )
   const next = new Date()
   next.setUTCHours(16, 0, 0, 0)
   if (next.getTime() <= Date.now()) next.setUTCDate(next.getUTCDate() + 1)
@@ -407,7 +409,7 @@ export function DailySync({
           {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}. Pause to cancel.</p>}
           {state.enabled && !state.pending && <p>Next daily check · {when(next.getTime())}</p>}
           {budgetMessage}
-          {retryAt > Date.now() && (
+          {state.retryAt > Date.now() && (
             <p>
               {incident ? (
                 <>
@@ -425,13 +427,14 @@ export function DailySync({
                       's'}{' '}
                   ·{' '}
                 </>
-              ) : state.spotifyPauseUntil === retryAt ? (
-                'Shared Spotify pause · '
               ) : (
                 'Provider details unavailable for this run. '
               )}
-              Earliest retry {when(retryAt)}
+              Run cooldown until {when(state.retryAt)}
             </p>
+          )}
+          {retryAt > Date.now() && retryAt > state.retryAt && (
+            <p>Shared Spotify pause · Earliest retry {when(retryAt)}</p>
           )}
           {last && (
             <details>

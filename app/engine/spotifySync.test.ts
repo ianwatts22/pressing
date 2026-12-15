@@ -472,3 +472,25 @@ it('shares a rejected write cooldown without attempting another append', async (
   expect(posts()).toHaveLength(1)
   expect(block).toHaveBeenCalledWith(72000)
 })
+
+it.each(['0', '90'])(
+  'keeps the Spotify failure when sharing a %s second pause is unnecessary or fails',
+  async (value) => {
+    const { posts } = mock(
+      me,
+      listed,
+      page([]),
+      new Response(null, { status: 429, headers: { 'Retry-After': value } }),
+    )
+    const attempt = signal()
+    const block = vi.fn(async () => {
+      throw Error('offline')
+    })
+    governSearch(attempt, { claim: async () => ({ ok: true }), block })
+    await expect(appendPlaylistSync('fixture', existing, [song(2)], attempt)).rejects.toThrow(
+      /limited writes/,
+    )
+    expect(posts()).toHaveLength(1)
+    expect(block).toHaveBeenCalledTimes(value === '0' ? 0 : 1)
+  },
+)

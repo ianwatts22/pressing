@@ -255,3 +255,15 @@ it.each(['Orbit - feat. Mira', 'Orbit (feat. Mira)'])(
     expect(eligibleForSuggestion(song, destination)).toBe(true)
   },
 )
+
+it('explains a different mix with the same guest as a version conflict', () => {
+  const a = { ...source, explicit: false }
+  const b = { ...a, id: 'live', title: 'Orbit (feat. Mira) [Live]' }
+  const row = plan({
+    scope: ['demo', 'Apple Music', 'Spotify', 'US'],
+    name: 'night',
+    source: [a],
+    destination: [b],
+  })[0]
+  expect(row).toMatchObject({ state: 'review', reason: 'Title or version differs' })
+})

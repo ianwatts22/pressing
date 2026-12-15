@@ -251,6 +251,17 @@ export async function spotifyMatches(
   return [...candidates.values()]
 }
 
+async function shareWritePause(signal: AbortSignal, response: Response) {
+  const delay = retryDelay(response, 30000)
+  if (delay <= 0) return
+  try {
+    await pauseSearch(signal, delay)
+  } catch {
+    // Keep the original write failure and the cooldown already recorded in this tab.
+    report('Local', 'write', 'invalid')
+  }
+}
+
 // POSTs cannot be safely retried. A timeout may leave an already-committed change.
 async function post(
   token: string,
@@ -286,7 +297,7 @@ async function post(
     throw Error('Spotify refused this playlist write (403). Check account access and playlist permissions.')
   }
   if (response.status === 429) {
-    await pauseSearch(signal, retryDelay(response, 30000))
+    await shareWritePause(signal, response)
     throw Error('Spotify limited writes. Wait and refresh the playlist before trying again.')
   }
   if (!response.ok) throw Error(uncertain)
@@ -346,7 +357,7 @@ async function publishDetails(
       throw Error(failure)
     })
     writeResult('Spotify', response)
-    if (response.status === 429) await pauseSearch(signal, retryDelay(response, 30000))
+    if (response.status === 429) await shareWritePause(signal, response)
     if (!response.ok) throw Error(failure)
   }
   if (edits.description) {
