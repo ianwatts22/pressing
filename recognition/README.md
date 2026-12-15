@@ -14,7 +14,7 @@ npm test
 
 Tests compile the actual Worker with [Cloudflare CLI](https://developers.cloudflare.com/cf/projects/), run it in Miniflare with local R2, and replace all Worker outbound requests with fixture responses. No account, paid lookup or cloud resource is needed. Type generation and Workers tests require loopback sockets. The development dependency pins a December 7 runtime for tests. The Worker configuration targets December 12.
 
-To preview a local WAV, MP3, FLAC, AAC, Ogg, MP4/M4A, Matroska, or AIFF file, run the CLI directly. A preview just reads its duration with ffprobe and prints planned sample offsets. No npm packages, access tokens or network needed.
+To preview a local WAV, MP3, FLAC, AAC, Ogg, MP4/M4A, Matroska, or AIFF file, run the CLI directly. The default preview reads the duration with ffprobe and prints planned sample offsets. No npm packages, access tokens or network needed.
 
 ```sh
 node scan.mjs ./private/set.wav --stride 45
@@ -23,6 +23,29 @@ node scan.mjs ./private/set.wav --stride 45
 Default stride is 45 seconds, giving at most 80 requests per hour at that cadence. Each window is ten seconds of mono 16-bit PCM at 16 kHz, with a fixed WAV header and no file metadata. A request may be billable even when ACRCloud finds nothing. The first sample starts at zero. The final partial window is omitted. Short drops between samples, heavily edited tracks and overlapping transitions can go undetected.
 
 [ACRCloud File Scanning](https://docs.acrcloud.com/reference/console-api/file-scanning) also supports traversing a file. We chose short windows to avoid uploading the entire recording, keep a predictable upper bound on requests and let artists rescan selected material without a long-running provider job.
+
+## Adaptive preview
+
+```sh
+node scan.mjs ./private/set.wav --adaptive --budget 24
+node scan.mjs ./private/set.wav --adaptive --cues ./private/cues.txt --budget 24
+```
+
+With `--adaptive`, FFmpeg streams the full recording locally at 8 kHz. The planner keeps one second of samples at a time plus per-second energy summaries. It compares six frequency bands across neighboring eight-second spans, skips quiet sections and chooses stable ten-second windows away from fades. Tempo can stay constant. Starts are at least 15 seconds apart. Long sections get a check about every two minutes unless the budget, silence or cue boundaries leave wider gaps.
+
+Adaptive scans use at most the default 45-second plan’s request count. A smaller `--budget` spreads checks across the mix. The preview reports `maxRequests`, `offsets` and `skippedForBudget`. Keep the same budget and options if you later add `--send`. Combining `--adaptive` with `--stride` is an error.
+
+To target gaps, use the private app’s exported cue list or a UTF-8 file up to 1 MiB with increasing timestamps.
+
+```text
+0:00:00 Known - Track
+0:02:32 ID - ID
+0:06:02 Known - Track
+```
+
+The CLI reuses the app’s cue parser. Each cue lasts until the next cue or the recording ends. It skips the lead-in and fully named spans, and prioritizes one clip per unknown cue before repeats. `unsampledCues` counts unknown spans left unchecked. Invalid timestamps, empty lists, all-named lists and recordings with no eligible windows stop the scan before upload.
+
+Run `node --test test/adaptive.test.mjs` for the offline benchmark. The synthetic hour contains 24 sections at 120 BPM, 16-second crossfades and an eight-second insert. The fixed plan put 65 of 80 windows inside clean sections. Adaptive put 48 of 48 there, and a 24-request cap still covered every main section. The insert was too short for a clean window. These numbers measure sampling coverage only. Similar-sounding tracks, longer blends or abrupt changes within a song can fool the detector.
 
 ## Private setup for a real scan
 
@@ -38,7 +61,7 @@ The Worker uses [R2 bindings](https://developers.cloudflare.com/r2/api/workers/w
 | Worker and trusted CLI | PRESSING_SCAN_TOKEN | Private shared authorization token |
 | CLI | PRESSING_SCAN_URL | Full HTTPS Worker URL ending in /identify. HTTP is allowed only for loopback tests |
 
-A separate, explicit send command is necessary after previewing. Its request budget must cover the whole scan, even if some cached results are likely. For example, for an authorized one-hour set and a budget of 80 requests, redirect the JSON to a **new** private file.
+A separate, explicit send command is necessary after previewing. For fixed-stride scans the budget must cover every planned request, even if some results may be cached. For example, for an authorized one-hour set and a budget of 80 requests, redirect the JSON to a **new** private file.
 
 ```sh
 node scan.mjs ./private/set.wav --stride 45 --send --budget 80 > ./private/set-result.json

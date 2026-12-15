@@ -1,14 +1,15 @@
 import { Header } from './Header'
 import { useState, useEffect, useRef } from 'react'
 import { ArrowUpRight, Copy } from 'lucide-react'
-import { cueTime, cueUrl, lookupSet, setLink } from '../../engine/setLinks'
+import { cueTime, cueUrl, findCredits, scanHints, setLink } from '../../engine/setLinks'
 import { previewDjSet } from '../../engine/djTracklist'
 import './setPreview.css'
 
 export function SetPreview() {
   const [input, setInput] = useState('')
   const [paste, setPaste] = useState('')
-  const [result, setResult] = useState<Awaited<ReturnType<typeof lookupSet>>>(null)
+  const [result, setResult] = useState<Awaited<ReturnType<typeof findCredits>>['result']>(null)
+  const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [unknown, filter] = useState(false)
@@ -17,18 +18,21 @@ export function SetPreview() {
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const url = setLink(input)
-  const data = paste.trim() ? previewDjSet(paste) : result
+  const data = paste.trim() ? previewDjSet(paste, { normalizeMarkers: true }) : result
+  const hints = data && scanHints(data)
   async function find() {
     if (!url || busy || paste.trim() || result) return
     const task = new AbortController()
     controller.current = task
     setBusy(true)
+    setSearch('')
     setNotice('')
     try {
-      const next = await lookupSet(url, task.signal)
+      const next = await findCredits(url, task.signal)
       if (task.signal.aborted) return
-      setResult(next)
-      if (!next?.cues.length) setNotice('No published tracklist found. Paste one below.')
+      setResult(next.result)
+      setNotice(next.notice)
+      setSearch(next.search ?? '')
     } catch {
       if (!task.signal.aborted) setNotice('Couldn’t reach the tracklist. You can paste credits below.')
     } finally {
@@ -40,6 +44,7 @@ export function SetPreview() {
     setBusy(false)
     setNotice('')
     setResult(null)
+    setSearch('')
     filter(false)
     copy(undefined)
     show('')
@@ -73,7 +78,7 @@ export function SetPreview() {
         </div>
         {input && !url && <p role="alert">Use a full SoundCloud track link or a YouTube video link.</p>}
         <p>
-          Looks up existing tracklists on{' '}
+          Checks YouTube credits, comments and{' '}
           <a href="https://ryser.id/guides/api-and-mcp" target="_blank" rel="noreferrer">
             ryser.id
           </a>
@@ -81,6 +86,11 @@ export function SetPreview() {
         </p>
       </form>
       {notice && <p role="status">{notice}</p>}
+      {search && (!data || data.counts.unknown > 0) && (
+        <a href={search} target="_blank" rel="noreferrer">
+          Search 1001Tracklists <ArrowUpRight size={14} />
+        </a>
+      )}
       <details>
         <summary>Paste your own tracklist</summary>
         <textarea
@@ -100,7 +110,12 @@ export function SetPreview() {
           <h2>{result?.title || 'Your tracklist'}</h2>
           {result && (
             <a href={result.byline} target="_blank" rel="noreferrer">
-              Tracklist by ryser.id ↗
+              {result.source === 'description'
+                ? 'YouTube description'
+                : result.source === 'comment'
+                  ? 'YouTube comment · Unverified'
+                  : 'ryser.id · Unverified'}{' '}
+              <ArrowUpRight size={14} />
             </a>
           )}
           <div className="cueFilters">
@@ -108,9 +123,14 @@ export function SetPreview() {
               All {data.counts.total}
             </button>
             <button aria-pressed={unknown} onClick={() => filter(true)}>
-              Unknown {data.counts.unknown}
+              {result?.source === 'directory' ? 'Gaps' : 'Unknown'} {data.counts.unknown}
             </button>
           </div>
+          {hints && (
+            <a download="scan-cues.txt" href={'data:text/plain;charset=utf-8,' + encodeURIComponent(hints)}>
+              Export scan timestamps
+            </a>
+          )}
           {fallback && (
             <textarea
               readOnly
@@ -140,7 +160,13 @@ export function SetPreview() {
                       {c.layers.length
                         ? c.layers.map((l, i) => (
                             <div key={i}>
-                              <strong>{l.title && l.title !== 'ID' ? l.title : 'Unknown ID'}</strong>
+                              <strong>
+                                {l.title && l.title !== 'ID'
+                                  ? l.title
+                                  : result?.source === 'directory'
+                                    ? 'Unidentified section'
+                                    : 'Unknown ID'}
+                              </strong>
                               {l.artist && l.artist !== 'ID' && <small>{l.artist}</small>}
                             </div>
                           ))

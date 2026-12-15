@@ -187,6 +187,18 @@ createServer(async (req, res) => {
 </script>`)
     }
     if (path === '/daily') return await daily(req, res)
+    if (path === '/video-credits') {
+      if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
+        return end(403)
+      let videoId = ''
+      for await (const chunk of req) {
+        videoId += chunk
+        if (videoId.length > 11) return end(413)
+      }
+      if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return end(400)
+      const result = await runPrivate('youtube:credits', { videoId })
+      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
+    }
     if (path === '/catalog') {
       if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
         return end(403)

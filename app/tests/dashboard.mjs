@@ -85,6 +85,15 @@ try {
       return ok({ status: 1 })
     }
     if (url.origin === base) {
+      if (path === '/video-credits') {
+        expect(request.postData()).toBe('abcdefghijk')
+        return ok({
+          status: 'comment',
+          title: 'Test set',
+          commentId: 'credited',
+          text: '00:00 First - Track A\n01:41 ID - ID\n05:42 Other - Track B',
+        })
+      }
       if (path === '/daily') {
         const { command } = request.postDataJSON()
         if (command === 'sync') {
@@ -197,6 +206,18 @@ try {
   expect(unexpected).toEqual([])
   if (process.env.SCREEN_DIR)
     await page.screenshot({ path: join(process.env.SCREEN_DIR, 'set.png'), fullPage: true })
+  await page.getByLabel('Tracklist', { exact: true }).fill('')
+  await button('Find tracks').click()
+  await expect(page.getByRole('link', { name: /YouTube comment/ })).toHaveAttribute(
+    'href',
+    'https://www.youtube.com/watch?v=abcdefghijk&lc=credited',
+  )
+  await expect(page.locator('ol li')).toHaveCount(3)
+  const hints = await page.getByText('Export scan timestamps').getAttribute('href')
+  expect(decodeURIComponent(hints)).toContain('0:01:41 ID - ID')
+  expect(hints).not.toContain('First')
+  if (process.env.SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'credits.png'), fullPage: true })
   console.log('Private dashboard verified with synthetic playlists')
 } finally {
   await browser.close()

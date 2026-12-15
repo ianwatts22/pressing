@@ -16,6 +16,10 @@ const unknownMarker = /\b(?:id\d*|unknown|unidentified|tba|tbd)\b|\?{2,}|^\?$/i
 const unreleasedMarker = /\b(?:unreleased|forthcoming|unissued)\b/i
 const continuation = /^w\/\s+/i
 
+export function normalizeLayer(value: string) {
+  return /^(?:id(?:\s*\d+)?|unknown|unidentified|tba|tbd|\?+)$/i.test(value.trim()) ? 'ID - ID' : value
+}
+
 function parseLayer(value: string): Layer {
   const parts = value.trim().match(/^(.+?)\s+[-–—]\s+(.+)$/)
   const artist = parts?.[1]?.trim() || null
@@ -35,7 +39,13 @@ function seconds(time: string) {
   return fields.reduce((total, part) => total * 60 + part, 0)
 }
 
-export function previewDjSet(text: string) {
+export function previewDjSet(text: string, options: { normalizeMarkers?: boolean } = {}) {
+  function splitLayers(label: string) {
+    return label
+      .split(/\s+w\/\s+/i)
+      .map((value) => parseLayer(options.normalizeMarkers ? normalizeLayer(value) : value))
+  }
+
   const cues: Cue[] = []
   let latest = -1
   let previous: Cue | undefined
@@ -80,8 +90,4 @@ export function previewDjSet(text: string) {
     if (!cue.issues.length) lookup++
   }
   return { counts: { total: cues.length, lookup, review: cues.length - lookup, unknown, unreleased }, cues }
-}
-
-function splitLayers(label: string) {
-  return label.split(/\s+w\/\s+/i).map(parseLayer)
 }
