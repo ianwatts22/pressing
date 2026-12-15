@@ -28,6 +28,7 @@ export const recording = v.object({
   mbid: text,
   title: text,
   artist: text,
+  lead: v.optional(v.object({ mbid: text, credited: text, canonical: text })),
   durationMs: v.union(number, v.null()),
   isrcs: v.array(text),
   version: text,
@@ -50,10 +51,11 @@ const note = z
   .max(1024)
   .nullish()
   .transform((s) => s ?? '')
-const credit = z
-  .array(z.object({ name: label, joinphrase: note }))
+const credits = z
+  .array(z.object({ name: label, joinphrase: note, artist: z.object({ id: uuid, name: label }).optional() }))
   .min(1)
   .max(100)
+const credit = credits
   .transform((parts) =>
     parts
       .map((p) => p.name + p.joinphrase)
@@ -75,7 +77,7 @@ export function recordingIds(raw: unknown, isrc: string) {
 const response = z.object({
   id: uuid,
   title: label,
-  'artist-credit': credit,
+  'artist-credit': credits,
   length: z.number().int().nonnegative().nullable(),
   disambiguation: note,
   video: z.boolean(),
@@ -111,6 +113,7 @@ const response = z.object({
 export function parseRecording(raw: unknown, mbid: string, isrc: string): Entry {
   const r = response.parse(raw)
   if (r.id !== mbid || !r.isrcs.includes(isrc)) throw Error('MusicBrainz identity mismatch')
+  const lead = r['artist-credit'][0]!
   const tracks: Entry['recording']['tracks'] = []
   const releases = r.releases.map((a) => {
     const group = a['release-group']
@@ -145,7 +148,10 @@ export function parseRecording(raw: unknown, mbid: string, isrc: string): Entry 
     recording: {
       mbid: r.id,
       title: r.title,
-      artist: r['artist-credit'],
+      artist: credit.parse(r['artist-credit']),
+      ...(lead.artist && lead.artist.name !== lead.name
+        ? { lead: { mbid: lead.artist.id, credited: lead.name, canonical: lead.artist.name } }
+        : {}),
       durationMs: r.length,
       isrcs: r.isrcs,
       version: r.disambiguation,

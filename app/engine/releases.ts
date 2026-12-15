@@ -1,9 +1,29 @@
-import { editionName, editionRank, normalizeEdition } from './editions'
+import { albumFamily, editionName, editionRank, normalizeEdition } from './editions'
 import { sameAlbum } from './audit'
 import { albumCredit, code, identity, isCompilation, compareCatalogRelease, words } from './matcher'
 import type { Track } from './types'
 
-export type Collection = { library: Set<string>; playlist: Set<string> }
+export type Collection = {
+  library: Set<string>
+  playlist: Set<string>
+  savedIds?: ReadonlyMap<string, Set<string>>
+}
+
+export function appleCollection(library: Track[], playlist: Track[] = []): Collection {
+  const savedIds = new Map<string, Set<string>>()
+  for (const track of library) {
+    const key = code(track)
+    if (!key || !/^\d+$/.test(track.id)) continue
+    const ids = savedIds.get(key) ?? new Set<string>()
+    ids.add(track.id)
+    savedIds.set(key, ids)
+  }
+  return {
+    library: new Set(library.map((t) => t.id)),
+    playlist: new Set(playlist.map((t) => t.id)),
+    savedIds,
+  }
+}
 
 export function rankReleases(source: Track, tracks: Track[], collection: Collection, preferEditions = false) {
   const destination = tracks.map((track) => ({
@@ -12,6 +32,7 @@ export function rankReleases(source: Track, tracks: Track[], collection: Collect
     inPlaylist: collection.playlist.has(track.id),
   }))
   const sourceArtist = words(source.artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!)
+  const sourceIsAlbum = ['Album', 'Deluxe'].includes(editionName(source))
   const releases = destination.map((track) => {
     const { compatible, reasons, creditsAgree, recording } = compareCatalogRelease(
       preferEditions ? normalizeEdition(source) : source,
@@ -21,7 +42,13 @@ export function rankReleases(source: Track, tracks: Track[], collection: Collect
     const sameCode = !!code(track) && code(source) === code(track)
     const credited = !!albumCredit(track) && [sourceArtist, albumCredit(source)].includes(albumCredit(track))
     const compilation = isCompilation(track) && !album
+    const unrelatedAlbum =
+      preferEditions &&
+      sourceIsAlbum &&
+      ['Album', 'Deluxe'].includes(editionName(track)) &&
+      albumFamily(source.album) !== albumFamily(track.album)
     const canChoose =
+      !unrelatedAlbum &&
       compatible &&
       creditsAgree &&
       source.available &&
@@ -91,8 +118,11 @@ export function rankReleases(source: Track, tracks: Track[], collection: Collect
         : 'Same recording · different album'
       : compilation
         ? 'Possible compilation'
-        : reasons.filter((r) => r !== 'Album unconfirmed' && r !== 'No shared recording code').join(' · ') ||
-          'Check credits, recording code and duration'
+        : unrelatedAlbum && compatible && creditsAgree
+          ? 'Same recording · check different album'
+          : reasons
+              .filter((r) => r !== 'Album unconfirmed' && r !== 'No shared recording code')
+              .join(' · ') || 'Check credits, recording code and duration'
     const description = explicitAlternative
       ? 'Explicit edit · review audio change'
       : preferEditions && canChoose

@@ -35,6 +35,7 @@ const editions =
   /\b(live|remix|mix|version|dub|edit|acoustic|remaster(?:ed)?|karaoke|cover|instrumental|sped up|slowed|demo|extended|rework|bootleg|re recorded|radio edit|mono|stereo|clean|explicit)\b/g
 const compilations =
   /\b(various artists|compilation|party hits|bar mitzvah|best of|greatest hits|now thats what i call)\b/
+export const featureMarker = /\s+(?:feat(?:uring)?|ft)\.?\s+/i
 const creditSeparator = /;|\s+(?:feat(?:uring)?|ft)\.?\s+/i
 
 export function albumCredit(track: Track) {
@@ -55,10 +56,35 @@ export function songCredits(track: Pick<Track, 'artist' | 'title'>, splitGroups 
     }),
   )
   const names = splitGroups ? guests.flatMap((guest) => guest.split(/\s+&\s+|,\s+/)) : guests
-  const credits = [...new Set(names.map(words).filter((name) => name && name !== artist))]
-    .sort()
-    .join(';')
+  const credits = [...new Set(names.map(words).filter((name) => name && name !== artist))].sort().join(';')
   return { artist, title, credits }
+}
+
+// Only an explicit feature permits moving guests between fields. Preserve
+// the lead and the boundaries of structured artist names.
+function featureCredits(track: Track) {
+  const [artists = '', ...featured] = track.artist.split(featureMarker)
+  const [lead = '', ...others] = artists.split(';')
+  const { artist, title, credits } = songCredits(
+    { artist: [lead, ...featured].join(';'), title: track.title },
+    true,
+  )
+  return { artist, title, declared: credits, others: others.map(words) }
+}
+
+export function sameFeature(a: Track, b: Track) {
+  const left = featureCredits(a)
+  const right = featureCredits(b)
+  if (!left.declared && !right.declared) return undefined
+  if (!left.artist || left.artist !== right.artist || !left.title || left.title !== right.title) return false
+  if (left.declared && right.declared && left.declared !== right.declared) return false
+  const names = left.declared || right.declared
+  const guests = names.split(';')
+  for (const side of [left, right]) {
+    if (!side.declared && !guests.every((g) => side.others.includes(g))) return false
+  }
+  const coLeads = (names: string[]) => names.filter((n) => !guests.includes(n)).join(';')
+  return coLeads(left.others) === coLeads(right.others)
 }
 
 function describe(track: Track) {
@@ -136,8 +162,7 @@ function compare(a: Facts, b: Facts, sameService: boolean): Candidate {
   if (!sameCode && !exact) reasons.push('No shared recording code')
   const family = (album: string) =>
     album.replace(/ (?:deluxe|expanded|bonus track|anniversary)(?: edition)?$/, '')
-  const ownedEdition =
-    track.library && (a.artist === b.albumArtist || family(a.album) === family(b.album))
+  const ownedEdition = track.library && (a.artist === b.albumArtist || family(a.album) === family(b.album))
   if (!sameAlbum && !ownedEdition) reasons.push('Album unconfirmed')
   if (!b.album) reasons.push('Missing album')
   const safe = reasons.length === 0
@@ -157,9 +182,15 @@ function compare(a: Facts, b: Facts, sameService: boolean): Candidate {
 export function compareCatalogRelease(source: Track, track: Track) {
   const a = describe(source)
   const b = describe(track)
+  const aligned = sameFeature(source, track)
+  const creditsAgree =
+    aligned ??
+    (a.credits === b.credits &&
+      source.artist.split(';').slice(1).map(words).join(';') ===
+        track.artist.split(';').slice(1).map(words).join(';'))
   return {
-    ...compare(a, b, false),
-    creditsAgree: a.credits === b.credits,
+    ...compare(a, aligned ? { ...b, credits: a.credits } : b, false),
+    creditsAgree,
     recording: a.isrc && a.recordingKey === b.recordingKey ? b.recordingKey : null,
   }
 }
@@ -182,16 +213,11 @@ function indexCatalog(tracks: Track[], sameService: boolean) {
     const pool = new Set(keys(source).flatMap((key) => index.get(key) ?? []))
     return [...pool]
       .map((target) => compare(source, target, sameService))
-      .sort(
-        (a, b) => b.rank - a.rank || (a.track.id < b.track.id ? -1 : a.track.id > b.track.id ? 1 : 0),
-      )
+      .sort((a, b) => b.rank - a.rank || (a.track.id < b.track.id ? -1 : a.track.id > b.track.id ? 1 : 0))
   }
 }
 
-export function plan(
-  { source, destination, scope }: Batch,
-  choices: Record<string, string> = {},
-): Row[] {
+export function plan({ source, destination, scope }: Batch, choices: Record<string, string> = {}): Row[] {
   const find = indexCatalog(destination, scope[1] === scope[2])
   const seen = new Set<string>()
   const recordings = new Set<string>()
@@ -278,9 +304,7 @@ export function manifest(rows: Row[], scope: Scope) {
     scope,
     mode: 'preview' as const,
     complete: rows.every((row) => row.state !== 'review'),
-    append: rows.flatMap((r) =>
-      (r.state === 'add' || r.state === 'reuse') && r.track ? [r.track.id] : [],
-    ),
+    append: rows.flatMap((r) => ((r.state === 'add' || r.state === 'reuse') && r.track ? [r.track.id] : [])),
     audit: rows.map(({ song, track, state, reason }, i) => ({
       source: song.id,
       title: song.title,

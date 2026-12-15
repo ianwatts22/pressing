@@ -25,6 +25,7 @@ const modules = await build({
           return `
 export {appleCandidates,createReadSession} from '${process.cwd()}/engine/readers.ts'
 export {rankForReview,recordingEvidence,relatedCodes} from '${process.cwd()}/engine/catalogEvidence.ts'
+export {selectCorrected} from '${process.cwd()}/engine/corrected.ts'
 export {rankReleases} from '${process.cwd()}/engine/releases.ts'
 export {parseTracks} from '${process.cwd()}/engine/import.ts'`
       },
@@ -57,7 +58,7 @@ try {
             headers: { 'X-Audit': 'local' },
           })
         ).json()
-        const { parseTracks, rankReleases, rankForReview, recordingEvidence, relatedCodes } =
+        const { parseTracks, selectCorrected, rankReleases, rankForReview, recordingEvidence, relatedCodes } =
           ReleaseVerification
         const get = async (path) => {
           const r = await fetch('https://api.music.apple.com/v1/catalog/us/' + path, {
@@ -113,6 +114,8 @@ try {
           incorrect: 0,
           unrated: 0,
           unpaired: 0,
+          saved: { verified: 0, reused: 0, held: 0, replaced: 0 },
+          unrelatedDeluxe: { tested: 0, rejected: 0 },
           byAlbum: [],
         }
         async function album(id) {
@@ -167,6 +170,26 @@ try {
             const expected = matches[0]
             const rank = rankReleases(base, [...s, ...d], { library: new Set(), playlist: new Set() }, true)
             const chosen = rank[0]
+            const candidates = [...s, ...d]
+            if (selectCorrected(base, [base], false).track) {
+              result.saved.verified++
+              const saved = selectCorrected(base, candidates, false, {
+                library: new Set([base.id]),
+                playlist: new Set(),
+              })
+              if (saved.track?.id === base.id) result.saved.reused++
+              else if (saved.track) result.saved.replaced++
+              else result.saved.held++
+              // Synthetic distractor on a real catalog row, reported separately.
+              const wrong = {
+                ...base,
+                id: '999999999999',
+                album: 'Unrelated Summer Selection (Deluxe Edition)',
+              }
+              result.unrelatedDeluxe.tested++
+              if (selectCorrected(base, [wrong, base], false).track?.id === base.id)
+                result.unrelatedDeluxe.rejected++
+            }
             if (evidence.has(base.id)) {
               summary.checked++
               const snapshot = evidence.get(base.id)
@@ -207,7 +230,7 @@ try {
             if (base.explicit === null || expected.explicit === null) result.unrated++
           }
           result.retained = (result.retained ?? 0) + same
-          result.byAlbum.push([s[0]?.album, n, ok, auto, same])
+          result.byAlbum.push([s[0]?.album, d[0]?.album, n, ok, auto, same])
         }
         return result
       },

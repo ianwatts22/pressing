@@ -1,6 +1,15 @@
 import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
-import { code, identity, words, isCompilation, compareCatalogRelease, songCredits } from './matcher'
+import {
+  code,
+  identity,
+  words,
+  isCompilation,
+  compareCatalogRelease,
+  featureMarker,
+  sameFeature,
+  songCredits,
+} from './matcher'
 import { appleDetails, applePlaylists, appleTracks, createReadSession } from './readers'
 import { rankReleases } from './releases'
 import { spotifySnapshot, spotifyMatches, appendPlaylistSync, type SpotifySnapshot } from './spotifySync'
@@ -49,7 +58,6 @@ async function readSource({ developer, user, name, publicId }: Access, signal: A
   return { id, tracks: result.tracks, ...details, artwork: details?.artwork || sync[0]!.artwork }
 }
 
-const featureMarker = /\s+(?:feat(?:uring)?|ft)\.?\s+/i
 const titleKey = (track: Track) =>
   artistKey(track.artist.split(featureMarker)[0]!).split(';')[0]! + '|' + songCredits(track).title
 const releaseTitle = (album: string) => words(album.replace(/\s+[-–—]\s+(single|ep)$/i, ''))
@@ -59,33 +67,6 @@ const artistKey = (value: string) =>
     .map(words)
     .filter(Boolean)
     .join(';')
-
-// Only an explicit feature permits moving guests between fields. Preserve
-// the lead and the boundaries of structured artist names.
-function featureCredits(track: Track) {
-  const [artists = '', ...featured] = track.artist.split(featureMarker)
-  const [lead = '', ...others] = artists.split(';')
-  const { artist, title, credits } = songCredits(
-    { artist: [lead, ...featured].join(';'), title: track.title },
-    true,
-  )
-  return { artist, title, declared: credits, others: others.map(words) }
-}
-
-function sameFeature(a: Track, b: Track) {
-  const left = featureCredits(a)
-  const right = featureCredits(b)
-  if (!left.artist || left.artist !== right.artist || !left.title || left.title !== right.title) return false
-  if (left.declared && right.declared && left.declared !== right.declared) return false
-  const names = left.declared || right.declared
-  if (!names) return false
-  const guests = names.split(';')
-  for (const side of [left, right]) {
-    if (!side.declared && !guests.every((g) => side.others.includes(g))) return false
-  }
-  const coLeads = (names: string[]) => names.filter((n) => !guests.includes(n)).join(';')
-  return coLeads(left.others) === coLeads(right.others)
-}
 
 function issue(source: Track, t: Track) {
   if (!t.available || !source.available) return 'Unavailable recording'

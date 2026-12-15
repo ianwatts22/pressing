@@ -36,6 +36,7 @@ export function catalogForReport(user: string, developer: string, collection: Co
           return []
         }
       },
+      collection.savedIds?.get(code(source)),
     )
     return { market, incomplete, offline, items: rankForReview(source, tracks, collection, evidence) }
   }

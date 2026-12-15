@@ -132,3 +132,22 @@ it.each([
     call.mockRestore()
   }
 })
+
+it('uses the same guest rules on rated editions and holds reversed collaboration roles', () => {
+  const rated = (a: typeof source) => ({ ...a, explicit: false })
+  const group = rated(apple('Nova', 'Orbit (feat. Mira & Echo)'))
+  const match = spotify(['Nova', 'Echo', 'Mira'], 'Orbit')
+  expect(choosePlaylistSync(group, [match])?.id).toBe(match.id)
+  for (const wrong of [
+    spotify(['Nova', 'Mira'], 'Orbit'),
+    spotify(['Nova', 'Echo & Mira'], 'Orbit'),
+    { ...match, version: 'remix' },
+  ])
+    expect(choosePlaylistSync(group, [wrong])).toBeUndefined()
+  expect(
+    choosePlaylistSync(rated(apple('Nova;Echo', 'Orbit (feat. Mira)')), [
+      spotify(['Nova', 'Mira'], 'Orbit (feat. Echo)'),
+    ]),
+  ).toBeUndefined()
+  expect(choosePlaylistSync(rated(apple('Nova;Mira;Echo', 'Orbit')), [match])).toBeUndefined()
+})

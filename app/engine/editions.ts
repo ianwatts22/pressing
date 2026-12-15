@@ -15,6 +15,11 @@ export function editionName(track: Track) {
   return 'Album'
 }
 
+export function albumFamily(album: string) {
+  const named = album.replace(/\s+[(\[]?(?:deluxe|expanded)(?: edition| version)?[)\]]?\s*[:–—-]\s*.+$/i, '')
+  return words(named).replace(/ (?:deluxe|expanded|bonus tracks?)(?: edition| version)?$/, '')
+}
+
 export function editionRank(track: Track) {
   return ['Deluxe', 'Album', 'Single / EP', 'Unknown release', 'Compilation'].indexOf(editionName(track))
 }

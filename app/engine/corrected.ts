@@ -2,7 +2,7 @@ import { checkWrite, writeResult, report } from './operations'
 import { z } from 'zod'
 import { code, isCompilation, words } from './matcher'
 import { appleCandidates, applePlaylists, appleTracks, createReadSession } from './readers'
-import { rankReleases } from './releases'
+import { rankReleases, type Collection } from './releases'
 import type { Track } from './types'
 
 type Choice = { source: Track; track?: Track; reason: string; explicitReview?: boolean }
@@ -19,9 +19,14 @@ const privatePlaylist = z.object({
   ]),
 })
 
-export function selectCorrected(source: Track, tracks: Track[], incomplete: boolean): Choice {
+export function selectCorrected(
+  source: Track,
+  tracks: Track[],
+  incomplete: boolean,
+  collection: Collection = { library: new Set(), playlist: new Set() },
+): Choice {
   if (incomplete) return { source, reason: 'Incomplete catalog results' }
-  const ranked = rankReleases(source, tracks, { library: new Set(), playlist: new Set() }, true)
+  const ranked = rankReleases(source, tracks, collection, true)
   const explicitReview = ranked.some((r) => r.explicitAlternative)
   const options = ranked.filter(
     (r) =>
@@ -32,15 +37,22 @@ export function selectCorrected(source: Track, tracks: Track[], incomplete: bool
       r.track.explicit === source.explicit &&
       /^\d+$/.test(r.track.id),
   )
-  const best = options[0]
+  const saved = options.filter((r) => r.track.library)
+  const preferred = saved.length ? saved : options
+  const best = preferred[0]
   if (!best)
     return {
       source,
       reason: explicitReview ? 'Explicit edit needs review' : 'No verified match with the same rating',
     }
-  if (options.some((r) => r.track.id !== best.track.id && r.tier === best.tier))
+  if (preferred.some((r) => r.track.id !== best.track.id && r.tier === best.tier))
     return { source, reason: 'Multiple equally ranked editions' }
-  return { source, track: best.track, reason: best.label, explicitReview }
+  return {
+    source,
+    track: best.track,
+    reason: best.track.library ? 'Already in Apple Music · ' + best.label : best.label,
+    explicitReview,
+  }
 }
 
 export async function previewCorrected(
@@ -50,6 +62,7 @@ export async function previewCorrected(
   user: string,
   signal: AbortSignal,
   progress: (done: number, total: number) => void,
+  collection?: Collection,
 ): Promise<CorrectedPlan> {
   const input = pilot ? sources.slice(0, 25) : sources
   const rows: Choice[] = []
@@ -63,8 +76,16 @@ export async function previewCorrected(
       input.slice(i, i + 2).map(async (source): Promise<Choice> => {
         if (!code(source) || source.explicit === null || !source.available)
           return { source, reason: 'Missing recording code, availability or rating' }
-        const result = await appleCandidates(source, developer, user, session, true)
-        return selectCorrected(source, result.tracks, result.incomplete)
+        const result = await appleCandidates(
+          source,
+          developer,
+          user,
+          session,
+          true,
+          undefined,
+          collection?.savedIds?.get(code(source)),
+        )
+        return selectCorrected(source, result.tracks, result.incomplete, collection)
       }),
     )
     signal.throwIfAborted()
