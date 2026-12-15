@@ -20,9 +20,7 @@ export type Observation = {
   offset: number
   artist: string
   title: string
-  score: number
-  margin: number
-}
+} & ({ provider: 'audd' } | { provider?: 'acrcloud'; score: number; margin: number })
 export type Source = { url: string; title: string; text: string }
 type Cue = ReturnType<typeof previewDjSet>['cues'][number]
 const norm = (s: string) =>
@@ -157,8 +155,7 @@ export function planChecks(
     if (reported) state = 'reported'
     else if (
       sample &&
-      sample.score >= 90 &&
-      sample.margin >= 10 &&
+      (sample.provider === 'audd' || (sample.score >= 90 && sample.margin >= 10)) &&
       sample.artist.trim() &&
       sample.title.trim() &&
       !layered
@@ -182,6 +179,11 @@ export function planChecks(
         audioLead = sample.artist + ' – ' + sample.title
         if (state !== 'conflict') state = 'candidate'
       } else if (gap && suggestion) state = 'conflict'
+    }
+    if (sample?.provider === 'audd' && !reported) {
+      if (sample.title && sample.artist) {
+        audioLead = sample.artist + ' – ' + sample.title
+      } else if (!state) state = 'unresolved'
     }
     if (state)
       verdicts.push({

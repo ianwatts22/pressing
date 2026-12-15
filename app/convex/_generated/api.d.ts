@@ -9,6 +9,7 @@
  */
 
 import type * as adjudicate from '../adjudicate.js'
+import type * as audd from '../audd.js'
 import type * as catalog from '../catalog.js'
 import type * as catalogData from '../catalogData.js'
 import type * as crons from '../crons.js'
@@ -31,6 +32,7 @@ import type { ApiFromModules, FilterApi, FunctionReference } from 'convex/server
 
 declare const fullApi: ApiFromModules<{
   adjudicate: typeof adjudicate
+  audd: typeof audd
   catalog: typeof catalog
   catalogData: typeof catalogData
   crons: typeof crons
