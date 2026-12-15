@@ -303,3 +303,9 @@ it.each([' Deluxe: Second Act', ' (Deluxe) - Second Act'])(
     ).toBe(track.id)
   },
 )
+
+it('prefers a full album when Apple marks an EP as not a single', () => {
+  const single = {...source,isSingle:true,album:source.title + ' - Single'}
+  const ep = {...track,id:'111',isSingle:false,album:'Low Light - EP'}
+  expect(selectCorrected(single,[ep,track],false).track?.id).toBe(track.id)
+})
