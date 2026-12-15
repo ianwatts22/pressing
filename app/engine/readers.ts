@@ -1,4 +1,5 @@
-import { cooldown, phaseOf, report, retryDelay, type Service } from './operations'
+import { cooldown, phaseOf, report, retryDelay } from './operations'
+import { beginRequest, quotaExceeded, type Provider } from './syncDiagnostics'
 import { editionRank } from './editions'
 import { parseTracks } from './import'
 import { albumCredit, code, eligibleForSuggestion, words } from './matcher'
@@ -33,7 +34,7 @@ function wait(ms: number, signal?: AbortSignal) {
 
 class TemporaryFailure extends Error {}
 
-function provider(name: Service, parallel: number, signal?: AbortSignal) {
+function provider(name: Provider, parallel: number, signal?: AbortSignal) {
   let free = parallel
   let blockedUntil = 0
   let exhausted = false
@@ -42,6 +43,13 @@ function provider(name: Service, parallel: number, signal?: AbortSignal) {
   async function request(url: URL, headers: HeadersInit) {
     signal?.throwIfAborted()
     const phase = phaseOf(url)
+    const endpoint = url.pathname.endsWith('/search')
+      ? 'search'
+      : phase === 'authorize'
+        ? 'profile'
+        : phase === 'playlist'
+          ? 'playlist'
+          : 'catalog'
     if (free) free--
     else await new Promise<void>((resolve) => queue.push(resolve))
     try {
@@ -59,6 +67,7 @@ function provider(name: Service, parallel: number, signal?: AbortSignal) {
         if (exhausted) throw Error(name + ' has temporarily limited requests. Try again later.')
         const timeout = AbortSignal.timeout(30000)
         const backoff = 500 * 2 ** attempt
+        const incident = beginRequest(signal, name, endpoint)
         let response: Response
         try {
           response = await fetch(url, {
@@ -71,6 +80,7 @@ function provider(name: Service, parallel: number, signal?: AbortSignal) {
             signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           })
           if (response.status === 401 && name === 'Apple Music' && succeeded && !retriedAuth && attempt < 2) {
+            incident?.(response, 'denied', backoff, true)
             report(name, phase, 'denied', backoff, true)
             retriedAuth = true
             await wait(backoff, signal)
@@ -78,14 +88,19 @@ function provider(name: Service, parallel: number, signal?: AbortSignal) {
           }
           if (response.status >= 500) {
             const ms = retryDelay(response, backoff)
-            report(name, phase, 'server', ms, attempt < 2 && ms <= 30000)
+            const retry = attempt < 2 && ms <= 30000
+            incident?.(response, 'server', ms, retry)
+            report(name, phase, 'server', ms, retry)
             blockedUntil = Math.max(blockedUntil, Date.now() + ms)
-            if (attempt >= 2 || ms > 30000) throw new TemporaryFailure(failure)
+            if (!retry) throw new TemporaryFailure(failure)
             continue
           }
           if (response.status !== 429) {
-            if (!response.ok)
-              report(name, phase, response.status === 401 || response.status === 403 ? 'denied' : 'invalid')
+            if (!response.ok) {
+              const reason = response.status === 401 || response.status === 403 ? 'denied' : 'invalid'
+              incident?.(response, reason)
+              report(name, phase, reason)
+            }
             const data = await readResponse(response, name)
             if (attempt) report(name, phase, 'recovered')
             succeeded = true
@@ -99,18 +114,20 @@ function provider(name: Service, parallel: number, signal?: AbortSignal) {
             (error instanceof Error && /failed to fetch|networkerror/i.test(error.message))
           ))
             throw error
-          report(name, phase, 'network', backoff, attempt < 2)
+          const delay = attempt < 2 ? backoff : 0
+          incident?.(null, 'network', delay, attempt < 2)
+          report(name, phase, 'network', delay, attempt < 2)
           if (attempt >= 2) throw new TemporaryFailure(failure)
           await wait(backoff, signal)
           continue
         }
-        const body = await response.json().catch(() => null)
+        const quota = await quotaExceeded(response)
         const ms = retryDelay(response, 1000 * 2 ** (attempt + 1))
         blockedUntil = Math.max(blockedUntil, Date.now() + ms)
-        const quota = object(object(body).error).reason === 'QUOTA_EXCEEDED'
         exhausted = exhausted || quota || ms > 30000 || attempt >= 2
         const delay = quota ? Math.max(ms, 60000) : ms
         cooldown(name, delay)
+        incident?.(response, quota ? 'quota' : 'rate_limit', delay, !exhausted)
         report(name, phase, quota ? 'quota' : 'rate_limit', delay, !exhausted)
       }
     } finally {

@@ -23,3 +23,44 @@ export const plan = v.object({
   snapshot: v.optional(v.string()),
   at: v.number(),
 })
+
+const provider = v.union(v.literal('Apple Music'), v.literal('Spotify'))
+const endpoint = v.union(
+  v.literal('playlist'),
+  v.literal('catalog'),
+  v.literal('search'),
+  v.literal('token'),
+  v.literal('profile'),
+  v.literal('append'),
+)
+export const syncRun = v.object({
+  at: v.number(),
+  outcome: v.string(),
+  mode: v.union(
+    v.literal('daily'),
+    v.literal('manual'),
+    v.literal('preview'),
+    v.literal('apply'),
+    v.literal('recovery'),
+  ),
+  requests: v.array(v.object({ provider, endpoint, count: v.number() })),
+  incidents: v.array(
+    v.object({
+      provider,
+      endpoint,
+      status: v.union(v.number(), v.null()),
+      reason: v.union(
+        v.literal('rate_limit'),
+        v.literal('quota'),
+        v.literal('server'),
+        v.literal('denied'),
+        v.literal('invalid'),
+        v.literal('network'),
+      ),
+      at: v.number(),
+      retryAfterMs: v.union(v.number(), v.null()),
+      delayMs: v.number(),
+      retry: v.boolean(),
+    }),
+  ),
+})

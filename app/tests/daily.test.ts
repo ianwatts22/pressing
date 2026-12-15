@@ -36,6 +36,7 @@ async function setup(initial = ['11']) {
     writes: 0,
     timeout: false,
     limited: false,
+    fault: undefined as ((path: string, method: string) => Response | undefined) | undefined,
     losePlayback: false,
     explicit: true,
     rotations: 0,
@@ -85,6 +86,8 @@ async function setup(initial = ['11']) {
     const u = new URL(input)
     const p = u.pathname
     fixture.calls.push(p)
+    const fault = fixture.fault?.(p, init.method ?? 'GET')
+    if (fault) return fault
     const ok = (data: unknown) => Response.json(data)
     if (p === '/api/token') {
       const body = init.body as URLSearchParams
@@ -191,7 +194,25 @@ it('refuses another owner and never promotes uncertain versions', async () => {
 it('persists rate limits for manual checks and supports pause, resume, and disconnect', async () => {
   const { t, fixture, run, request, status } = await setup()
   fixture.limited = true
-  expect(await run()).toMatchObject({ outcome: 'cooldown' })
+  expect(await run()).toMatchObject({
+    outcome: 'cooldown',
+    recentRuns: [
+      {
+        requests: [{ provider: 'Apple Music', endpoint: 'playlist', count: 1 }],
+        incidents: [
+          {
+            provider: 'Apple Music',
+            endpoint: 'playlist',
+            reason: 'rate_limit',
+            status: 429,
+            retryAfterMs: 3600000,
+            delayMs: 3600000,
+            retry: false,
+          },
+        ],
+      },
+    ],
+  })
   expect(await request()).toBe('cooldown')
   expect(await t.mutation(daily.control, { command: 'pause' })).toBe(true)
   expect(await request()).toBe('paused')
@@ -296,4 +317,88 @@ it('handles a source-only removal on manual check without changing Spotify or pa
   fixture.source.pop()
   expect(await run()).toMatchObject({ enabled: true, size: 1, coverage: { matched: 1, spotify: 1 } })
   expect(fixture.writes).toBe(0)
+})
+it.each([
+  ['search', '/v1/search', 'GET', 429, 'quota'],
+  ['token', '/api/token', 'POST', 429, 'quota'],
+  ['append', '/v1/playlists/' + target + '/items', 'POST', 429, 'quota'],
+  ['search', '/v1/search', 'GET', 503, 'server'],
+] as const)(
+  'attributes Spotify %s HTTP error without retaining request data (%s)',
+  async (endpoint, path, method, status, reason) => {
+    const { fixture, run, request } = await setup()
+    fixture.source.push('12')
+    fixture.fault = (p, verb) => {
+      if (p === path && verb === method)
+        return Response.json(
+          { error: { reason: 'QUOTA_EXCEEDED', message: 'sensitive text' } },
+          { status, headers: { 'Retry-After': '40062' } },
+        )
+    }
+    const state = await run()
+    expect(state).toMatchObject({ outcome: 'cooldown', pending: false, added: 0 })
+    const latest = state!.recentRuns[0]!
+    expect(latest.requests).toContainEqual({ provider: 'Spotify', endpoint, count: 1 })
+    expect(latest.requests.reduce((sum, r) => sum + r.count, 0)).toBe(fixture.calls.length)
+    expect(latest.incidents).toMatchObject([
+      {
+        provider: 'Spotify',
+        endpoint,
+        status,
+        reason,
+        retryAfterMs: 40062000,
+        delayMs: 40062000,
+        retry: false,
+      },
+    ])
+    expect(state!.retryAt).toBe(latest.incidents[0]!.at + 40062000)
+    expect(JSON.stringify(latest)).not.toMatch(/sensitive|xxxxx|pl\.u-test|USAAA|test-refresh|\/v1\//)
+    const calls = fixture.calls.length
+    expect(await request()).toBe('cooldown')
+    expect(fixture.calls).toHaveLength(calls)
+    expect(fixture.writes).toBe(0)
+  },
+)
+it('distinguishes fallback delays and counts a recovered retry, keeping only ten runs', async () => {
+  const { fixture, run } = await setup()
+  fixture.fault = (p) =>
+    p.endsWith('/tracks')
+      ? Response.json({ error: { reason: 'QUOTA_EXCEEDED' } }, { status: 429 })
+      : undefined
+  const state = await run()
+  expect(state?.recentRuns[0]?.incidents[0]).toMatchObject({
+    retryAfterMs: null,
+    delayMs: 60000,
+    reason: 'quota',
+  })
+  vi.advanceTimersByTime(61000)
+  fixture.fault = () => {
+    fixture.fault = undefined
+    return new Response(null, { status: 429, headers: { 'Retry-After': '1' } })
+  }
+  const recovered = await run()
+  expect(recovered?.recentRuns).toHaveLength(2)
+  expect(recovered?.recentRuns[0]?.incidents[0]).toMatchObject({ retry: true, delayMs: 1000 })
+  expect(recovered?.recentRuns[0]?.requests).toContainEqual({
+    provider: 'Apple Music',
+    endpoint: 'playlist',
+    count: 2,
+  })
+  expect(recovered?.retryAt).toBe(0)
+  for (let i = 0; i < 9; i++) await run()
+  expect((await run())?.recentRuns).toHaveLength(10)
+})
+
+it('records only actual delays when network retries are exhausted', async () => {
+  const { fixture, run } = await setup()
+  fixture.fault = () => {
+    throw new TypeError('network')
+  }
+  const latest = (await run())!.recentRuns[0]!
+  expect(latest.outcome).toBe('failed')
+  expect(latest.incidents.map((i) => [i.status, i.delayMs, i.retry])).toEqual([
+    [null, 500, true],
+    [null, 1000, true],
+    [null, 0, false],
+  ])
 })

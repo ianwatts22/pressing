@@ -1,4 +1,4 @@
-import { coverage, plan } from './dialData'
+import { coverage, plan, syncRun } from './dialData'
 import { defineSchema, defineTable } from 'convex/server'
 import { recording, release } from './catalogData'
 import { v } from 'convex/values'
@@ -17,6 +17,7 @@ export default defineSchema({
     seen: v.array(v.string()),
     coverage: v.optional(coverage),
     preview: v.optional(plan),
+    recentRuns: v.optional(v.array(syncRun)),
     enabled: v.boolean(),
     generation: v.number(),
     runningUntil: v.number(),

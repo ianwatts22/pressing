@@ -9,6 +9,7 @@ import {
   getMarket,
   sharedTracks,
 } from '../../engine/readers'
+import type { SyncDiagnostics } from '../../engine/syncDiagnostics'
 import { startingPlaylist } from '../../engine/sync'
 import { authorizeSpotify, encryptedGrant } from './auth'
 
@@ -33,6 +34,7 @@ type State = {
   outcome: string
   retryAt: number
   recoveryAt?: number
+  recentRuns?: SyncDiagnostics[]
   pending: boolean
 }
 type Props = {
@@ -56,7 +58,7 @@ const labels: Record<string, string> = {
   changed: 'The playlist changed unexpectedly. Review before resuming.',
   batch:
     'Over 25 new tracks. Disconnect, review and apply additions in Playlist preview, then reconnect to start from that point.',
-  cooldown: 'Provider cooldown. Try again later.',
+  cooldown: 'Sync paused until the next retry.',
   unconfirmed: 'Spotify did not confirm the write. Check the destination before reconnecting.',
   paused: 'Daily sync is paused.',
   interrupted: 'The last run was interrupted. Check the playlist.',
@@ -90,6 +92,8 @@ export function DailySync({ client, developer, spotify, apple, busy, error, conn
       target.trim(),
     )?.[1]
   const blocked = !!(busy || working || state?.running)
+  const last = state?.recentRuns?.[0]
+  const incident = last?.incidents.find((i) => !i.retry && i.at + i.delayMs === state?.retryAt)
   const next = new Date()
   next.setUTCHours(16, 0, 0, 0)
   if (next.getTime() <= Date.now()) next.setUTCDate(next.getUTCDate() + 1)
@@ -280,7 +284,40 @@ export function DailySync({ client, developer, spotify, apple, busy, error, conn
           )}
           {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}. Pause to cancel.</p>}
           {state.enabled && <p>Next daily check · {when(next.getTime())}</p>}
-          {state.retryAt > Date.now() && <p>Rate limited until {when(state.retryAt)}</p>}
+          {state.retryAt > Date.now() && (
+            <p>
+              {incident ? (
+                <>
+                  {incident.provider} · {incident.endpoint} · HTTP {incident.status} ·{' '}
+                  {incident.reason === 'quota'
+                    ? 'Quota exceeded'
+                    : incident.reason === 'server'
+                      ? 'Server error'
+                      : 'Rate limited'}
+                  <br />
+                  {incident.retryAfterMs === null
+                    ? 'App delay · ' + Math.ceil(incident.delayMs / 1000).toLocaleString() + 's'
+                    : 'Provider requested ' +
+                      Math.ceil(incident.retryAfterMs / 1000).toLocaleString() +
+                      's'}{' '}
+                  ·{' '}
+                </>
+              ) : (
+                'Provider details unavailable for this run. '
+              )}
+              Earliest retry {when(state.retryAt)}
+            </p>
+          )}
+          {last && (
+            <details>
+              <summary>Last check · {last.requests.reduce((n, r) => n + r.count, 0)} requests</summary>
+              {last.requests.map((r) => (
+                <p key={r.provider + r.endpoint}>
+                  {r.provider} · {r.endpoint} · {r.count}
+                </p>
+              ))}
+            </details>
+          )}
           <div className="actions toolbar">
             {state.enabled && !state.pending && (
               <button

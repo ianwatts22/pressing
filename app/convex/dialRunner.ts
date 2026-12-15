@@ -18,7 +18,8 @@ import { signDeveloperToken } from './musicKit'
 import { sharedTracks, enrichSharedTracks } from '../engine/readers'
 import { checkAdditions, spotifySnapshot } from '../engine/spotifySync'
 import { matchNewTracks } from '../engine/sync'
-import { onOperation, retryDelay, writeResult } from '../engine/operations'
+import { retryDelay } from '../engine/operations'
+import { beginRequest, monitorSync, quotaExceeded } from '../engine/syncDiagnostics'
 import { reconcile } from './dialData'
 import { coveredPositions } from '../engine/coverage'
 import { code, identity } from '../engine/matcher'
@@ -63,14 +64,31 @@ export const publicKey = internalAction({
 })
 
 class Reconnect extends Error {}
-class Limited extends Error {
-  constructor(readonly delay: number) {
-    super('Throttled')
+class Limited extends Error {}
+async function spotifyPost(
+  signal: AbortSignal,
+  endpoint: 'token' | 'append',
+  url: string,
+  init: RequestInit,
+) {
+  const incident = beginRequest(signal, 'Spotify', endpoint)
+  const res = await fetch(url, init).catch((error) => {
+    incident?.(null, 'network')
+    throw error
+  })
+  if (res.status === 429) {
+    const delay = retryDelay(res, endpoint === 'token' ? 60000 : 30000)
+    incident?.(res, (await quotaExceeded(res)) ? 'quota' : 'rate_limit', delay)
+    if (endpoint === 'token') throw new Limited()
+  } else if (!res.ok) {
+    incident?.(res, res.status >= 500 ? 'server' : [401, 403].includes(res.status) ? 'denied' : 'invalid')
   }
+  return res
 }
+
 async function refresh(box: string, signal: AbortSignal) {
   const grant = open(box)
-  const res = await fetch('https://accounts.spotify.com/api/token', {
+  const res = await spotifyPost(signal, 'token', 'https://accounts.spotify.com/api/token', {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
@@ -80,7 +98,6 @@ async function refresh(box: string, signal: AbortSignal) {
       client_id: grant.client,
     }),
   })
-  if (res.status === 429) throw new Limited(retryDelay(res, 60000))
   if (res.status >= 500) throw Error('Spotify unavailable')
   if (!res.ok) throw new Reconnect()
   const data = await res.json()
@@ -151,12 +168,16 @@ export const run = internalAction({
       seen: string[] | undefined
     let coverage: Doc<'dailySync'>['coverage']
     let preview: Doc<'dailySync'>['preview']
-    let denied = false
-    const stop = onOperation(({ outcome, delay, retry }) => {
-      if (!retry && ['rate_limit', 'quota', 'server'].includes(outcome) && delay)
-        retryAt = Math.max(retryAt, Date.now() + delay)
-      if (!retry && outcome === 'denied') denied = true
-    })
+    const stats = monitorSync(signal)
+    const mode = attempt
+      ? 'recovery'
+      : repair
+        ? repair.apply
+          ? 'apply'
+          : 'preview'
+        : manual
+          ? 'manual'
+          : 'daily'
     const checkpoint = async (change: { grant?: string; pending?: boolean }) => {
       if (
         !(await ctx.runMutation(internal.daily.checkpoint, {
@@ -290,19 +311,23 @@ export const run = internalAction({
         )
           return 'changed'
         await checkpoint({ pending: true })
-        const response = await fetch('https://api.spotify.com/v1/playlists/' + row.target + '/items', {
-          method: 'POST',
-          redirect: 'error',
-          signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-          headers: {
-            Authorization: 'Bearer ' + spotify.token,
-            'Content-Type': 'application/json',
+        const response = await spotifyPost(
+          signal,
+          'append',
+          'https://api.spotify.com/v1/playlists/' + row.target + '/items',
+          {
+            method: 'POST',
+            redirect: 'error',
+            signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+            headers: {
+              Authorization: 'Bearer ' + spotify.token,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              uris: picks.map((t) => 'spotify:track:' + t.id),
+            }),
           },
-          body: JSON.stringify({
-            uris: picks.map((t) => 'spotify:track:' + t.id),
-          }),
-        })
-        writeResult('Spotify', response)
+        )
         if (!response.ok) {
           if ([401, 403, 429].includes(response.status)) await checkpoint({ pending: false })
           throw Error('Append declined')
@@ -328,14 +353,17 @@ export const run = internalAction({
     try {
       outcome = await execute()
     } catch (error) {
-      if (error instanceof Limited) retryAt = Math.max(retryAt, Date.now() + error.delay)
+      retryAt = stats.retryAt
       outcome =
-        retryAt > Date.now() ? 'cooldown' : denied || error instanceof Reconnect ? 'reconnect' : 'failed'
-    } finally {
-      stop()
+        retryAt > Date.now()
+          ? 'cooldown'
+          : stats.denied || error instanceof Reconnect
+            ? 'reconnect'
+            : 'failed'
     }
     await ctx.runMutation(internal.daily.finish, {
       ...ticket,
+      run: { requests: stats.requests, incidents: stats.incidents, at: Date.now(), mode, outcome },
       ...(seen ? { seen } : {}),
       ...(coverage && (outcome !== 'cooldown' || preview) ? { coverage } : {}),
       ...(preview && (outcome === 'preview' || outcome === 'cooldown') ? { preview } : {}),
