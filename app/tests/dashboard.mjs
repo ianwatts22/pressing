@@ -177,7 +177,15 @@ try {
                 start,
                 state: i === 1 && reports.length === 2 ? 'reported' : states[i],
                 ...(i === 4 ? { audioLead: 'Moonlight – Night <i>mix</i>' } : {}),
-                ...(i === 1 ? { suggestion: 'Alternate title', url: otherUrl } : {}),
+                ...(i === 1
+                  ? {
+                      suggestion: 'Alternate title',
+                      url: otherUrl,
+                      audioLead: 'Alternate title',
+                      audioCheck: 'alternate',
+                    }
+                  : {}),
+                ...(i === 5 ? { audioCheck: 'miss' } : {}),
                 ...(i === 2 ? { suggestion: 'No source', url: 'https://else.example/' } : {}),
               })),
             },
@@ -330,6 +338,8 @@ try {
     'Tracklists agree',
   ])
   await expect(page.getByText('Audio lead · Moonlight – Night <i>mix</i>')).toBeVisible()
+  await expect(page.getByText('No audio match', { exact: true })).toBeVisible()
+  await expect(page.getByText('Audio supports the alternate credit · Alternate title')).toBeVisible()
   await expect(page.locator('ol li i')).toHaveCount(0)
   const lead = page.getByRole('link', { name: 'Alternate title' })
   await expect(lead).toHaveAttribute('href', otherUrl)

@@ -36,7 +36,7 @@ async function readPlan(path) {
   return plan
 }
 
-function schedule(frames, checks) {
+export function schedule(frames, checks) {
   const windows = []
   const skipped = []
   for (const { start, end: requestedEnd, reason, exclude = [] } of checks) {
@@ -55,7 +55,11 @@ function schedule(frames, checks) {
       const left = Math.max(0, Math.floor(offset) - from)
       segment.fill({ level: 0 }, left, Math.ceil(offset + seconds) - from)
     }
-    const [local] = adaptivePlan(segment, [[0, segment.length]], 1, seconds).offsets
+    // A late breakdown can already belong to the next track, especially on imprecise cue sheets.
+    const inset = Math.max(0, Math.floor((end - start) / 4) - 5)
+    const choose = (padding) =>
+      adaptivePlan(segment, [[padding, segment.length - padding]], 1, seconds).offsets[0]
+    const local = (end - start >= 60 ? choose(inset) : undefined) ?? choose(0)
     if (local === undefined)
       skipped.push({ start, reason: exclude.length ? 'no_fresh_window' : 'no_audible_window' })
     else windows.push({ start, end, reason, offset: from + local })

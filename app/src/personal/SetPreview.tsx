@@ -14,6 +14,13 @@ const verdictLabels = new Map([
   ['corroborated', 'Tracklists agree'],
 ])
 
+const audioLabels = {
+  alternate: 'Audio supports the alternate credit',
+  artistMismatch: 'Different artist detected',
+  partial: 'Possible layer or original',
+  miss: 'No audio match',
+}
+
 function SourceLinks({
   links,
   cached,
@@ -364,10 +371,24 @@ export function SetPreview() {
                           {label}
                         </small>
                       )}
-                      {verdict?.audioLead && !reported && <small>Audio lead · {verdict.audioLead}</small>}
+                      {!reported && verdict?.audioCheck === 'miss' && <small>{audioLabels.miss}</small>}
+                      {!reported && verdict?.audioLead && (
+                        <small>
+                          {verdict.audioCheck
+                            ? audioLabels[verdict.audioCheck]
+                            : verdict.state === 'supported'
+                              ? 'Detected'
+                              : 'Audio lead'}{' '}
+                          · {verdict.audioLead}
+                        </small>
+                      )}
                       {verdict?.lead && (
                         <small>
-                          Unverified lead ·{' '}
+                          {!reported &&
+                          (verdict.audioCheck === 'alternate' || (ask && verdict.state === 'supported'))
+                            ? 'Source'
+                            : 'Unverified lead'}{' '}
+                          ·{' '}
                           <a href={verdict.lead.url} target="_blank" rel="noreferrer">
                             {verdict.lead.title} <ArrowUpRight size={12} />
                           </a>
