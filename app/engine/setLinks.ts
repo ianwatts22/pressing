@@ -47,7 +47,7 @@ export function readSet(data: unknown) {
   const clean = (text: string | null | undefined) => text?.replace(/\s+/g, ' ').trim() || 'ID'
   return {
     byline: 'https://ryser.id/s/' + result.run_id,
-    title: result.title || 'DJ set',
+    title: result.title?.trim(),
     ...previewDjSet(
       result.tracks
         .map((t) => cueTime(Math.floor(t.start)) + ' ' + clean(t.artist) + ' – ' + clean(t.title))
@@ -116,7 +116,7 @@ export async function findCredits(input: string, signal: AbortSignal) {
       search,
       notice: notice + (match === undefined ? 'Directory unavailable.' : 'No tracklist found.'),
     }
-  return { result: { ...match, source: 'directory' as const }, notice, search }
+  return { result: { ...match, title: match.title || label, source: 'directory' as const }, notice, search }
 }
 
 // The scanner needs timing and gaps only. Leave source credits in this tab.
@@ -127,6 +127,7 @@ export function scanHints(data: ReturnType<typeof previewDjSet>) {
       (c) =>
         c.startSeconds === null ||
         !c.layers.length ||
+        c.layers.some((l) => !l.artist || !l.title) ||
         c.issues.some((i) => ['check_order', 'invalid_timestamp', 'orphan_layer', 'link'].includes(i)),
     )
   )

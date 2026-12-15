@@ -39,23 +39,21 @@ it('chooses one coherent comment and ignores prose, links, malformed rows and du
   const comment = (id: string, textDisplay: string) => ({
     snippet: { topLevelComment: { id, snippet: { textDisplay } } },
   })
-  request
-    .mockResolvedValueOnce(video())
-    .mockResolvedValueOnce(
-      Response.json({
-        items: [
-          comment('other', list),
-          comment(
-            'winner',
-            'hello\n' +
-              list +
-              '\n1:07:01 Someone - Three\n1:07:01 Duplicate - One\n1:08:00 link - https://example.com',
-          ),
-          comment('question', 'ID? 08:36'),
-          {},
-        ],
-      }),
-    )
+  request.mockResolvedValueOnce(video()).mockResolvedValueOnce(
+    Response.json({
+      items: [
+        comment('other', list),
+        comment(
+          'winner',
+          'hello\n' +
+            list +
+            '\n1:07:01 Someone - Three\n1:07:01 Duplicate - One\n1:08:00 link - https://example.com',
+        ),
+        comment('question', 'ID? 08:36'),
+        {},
+      ],
+    }),
+  )
   const result = await run()
   expect(request).toHaveBeenCalledTimes(2)
   expect(String(request.mock.calls[1]![0])).toContain('order=relevance')
@@ -80,4 +78,26 @@ it('falls back to the public directory if a public video has disabled comments',
   expect(fallback.search).toContain('1001tracklists')
   expect(fallback.notice).toContain('comments unavailable')
   expect(String(request.mock.calls[3]![0])).toContain('ryser.id')
+})
+
+it('keeps explicit unknown layers but does not export malformed rows as gaps', () => {
+  const parsed = timestampedCredits('00:00 Artist - Song\n01:00 Artist - Track w/ ID\n02:00 Artist - Last')
+  expect(parsed?.text).toContain('01:00 Artist - Track w/ ID - ID')
+  expect(scanHints(previewDjSet(parsed!.text))).toContain('0:01:00 ID - ID')
+  expect(scanHints(previewDjSet('00:00 Artist - Song\n01:00 credits here\n02:00 ID'))).toBeUndefined()
+})
+it('uses the verified video title for untitled directory entries', async () => {
+  request
+    .mockResolvedValueOnce(Response.json({ status: 'empty', title: 'My mix' }))
+    .mockResolvedValueOnce(
+      Response.json({
+        found: true,
+        run_id: '64a2e138-4520-43f4-91e7-198b5c216ee9',
+        title: null,
+        tracks: [{ start: 5 }],
+      }),
+    )
+  const found = await findCredits('https://youtu.be/' + videoId, new AbortController().signal)
+  expect(found.result?.title).toBe('My mix')
+  expect(found.search).toContain('My%20mix')
 })

@@ -165,3 +165,25 @@ test('one-hour benchmark with 120 BPM, 16-second crossfades and a short insert',
   assert.equal(limitedCoverage, segments)
   assert.equal(limited.maxRequests, 24)
 })
+
+test('a repeat cannot crowd out a short adjacent cue', () => {
+  const frames = Array.from({ length: 100 }, (_, i) => ({ bands: i < 80 ? [1, 0] : [0, 1], level: 900 }))
+  const plan = adaptivePlan(
+    frames,
+    [
+      [0, 90],
+      [90, 100],
+    ],
+    2,
+    10,
+  )
+  assert.deepEqual(plan.offsets, [35, 90])
+  assert.equal(plan.unsampledRanges, 0)
+})
+test('uses decoded audio length for compressed mixes', async (t) => {
+  const { file } = await fixture(t, 300, () => lead)
+  const { execFileSync } = await import('node:child_process')
+  execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-ar', '44100', '-c:a', 'aac', file + '.aac'])
+  const preview = await run([file + '.aac', '--adaptive'], {}, noUpload)
+  assert.equal(preview.duration, 300)
+})

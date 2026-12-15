@@ -1,3 +1,4 @@
+'use node'
 import { v } from 'convex/values'
 import { z } from 'zod'
 import { internalAction } from './_generated/server'

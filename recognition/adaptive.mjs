@@ -27,7 +27,7 @@ function feature(pcm, samples) {
   return { level, bands: bands.map((x) => Math.sqrt(x) / (level || 1)) }
 }
 
-export async function analyze(file, localOnly, duration) {
+export async function analyze(file, localOnly) {
   const child = spawn(
     'ffmpeg',
     [
@@ -55,7 +55,7 @@ export async function analyze(file, localOnly, duration) {
     for await (const chunk of child.stdout) {
       buffer = Buffer.concat([buffer, chunk])
       while (buffer.length >= frameBytes) {
-        if (frames.length >= Math.ceil(duration)) throw Error('Unexpected audio length. No clips sent.')
+        if (frames.length >= 86400) throw Error('Recording exceeds 24 hours. No clips sent.')
         frames.push(feature(buffer, samples))
         buffer = buffer.subarray(frameBytes)
       }
@@ -63,8 +63,8 @@ export async function analyze(file, localOnly, duration) {
   }
   try {
     const [[status]] = await Promise.all([once(child, 'close'), read()])
-    if (status !== 0 || frames.length < Math.floor(duration))
-      throw Error('Could not decode the complete recording. No clips sent.')
+    if (frames.length === 86400 && buffer.length) throw Error('Recording exceeds 24 hours. No clips sent.')
+    if (status !== 0) throw Error('Could not decode the complete recording. No clips sent.')
     return frames
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill()
@@ -77,8 +77,7 @@ export async function unknownRanges(path, duration) {
   if (!info.isFile() || info.size > 1024 * 1024) throw Error('Choose a local cue list up to 1 MiB.')
   const { previewDjSet } = await import('../app/engine/djTracklist.ts')
   const text = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(path))
-  const lines = text.split(/\r\n?|\n/)
-  const { cues } = previewDjSet(text)
+  const { cues } = previewDjSet(text, { normalizeMarkers: true })
   if (!cues.length) throw Error('The cue list is empty.')
   const ranges = []
   for (const [i, cue] of cues.entries()) {
@@ -86,8 +85,8 @@ export async function unknownRanges(path, duration) {
     if (
       start === null ||
       start >= duration ||
-      (!cue.layers[0]?.artist &&
-        !/\s+(?:id\d*|unknown|unidentified|tba|tbd|\?+)\s*$/i.test(lines[cue.line - 1])) ||
+      !cue.layers.length ||
+      cue.layers.some((layer) => !layer.artist || !layer.title) ||
       cue.issues.some((x) => !['unknown', 'layered', 'unreleased'].includes(x))
     )
       throw Error(`Check the timestamp or track on cue line ${cue.line}. No clips sent.`)
@@ -165,22 +164,35 @@ export function adaptivePlan(frames, ranges, budget, seconds) {
         const edge = (j) => cuts[k - 1] + Math.floor((j * length) / n)
         for (let j = 0; j < n; j++) {
           const offset = representative(frames, edge(j), edge(j + 1), seconds)
-          if (!candidates.length || offset - candidates.at(-1) >= minSpacing) candidates.push(offset)
+          candidates.push(offset)
         }
       }
     }
-    const count = candidates.length - before
-    if (count) firstPass.push(candidates[before + Math.floor(count / 2)])
+    // The earliest feasible window leaves the most room for the next cue.
+    const first = candidates
+      .slice(before)
+      .find((x) => !firstPass.length || x - firstPass.at(-1) >= minSpacing)
+    if (first !== undefined) firstPass.push(first)
   }
-  // Prefer coverage of distinct unknown cues before extra checks on a long one.
-  let offsets = candidates
-  if (candidates.length > budget) {
-    if (firstPass.length >= budget || ranges.length === 1) {
-      offsets = spread(ranges.length === 1 ? candidates : firstPass, budget)
-    } else {
+  const spaced = []
+  let next = 0
+  for (const x of candidates) {
+    if (x === firstPass[next]) next++
+    else if (
+      (spaced.length && x - spaced.at(-1) < minSpacing) ||
+      (next < firstPass.length && firstPass[next] - x < minSpacing)
+    )
+      continue
+    spaced.push(x)
+  }
+  let offsets = spaced
+  if (spaced.length > budget) {
+    if (ranges.length === 1) offsets = spread(spaced, budget)
+    else if (firstPass.length >= budget) offsets = spread(firstPass, budget)
+    else {
       const used = new Set(firstPass)
       const extras = spread(
-        candidates.filter((x) => !used.has(x)),
+        spaced.filter((x) => !used.has(x)),
         budget - used.size,
       )
       offsets = [...firstPass, ...extras].sort((a, b) => a - b)
@@ -188,7 +200,7 @@ export function adaptivePlan(frames, ranges, budget, seconds) {
   }
   return {
     offsets,
-    skippedForBudget: candidates.length - offsets.length,
+    skippedForBudget: spaced.length - offsets.length,
     unsampledRanges: ranges.length - Math.min(firstPass.length, budget),
   }
 }

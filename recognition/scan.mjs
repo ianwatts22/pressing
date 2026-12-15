@@ -21,8 +21,7 @@ export function plan(duration, stride = 45) {
   if (!Number.isFinite(duration) || duration < seconds || duration > 86400) {
     throw Error('Choose a local recording between 10 seconds and 24 hours long.')
   }
-  if (!Number.isInteger(stride) || stride < 10 || stride > 300)
-    throw Error('Stride must be 10–300 seconds.')
+  if (!Number.isInteger(stride) || stride < 10 || stride > 300) throw Error('Stride must be 10–300 seconds.')
   const offsets = []
   for (let offset = 0; offset + seconds <= duration; offset += stride) offsets.push(offset)
   return offsets
@@ -146,12 +145,19 @@ export async function run(args, env, request = fetch) {
     throw Error('Provide a positive integer --budget before sending clips.')
   const file = resolve(positionals[0])
   if (!(await stat(file)).isFile()) throw Error('Choose a regular local recording.')
-  const { stdout } = await exec(
-    'ffprobe',
-    [...localOnly, '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file],
-    { timeout: 30000 },
-  )
-  const duration = Number(stdout.trim())
+  // Container duration can be a bitrate estimate. Plan only within decoded whole seconds.
+  const frames = values.adaptive ? await analyze(file, localOnly) : null
+  const duration = frames
+    ? frames.length
+    : Number(
+        (
+          await exec(
+            'ffprobe',
+            [...localOnly, '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file],
+            { timeout: 30000 },
+          )
+        ).stdout.trim(),
+      )
   const stride = Number(values.stride ?? 45)
   let offsets = plan(duration, stride)
   let strategy = { stride }
@@ -159,7 +165,6 @@ export async function run(args, env, request = fetch) {
     const limit = values.budget === undefined ? offsets.length : Math.min(budget, offsets.length)
     const ranges = await unknownRanges(values.cues, duration)
     if (!ranges.length) throw Error('No unknown cues to check. No clips sent.')
-    const frames = await analyze(file, localOnly, duration)
     const result = adaptivePlan(frames, ranges, limit, seconds)
     offsets = result.offsets
     if (!offsets.length) throw Error('No complete audible windows were found. No clips sent.')

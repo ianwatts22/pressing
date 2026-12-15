@@ -1,4 +1,4 @@
-import { previewDjSet } from './djTracklist'
+import { normalizeLayer, previewDjSet } from './djTracklist'
 
 export type VideoCredits = {
   status: 'description' | 'comment' | 'empty' | 'unavailable' | 'commentsUnavailable' | 'notPublic'
@@ -18,7 +18,13 @@ export function timestampedCredits(raw: string) {
     if (!parts) continue
     const label = parts[2]!.trim()
     if (label.length > 400 || /https?:\/\/|www\.|@/i.test(label)) continue
-    const candidate = parts[1] + ' ' + (/^(?:ID(?:\s*\d+)?|unknown|\?+)$/i.test(label) ? 'ID - ID' : label)
+    const candidate =
+      parts[1] +
+      ' ' +
+      label
+        .split(/\s+w\/\s+/i)
+        .map(normalizeLayer)
+        .join(' w/ ')
     const cue = previewDjSet(candidate).cues[0]
     if (!cue || cue.startSeconds === null || cue.startSeconds <= previous || cue.startSeconds >= 86400)
       continue

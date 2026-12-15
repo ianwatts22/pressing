@@ -18,7 +18,7 @@ export function SetPreview() {
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const url = setLink(input)
-  const data = paste.trim() ? previewDjSet(paste) : result
+  const data = paste.trim() ? previewDjSet(paste, { normalizeMarkers: true }) : result
   const hints = data && scanHints(data)
   async function find() {
     if (!url || busy || paste.trim() || result) return
