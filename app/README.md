@@ -115,3 +115,18 @@ Run `pnpm exec vitest run evals/djSets.test.ts tests/djEvidence.test.ts tests/ex
 The benchmark reports estimated marginal recognition cost per set, eligible track section and hour of recorded audio. The aggregate divides summed costs by total sections and total seconds, including sets needing no checks. Each planned check assumes one 10-second request at [AudD](https://audd.io/pricing/) ($5 per 1,000) or [ACRCloud](https://console.acrcloud.com/avr?region=us-west-2#/pricing) ($3 per 1,000 plus 80% for the Music bucket). These are scenarios, excluding subscriptions, extra metadata, retries and discounts. The benchmark itself sends no audio.
 
 For gaps, export scan timestamps and use a time-aligned recording you have permission to analyze. From the repository's recognition directory, run `node scan.mjs ./private/set.wav --adaptive --budget 24 --cues ./private/scan-cues.txt` to [preview sample locations](../recognition/README.md). The page never downloads or uploads audio.
+
+### AudD verification
+
+Only the internal Convex action `audd:identify` reads `AUDD_API_TOKEN`. It accepts ten-second WAV clips from the private CLI. Only the offset and returned artist and title (or no-match) stay with the expiring set. A lead cannot publish or edit a playlist. The standard response supplies no confidence score. Compare against the existing credit and keep unidentified edits and overlays open.
+
+With the private launcher, look up the set first. Use local audio you have permission to process, named VIDEO_ID.webm. From app/ run the following for the fixed pilot. Omit --send for an offline preview. Run each group once and inspect the controls before continuing.
+
+```sh
+node ../recognition/audd.mjs DIRECTORY evals/djPilot.json --group control
+node ../recognition/audd.mjs DIRECTORY evals/djPilot.json --group control --send --budget 3
+node ../recognition/audd.mjs DIRECTORY evals/djPilot.json --group conflict --send --budget 3
+node ../recognition/audd.mjs DIRECTORY evals/djPilot.json --group unknown --send --budget 6
+```
+
+For a different set use the JSON preview from `verify.mjs` instead of the pilot file and omit --group. The CLI uses your Convex CLI login and targets production only with --send. Audio is a base64 argument to a local subprocess. Run on a trusted Mac. The budget limits one invocation. A provider failure stops the batch and may still consume a request. Refresh the plan after reporting a mismatch.

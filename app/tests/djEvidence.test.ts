@@ -171,3 +171,135 @@ it('refreshes older analysis once while retaining user reports', async () => {
   expect((await lookup()).evidence!.checks[0]?.reason).toBe('reported')
   expect(stub).toHaveBeenCalledTimes(4)
 })
+const wav = Buffer.concat([
+  Buffer.from(
+    '5249464624e2040057415645666d74201000000001000100803e0000007d0000020010006461746100e20400',
+    'hex',
+  ),
+  Buffer.alloc(320000),
+]).toString('base64')
+async function audioSetup() {
+  const { t, lookup } = setup()
+  vi.stubEnv('AUDD_API_TOKEN', 'fake-audd')
+  stub.mockResolvedValueOnce(video()).mockResolvedValueOnce(mcp())
+  const { revision } = (await lookup()).evidence!
+  const input = { videoId, revision, start: 60, offset: 70, control: false, wav }
+  const read = async () =>
+    JSON.parse((await t.query(internal.djData.currentPlan, { videoId }))!) as VideoCredits
+  return {
+    t,
+    input,
+    read,
+    send: (args: Partial<typeof input> = {}) => t.action(internal.audd.identify, { ...input, ...args }),
+  }
+}
+it('sends a single bounded WAV to AudD, caches the match and never saves audio, scores or tokens', async () => {
+  const { t, read, send } = await audioSetup()
+  const match = { artist: 'B', title: 'Two' }
+  stub.mockImplementationOnce(async (url, options) => {
+    expect(url).toBe('https://api.audd.io/')
+    const form = options!.body as FormData
+    expect(form.get('api_token')).toBe('fake-audd')
+    expect((form.get('file') as Blob).size).toBe(320044)
+    return Response.json({ status: 'success', result: { ...match, album: 'skip extra fields' } })
+  })
+  expect(await send()).toEqual({ status: 'checked', match, cached: false })
+  expect(await send()).toEqual({ status: 'checked', match, cached: true })
+  expect(stub).toHaveBeenCalledTimes(3)
+  const stored = await t.run((ctx) => ctx.db.query('djSets').unique())
+  expect(stored?.sheet).not.toMatch(/fake-audd|UklGR|skip extra fields|"score"/)
+  expect((await read()).evidence?.verdicts[1]).toMatchObject({ state: 'supported', audioLead: 'B – Two' })
+})
+it('does not bill for a missing key, malformed audio, stale plan, unplanned cue, concurrent request or cut shorter than 30 seconds', async () => {
+  const { t, input, send } = await audioSetup()
+  vi.stubEnv('AUDD_API_TOKEN', '')
+  await expect(send()).rejects.toThrow(/configured/)
+  vi.stubEnv('AUDD_API_TOKEN', 'fake-audd')
+  for (const change of [
+    { revision: 'stale' },
+    { wav: 'invalid' },
+    { wav: 'A'.repeat(wav.length) },
+    { offset: 62 },
+    { start: 0, offset: 20 },
+    { control: true },
+  ]) {
+    await expect(send(change)).rejects.toThrow()
+  }
+  const { wav: _, ...cue } = input
+  await t.mutation(internal.djData.beginAudio, cue)
+  await expect(send()).rejects.toThrow(/progress/)
+  expect(stub).toHaveBeenCalledTimes(2)
+})
+it('caches a no-match, retains ambiguous cues and does not manufacture a winner', async () => {
+  const { send, read } = await audioSetup()
+  stub.mockResolvedValueOnce(Response.json({ status: 'success', result: null }))
+  expect(await send()).toMatchObject({ match: null, cached: false })
+  expect(await send()).toMatchObject({ match: null, cached: true })
+  expect((await read()).evidence?.verdicts[1]?.state).toBe('candidate')
+  expect((await read()).evidence?.checks).toEqual([])
+})
+it('allows an explicit control and preserves a version disagreement', async () => {
+  const { send, read } = await audioSetup()
+  stub.mockResolvedValueOnce(
+    Response.json({ status: 'success', result: { artist: 'A', title: 'Song (Remix)' } }),
+  )
+  expect(await send({ control: true, start: 0, offset: 10 })).toMatchObject({ status: 'checked' })
+  expect((await read()).evidence?.verdicts[0]).toMatchObject({
+    state: 'conflict',
+    audioLead: 'A – Song (Remix)',
+  })
+})
+it.each([
+  [429, 'limited'],
+  [500, 'unavailable'],
+  [401, 'credentials'],
+  [200, 'rejected'],
+] as const)('does not store a negative result on provider error %s', async (code, status) => {
+  const { send, read } = await audioSetup()
+  stub.mockResolvedValueOnce(
+    Response.json({ status: 'error', error: { message: 'do not print' } }, { status: code }),
+  )
+  expect(await send()).toEqual({ status })
+  expect(stub).toHaveBeenCalledTimes(3)
+  expect((await read()).evidence!.checks).toHaveLength(1)
+})
+it('keeps a reported remix unresolved when audio returns only the original', () => {
+  const a = assess('00:00 B - Two (ID Remix)', [], 90)
+  const result = planChecks(a, 1, [], [{ start: 0, offset: 20, artist: 'B', title: 'Two', provider: 'audd' }])
+  expect(result.verdicts[0]).toMatchObject({ state: 'unresolved', audioLead: 'B – Two' })
+})
+
+it('checks every window including controls before billing any of them', async () => {
+  const { t, input } = await audioSetup()
+  const args = {
+    videoId,
+    cues: [
+      { start: 60, offset: 70, control: false },
+      { start: 0, offset: 10, control: true },
+    ],
+  }
+  expect(await t.query(internal.djData.previewAudio, args)).toBe(input.revision)
+  args.cues[1]!.offset = 56
+  await expect(t.query(internal.djData.previewAudio, args)).rejects.toThrow(/window/)
+  expect(stub).toHaveBeenCalledTimes(2)
+})
+it('protects a pending check from reports and delayed completions', async () => {
+  const { t, input } = await audioSetup()
+  const { wav: _, ...cue } = input
+  const first = await t.mutation(internal.djData.beginAudio, cue)
+  if (first.cached) throw Error()
+  expect(await t.mutation(internal.djData.report, { videoId, revision: cue.revision, start: 0 })).toEqual({
+    ok: false,
+  })
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(first.until + 1)
+  try {
+    const second = await t.mutation(internal.djData.beginAudio, cue)
+    if (second.cached) throw Error()
+    await expect(
+      t.mutation(internal.djData.finishAudio, { ...cue, until: first.until, result: null }),
+    ).rejects.toThrow(/expired/)
+    await t.mutation(internal.djData.finishAudio, { ...cue, until: second.until, result: null })
+  } finally {
+    clock.mockRestore()
+  }
+})

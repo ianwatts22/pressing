@@ -46,7 +46,7 @@ export function wav(pcm) {
   return data
 }
 
-async function clipAt(file, offset) {
+export async function clipAt(file, offset) {
   const { stdout } = await exec(
     'ffmpeg',
     [

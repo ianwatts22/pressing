@@ -1,0 +1,77 @@
+[
+  {
+    "group": "control",
+    "videoId": "GurCwHSSxRg",
+    "start": 0,
+    "offset": 62,
+    "expected": "Tchami — Adieu, PT. II"
+  },
+  {
+    "group": "control",
+    "videoId": "c0-hvjV2A5Y",
+    "start": 90,
+    "offset": 218,
+    "expected": "Fred again.. — Kammy (like I do)"
+  },
+  {
+    "group": "control",
+    "videoId": "d84kefovCnE",
+    "start": 60,
+    "offset": 127,
+    "expected": "Oppidan — DARWIN"
+  },
+  {
+    "group": "conflict",
+    "videoId": "3-ELBiUkUWc",
+    "start": 252,
+    "offset": 290
+  },
+  {
+    "group": "conflict",
+    "videoId": "c0-hvjV2A5Y",
+    "start": 1309,
+    "offset": 1398
+  },
+  {
+    "group": "conflict",
+    "videoId": "GurCwHSSxRg",
+    "start": 2150,
+    "offset": 2216
+  },
+  {
+    "group": "unknown",
+    "videoId": "3-ELBiUkUWc",
+    "start": 1656,
+    "offset": 1765
+  },
+  {
+    "group": "unknown",
+    "videoId": "c0-hvjV2A5Y",
+    "start": 2823,
+    "offset": 2919
+  },
+  {
+    "group": "unknown",
+    "videoId": "v319jxyL_80",
+    "start": 228,
+    "offset": 315
+  },
+  {
+    "group": "unknown",
+    "videoId": "d84kefovCnE",
+    "start": 195,
+    "offset": 287
+  },
+  {
+    "group": "unknown",
+    "videoId": "d84kefovCnE",
+    "start": 1065,
+    "offset": 1115
+  },
+  {
+    "group": "unknown",
+    "videoId": "d84kefovCnE",
+    "start": 4950,
+    "offset": 5042
+  }
+]
