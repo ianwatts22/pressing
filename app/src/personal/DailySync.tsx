@@ -130,7 +130,7 @@ export function DailySync({
     if (compact && state !== undefined) compact(state ? { target: state.target, retryAt } : null)
   }, [compact, state, retryAt])
   const last = state?.recentRuns?.[0]
-  const incident = last?.incidents.find((i) => !i.retry && i.at + i.delayMs === state?.retryAt)
+  const incident = last?.incidents.find((i) => !i.retry && i.at + i.delayMs === retryAt)
   const next = new Date()
   next.setUTCHours(16, 0, 0, 0)
   if (next.getTime() <= Date.now()) next.setUTCDate(next.getUTCDate() + 1)
@@ -144,13 +144,12 @@ export function DailySync({
         clearTimeout(timer)
         show(result)
         const now = Date.now()
+        const resets = [result?.retryAt, result?.budgetResetAt, result?.spotifyPauseUntil].filter(
+          (at) => at > now,
+        )
+        if (result?.recoveryAt) resets.push(Math.max(now + 4900, result.recoveryAt + 900))
         if (result?.running) timer = setTimeout(poll, 2500)
-        else if (result?.recoveryAt)
-          timer = setTimeout(poll, Math.max(5000, Math.min(86400000, result.recoveryAt - Date.now() + 1000)))
-        else if (result?.retryAt > now || result?.budgetResetAt > now || result?.spotifyPauseUntil > now) {
-          const resets = [result.retryAt, result.budgetResetAt, result.spotifyPauseUntil].filter(
-            (at) => at > now,
-          )
+        else if (resets.length) {
           timer = setTimeout(poll, Math.min(86400000, Math.min(...resets) - now + 100))
         } else if (result?.enabled) {
           const nextRun = new Date()
@@ -426,6 +425,8 @@ export function DailySync({
                       's'}{' '}
                   ·{' '}
                 </>
+              ) : state.spotifyPauseUntil === retryAt ? (
+                'Shared Spotify pause · '
               ) : (
                 'Provider details unavailable for this run. '
               )}

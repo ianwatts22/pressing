@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { eligibleForSuggestion, plan } from './matcher'
 import { parseTracks } from './import'
 import { choosePlaylistSync, matchNewTracks } from './sync'
 
@@ -196,6 +197,7 @@ it.each([
   expect(choosePlaylistSync(apple('Nova', title), [destination])).toBeUndefined()
 })
 it.each([
+  [['Nova', 'Luna'], 'Orbit (feat. Mira)', 'Collaborator credits differ'],
   [['Echo', 'Mira'], 'Orbit', 'Lead artist differs'],
   [['Nova', 'Echo'], 'Orbit', 'Featured artist credits differ'],
   [['Nova', 'Mira'], 'Another', 'Title and track credits differ'],
@@ -230,3 +232,26 @@ it.each([
     request.mockRestore()
   }
 })
+
+it.each(['Orbit - feat. Mira', 'Orbit (feat. Mira)'])(
+  'never auto-suggests a missing guest on %s',
+  (title) => {
+    const song = { ...apple('Nova', title), explicit: false }
+    const missing = spotify(['Nova'], 'Orbit')
+    for (const [a, b] of [
+      [song, missing],
+      [missing, song],
+    ] as const) {
+      expect(eligibleForSuggestion(a, b)).toBe(false)
+      expect(
+        plan({
+          scope: ['demo', 'Apple Music', 'Spotify', 'US'],
+          name: 'night',
+          source: [a],
+          destination: [b],
+        })[0]?.state,
+      ).toBe('review')
+    }
+    expect(eligibleForSuggestion(song, destination)).toBe(true)
+  },
+)

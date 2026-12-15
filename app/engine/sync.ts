@@ -7,6 +7,7 @@ import {
   isCompilation,
   compareCatalogRelease,
   featureMarker,
+  featureCredits,
   sameFeature,
   songCredits,
 } from './matcher'
@@ -74,7 +75,14 @@ function creditIssue(source: Track, target: Track) {
   const leads = [source, target].map((t) => artistKey(t.artist.split(featureMarker)[0]!).split(';')[0])
   if (leads[0] !== leads[1]) return 'Lead artist differs'
   if (a.title !== b.title) return 'Title and track credits differ'
-  if (sameFeature(source, target) === false) return 'Featured artist credits differ'
+  const left = featureCredits(source, true)
+  const right = featureCredits(target, true)
+  if (left.declared !== right.declared) {
+    const guests = (left.declared || right.declared).split(';')
+    const other = left.declared ? right : left
+    if (other.declared || !guests.every((name) => other.others.includes(name)))
+      return 'Featured artist credits differ'
+  }
   return 'Collaborator credits differ'
 }
 

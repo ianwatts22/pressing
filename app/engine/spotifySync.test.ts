@@ -457,3 +457,18 @@ it('reuses empty searches only within the same run and keeps distinct fallback q
     'track:other artist:artist',
   ])
 })
+
+it('shares a rejected write cooldown without attempting another append', async () => {
+  const { posts } = mock(
+    me,
+    listed,
+    page([]),
+    new Response(null, { status: 429, headers: { 'Retry-After': '72' } }),
+  )
+  const attempt = signal()
+  const block = vi.fn(async (_ms: number) => {})
+  governSearch(attempt, { claim: async () => ({ ok: true }), block })
+  await expect(appendPlaylistSync('fixture', existing, [song(2)], attempt)).rejects.toThrow(/limited writes/)
+  expect(posts()).toHaveLength(1)
+  expect(block).toHaveBeenCalledWith(72000)
+})

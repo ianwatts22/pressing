@@ -1,4 +1,5 @@
-import { checkWrite, writeResult, report } from './operations'
+import { pauseSearch } from './searchGate'
+import { checkWrite, writeResult, report, retryDelay } from './operations'
 import { z } from 'zod'
 import { rankReleases } from './releases'
 import { parseTracks } from './import'
@@ -284,8 +285,10 @@ async function post(
       throw Error('Spotify denied the playlist permission. Reconnect and preview again.')
     throw Error('Spotify refused this playlist write (403). Check account access and playlist permissions.')
   }
-  if (response.status === 429)
+  if (response.status === 429) {
+    await pauseSearch(signal, retryDelay(response, 30000))
     throw Error('Spotify limited writes. Wait and refresh the playlist before trying again.')
+  }
   if (!response.ok) throw Error(uncertain)
   return response
 }
@@ -343,6 +346,7 @@ async function publishDetails(
       throw Error(failure)
     })
     writeResult('Spotify', response)
+    if (response.status === 429) await pauseSearch(signal, retryDelay(response, 30000))
     if (!response.ok) throw Error(failure)
   }
   if (edits.description) {
