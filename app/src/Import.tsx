@@ -16,6 +16,7 @@ export function Import({
   reset: () => void
 }) {
   const [error, setError] = useState('')
+  const [hasDestination, setHasDestination] = useState(false)
   const [busy, setBusy] = useState(false)
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -47,16 +48,19 @@ export function Import({
         failure = 'validation'
         destination = parseTracks(decoded, data.has('library') ? 'library' : 'catalog')
       }
-      const name = current?.name ?? (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
+      const name =
+        current?.name ?? (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
       open({
         name,
         source,
         destination,
         scope: [
-          current?.scope[0].startsWith('received/') ? current.scope[0] : 'local/' + (str('profile') || 'Personal'),
+          current?.scope[0].startsWith('received/')
+            ? current.scope[0]
+            : 'local/' + (str('profile') || 'Personal'),
           current?.scope[1] ?? str('from'),
-          str('to'),
-          str('market').toUpperCase(),
+          str('to') || 'Apple Music',
+          str('market').toUpperCase() || 'US',
         ],
       })
       capture('playlist_imported', {
@@ -92,9 +96,11 @@ export function Import({
               <label>
                 From
                 <select name="from" defaultValue="DJ set">
-                  {['DJ set', 'Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music', 'Tracklist'].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
+                  {['DJ set', 'Spotify', 'Apple Music', 'SoundCloud', 'YouTube Music', 'Tracklist'].map(
+                    (s) => (
+                      <option key={s}>{s}</option>
+                    ),
+                  )}
                 </select>
               </label>
             </div>
@@ -102,45 +108,62 @@ export function Import({
               Paste a tracklist
               <textarea
                 name="set"
-                rows={4}
+                rows={3}
                 placeholder={'00:00 Air - All I Need\n04:11 Solange - Losing You\n08:20 Masego - Tadow'}
               />
             </label>
             <label>
-              Or choose a playlist export
+              Or upload a playlist file
               <input type="file" name="source" accept=".json,.csv,.tsv,.txt" />
             </label>
-            <p>One artist and title per line, or a CSV, JSON or text export. Timestamps are optional.</p>
+            <p>CSV, TSV, JSON or text · Timestamps optional</p>
           </>
         )}
         <label>
-          Destination library {current ? '' : '(optional)'}
-          <input type="file" name="destination" required={!!current} accept=".json,.csv,.tsv,.txt" />
+          Compare with a library {current ? '' : '(optional)'}
+          <input
+            type="file"
+            onChange={(e) => setHasDestination(!!e.target.files?.length)}
+            name="destination"
+            required={!!current}
+            accept=".json,.csv,.tsv,.txt"
+          />
         </label>
-        <div className="pair">
-          <label>
-            Match to
-            <select name="to" defaultValue={current?.scope[2] ?? 'Apple Music'}>
-              {services.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Storefront
-            <input name="market" pattern="[a-zA-Z]{2}" defaultValue="US" maxLength={2} required />
-          </label>
-        </div>
-        <label className="check">
-          <input type="checkbox" name="library" defaultChecked />
-          All destination tracks are in my library
-        </label>
+        {(current || hasDestination) && (
+          <>
+            <div className="pair">
+              <label>
+                Match to
+                <select name="to" defaultValue={current?.scope[2] ?? 'Apple Music'}>
+                  {services.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Storefront
+                <input
+                  name="market"
+
+                  pattern="[a-zA-Z]{2}"
+                  defaultValue="US"
+                  maxLength={2}
+                  required
+                />
+              </label>
+            </div>
+            <label className="check">
+              <input type="checkbox" name="library" defaultChecked />
+              All tracks in this file are in my library
+            </label>
+          </>
+        )}
         <details>
-          <summary>Match preferences and file format</summary>
+          <summary>File format & preferences</summary>
           <p>
             Include title and artist, plus album, ID, ISRC, duration and content rating where possible. For DJ
-            suggestions add a playlists column with names separated by |. For mixed catalogs uncheck the box and include
-            library and inPlaylist flags.
+            suggestions add a playlists column with names separated by |. For mixed catalogs uncheck the box
+            and include library and inPlaylist flags.
           </p>
           <label>
             Local profile
@@ -150,10 +173,10 @@ export function Import({
             Forget all match choices
           </button>
         </details>
-        <p>Files stay on this device. Your browser saves match choices. Sharing is a separate step.</p>
+        <p>Files and match choices stay in this browser.</p>
         {error && <p role="alert">{error}</p>}
         <button disabled={busy} className="primary">
-          {busy ? 'Reading…' : current ? 'Compare tracks' : 'Open playlist'}
+          {busy ? 'Reading…' : current || hasDestination ? 'Compare tracks' : 'Open playlist'}
         </button>
       </form>
     </Modal>

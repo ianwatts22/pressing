@@ -2,7 +2,9 @@
 
 [Open Pass the Set](https://passtheset.vercel.app/) · [Try the DJ set](https://passtheset.vercel.app/studio?demo=dj)
 
-Share a set with someone who uses a different music service. They can find the songs, compare them with their own library, and catch wrong releases before making a playlist. No login is required.
+Compare two playlist exports, find tracks already in your library and review uncertain releases. [Try the studio](https://passtheset.vercel.app/studio) with sample tracks or choose **New playlist** to use your own files. The public studio exports a plan and never changes your accounts.
+
+The [private dashboard](app/README.md) also has a [SoundCloud playlist preview](app/SOUNDCLOUD.md) that stays disabled pending provider approval.
 
 ## Send a set
 

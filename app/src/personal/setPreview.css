@@ -1,42 +1,35 @@
 .setPreview {
-  max-width: 770px;
-  margin: auto;
   overflow-wrap: anywhere;
 }
-.setPreview .tag {
-  margin-top: 42px;
-}
 .setPreview h1 {
-  font-size: clamp(42px, 7vw, 76px);
-  margin: 10px 0 32px;
+  margin: 32px 0 24px;
 }
-.setPreview form,
+.setPreview form {
+  padding-bottom: 20px;
+}
 .setPreview details {
-  padding: 20px;
-  background: #fffef8;
-  border: 1px solid #d8d9cd;
-  border-radius: 14px;
-  margin-bottom: 12px;
+  border-block: 1px solid var(--edge);
+  margin-top: 0;
+  padding: 15px 0;
 }
 .setPreview label,
 .setPreview summary {
-  font-size: 17px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 590;
   cursor: pointer;
 }
 .setPreview form p,
 .setPreview small {
   display: block;
-  color: #585b53;
-  font-size: 14px;
-  line-height: 1.5;
-  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 5px 0 0;
 }
 .setInput,
 .cueFilters {
   display: flex;
   gap: 8px;
-  margin: 12px 0;
+  margin: 10px 0;
   flex-wrap: wrap;
 }
 .setPreview textarea,
@@ -44,20 +37,19 @@
   min-width: 0;
   width: 100%;
   flex: 1 1 190px;
-  background: #f7f7ee;
+  background: #fffefa;
   color: inherit;
-  font: inherit;
-  border-radius: 8px;
-  padding: 13px;
-  border: 1px solid #c9c9bc;
+  border-radius: 9px;
+  padding: 12px;
+  border: 1px solid #d5d5cb;
 }
 .setPreview textarea {
-  margin-top: 15px;
+  margin-top: 14px;
+  font: 14px/1.6 var(--mono);
+  resize: vertical;
 }
 .setPreview h2 {
-  margin: 32px 0 8px;
-  font-size: 26px;
-  letter-spacing: -0.04em;
+  margin: 26px 0 10px;
 }
 .setPreview ol {
   list-style: none;
@@ -65,27 +57,33 @@
 }
 .setPreview li {
   display: grid;
-  grid-template-columns: 70px 1fr auto;
-  gap: 9px;
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  gap: 10px;
   align-items: center;
-  border-top: 1px solid #c9c9bc;
-  padding: 14px 0;
+  border-top: 1px solid var(--edge);
+  padding: 13px 0;
+  font-size: 15px;
 }
 .setPreview li > a {
-  font: 600 14px monospace;
+  font: 550 13px var(--mono);
+  text-decoration: none;
 }
-.setPreview button {
-  padding: 11px 14px;
-  font-size: 15px;
-  justify-content: center;
+.setPreview li > a svg {
+  vertical-align: middle;
 }
-.setPreview button[aria-pressed='false'] {
-  background: transparent;
-  color: inherit;
+.setPreview li button {
+  padding: 8px;
+  font-size: 13px;
+}
+.setPreview .cueFilters button {
+  padding: 7px 13px;
+  border-radius: 99px;
+  min-height: 36px;
+  font-size: 13px;
 }
 @media (max-width: 520px) {
   .setPreview li {
-    grid-template-columns: 64px 1fr;
+    grid-template-columns: 55px minmax(0, 1fr);
   }
   .setPreview li button {
     grid-column: 2;

@@ -1,8 +1,14 @@
 import { chromium, expect } from '@playwright/test'
+import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 
+const build = process.env.MOCK_BUILD
 const browser = await chromium.launch(
-  process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {},
+  process.env.BROWSER_PATH
+    ? { executablePath: process.env.BROWSER_PATH }
+    : process.env.CHROME_CHANNEL
+      ? { channel: process.env.CHROME_CHANNEL }
+      : {},
 )
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
@@ -149,6 +155,15 @@ try {
         return ok({ result: preference })
       }
       if (url.pathname === '/config') return ok({ clientId: 'test', developer: 'mock' })
+      if (build) {
+        if (url.pathname === '/' || url.pathname === '/auth/spotify/callback')
+          return route.fulfill({
+            path: join(build, 'index.html'),
+            headers: { 'Referrer-Policy': 'strict-origin' },
+          })
+        if (url.pathname.startsWith('/assets/')) return route.fulfill({ path: join(build, url.pathname) })
+        return route.abort()
+      }
       return route.continue()
     }
     if (url.hostname === 'accounts.spotify.com') {
@@ -157,6 +172,11 @@ try {
         expect(q.get('scope')).toBe(scope)
         expect(q.get('code_challenge_method')).toBe('S256')
         challenge = q.get('code_challenge')
+        if (build)
+          return route.fulfill({
+            contentType: 'text/html',
+            body: `<script>location.assign(${JSON.stringify(base + '/auth/spotify/callback?code=fake&state=' + q.get('state'))})</script>`,
+          })
         return route.fulfill({
           status: 302,
           headers: { location: q.get('redirect_uri') + '?code=fake&state=' + q.get('state') },
@@ -217,7 +237,7 @@ try {
     })
   })
   const callback = await page.goto(base + '/auth/spotify/callback?state=wrong&code=mock&releases=1')
-  expect(callback.headers()['referrer-policy']).toBe('strict-origin')
+  if (!build) expect(callback.headers()['referrer-policy']).toBe('strict-origin')
   await expect(page.getByRole('alert')).toContainText('expired')
   expect(exchanges).toBe(0)
   await page.getByText('Connect Spotify', { exact: true }).click()
@@ -246,6 +266,8 @@ try {
   await expect(page.locator('.edition').first()).toContainText('Studio')
   await expect(page.locator('.edition').first()).toContainText('Album confirmed by MusicBrainz')
   await expect(page.getByText('Remember release', { exact: true })).toHaveCount(1)
+  if (process.env.SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'editions.png'), fullPage: true })
   await page.getByText('Remember release', { exact: true }).click()
   await expect(page.locator('.edition').first()).toContainText('Remembered')
   expect(preference).toMatch(/^[a-f0-9]{64}$/)
@@ -286,6 +308,8 @@ try {
     },
   }
   await page.goto(base + '/?sync=1')
+  if (process.env.SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'sync.png'), fullPage: true })
   await page.getByLabel(/Apple playlist name/).fill('Night')
   await page.getByText('Connect Spotify for sync').click()
   await page.getByText('Connect Apple Music', { exact: true }).click()
@@ -361,6 +385,8 @@ try {
     return route.fulfill({ status: 201, json: {} })
   })
   await page.goto(base + '/?sync=1')
+  if (process.env.SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'sync.png'), fullPage: true })
   await page.getByLabel(/Apple playlist name/).fill('Night')
   await page
     .getByLabel(/Public Spotify playlist link/)

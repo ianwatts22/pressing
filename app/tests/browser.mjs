@@ -7,8 +7,7 @@ const remote = process.env.PRESSING_SITE
 const server = createServer(async (req, res) => {
   const route = new URL(req.url, 'http://localhost').pathname.slice(1).replace(/\/$/, '')
   const path = ['looks', 'studio'].includes(route) ? route + '/index.html' : route || 'index.html'
-  if (!/^((?:studio\/|looks\/)?index.html|assets\/[a-z0-9_.-]+)$/i.test(path))
-    return res.writeHead(404).end()
+  if (!/^((?:studio\/|looks\/)?index.html|assets\/[a-z0-9_.-]+)$/i.test(path)) return res.writeHead(404).end()
   try {
     const data = await readFile('dist/client/' + path)
     res.writeHead(200, {
@@ -38,9 +37,7 @@ const screenshot = async (page, name) => {
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 let browser
 try {
-  browser = await chromium.launch(
-    process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {},
-  )
+  browser = await chromium.launch(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {})
   const [owner, fan] = await Promise.all([
     browser.newPage({ viewport: { width: 1320, height: 935 } }),
     browser.newPage({ viewport: { width: 390, height: 844 } }),
@@ -62,10 +59,14 @@ try {
     [fan, 'mobile'],
   ]) {
     await page.goto(home)
-    await expect(page.locator('h1')).toContainText('Share the set.')
+    await expect(page.locator('h1')).toContainText(/Your playlists,\s*in sync\./)
     await page.evaluate(() => document.fonts.ready)
     await screenshot(page, name)
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /playlist sync/i)
+    await expect(page.getByRole('link', { name: 'Try the demo' })).toHaveAttribute('href', '/studio')
+    // Native details can open before the local development bundle hydrates.
+    if (new URL(home).hostname === '127.0.0.1') await page.waitForLoadState('networkidle')
     await page.locator('summary').first().click()
     await expect(page.locator('details p').first()).toBeVisible()
   }
@@ -85,8 +86,16 @@ try {
     await page.screenshot({ path: 'public/social.png' })
     await page.close()
   }
-  await fan.getByRole('link', { name: 'Share a playlist' }).click()
+  await fan.getByRole('link', { name: 'Compare playlists' }).click()
   await expect(fan.getByRole('dialog', { name: 'New playlist' })).toBeVisible()
+  await expect(fan.locator('[name=market]')).toBeHidden()
+  await fan.fill('[name=set]', 'Air - All I Need')
+  await fan.setInputFiles('[name=destination]', '../examples/library.csv')
+  await expect(fan.locator('[name=market]')).toBeVisible()
+  await fan.fill('[name=market]', '')
+  await fan.setInputFiles('[name=destination]', [])
+  await button(fan, 'Open playlist').click()
+  await expect(fan.locator('.track')).toHaveCount(1)
   await owner.goto(home + 'looks')
   for (const direction of ['SameTape', 'Mixspool']) {
     await owner.locator('.concept').getByRole('link', { name: direction }).click()

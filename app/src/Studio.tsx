@@ -12,7 +12,7 @@ import {
   Bookmark,
 } from 'lucide-react'
 import { demo, identity, plan, manifest, suggest, type Batch, type Row, type State } from '../engine'
-import { Brand, Cover, Listen, Sleeve, facts } from './parts'
+import { Brand, Cover, Listen, Sleeve, ServiceName, facts } from './parts'
 import { date, download, load, saveLinks, setDemo, storedChoices, storedLinks } from './library'
 import { Links, Received, Share } from './Links'
 import { Import } from './Import'
@@ -195,7 +195,7 @@ export function Studio() {
             <Link2 />
             Links{links.length ? ' (' + links.length + ')' : ''}
           </button>
-          <button onClick={() => setPanel('import')}>
+          <button className="primary" onClick={() => setPanel('import')}>
             <Plus />
             New playlist
           </button>
@@ -207,14 +207,16 @@ export function Studio() {
             <Received link={link}>{render}</Received>
           </LinkError>
         ) : invalidShare ? (
-          <div className="empty">Incomplete share link. Ask for the full address, including the part after #.</div>
+          <div className="empty">
+            Incomplete share link. Ask for the full address, including the part after #.
+          </div>
         ) : (
           render(current)
         )}
         <footer>
-          Pass the Set · Preview only. No account changes.
+          Preview only · No account changes
           <a href="https://github.com/ianwatts22/pressing" target="_blank" rel="noreferrer">
-            Source on GitHub
+            GitHub
           </a>
         </footer>
       </main>
@@ -303,7 +305,7 @@ function Workspace({
     sample,
     shared,
   ])
-  const tabs: [string, string, number][] = [['all', 'All tracks', rows.length]]
+  const tabs: [string, string, number][] = [['all', 'All', rows.length]]
   if (comparing)
     tabs.push(
       ['review', 'Review', counts.review],
@@ -312,8 +314,10 @@ function Workspace({
     )
   if (counts.skip || filter === 'skip') tabs.push(['skip', 'Skipped', counts.skip])
   const visible = rows.flatMap(({ song, state }, i) => {
-    if (filter !== 'all' && filter !== state && !(filter === 'ready' && ['reuse', 'add'].includes(state))) return []
-    if (![song.title, song.album, song.artist].join(' ').toLowerCase().includes(search.trim().toLowerCase())) return []
+    if (filter !== 'all' && filter !== state && !(filter === 'ready' && ['reuse', 'add'].includes(state)))
+      return []
+    if (![song.title, song.album, song.artist].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+      return []
     return [i]
   })
   const index = visible.slice(0, limit).includes(selected) ? selected : visible[0]
@@ -352,7 +356,7 @@ function Workspace({
   }
   function pick(i: number) {
     select(i)
-    if (matchMedia('(max-width: 790px)').matches) detail.current?.scrollIntoView({ block: 'start' })
+    if (matchMedia('(max-width: 800px)').matches) detail.current?.scrollIntoView({ block: 'start' })
   }
   const latest = shared && Math.max(baseline ?? 0, saved?.revision ?? 0) < shared.revision
   return (
@@ -362,19 +366,24 @@ function Workspace({
         <div className="overview">
           <h1>{batch.name}</h1>
           <div className="route">
-            <strong>{batch.scope[1]}</strong>
+            <ServiceName name={batch.scope[1]} />
             {comparing && (
               <>
                 <ArrowRight />
-                <strong>{batch.scope[2]}</strong> · {batch.scope[3]}
+                <ServiceName name={batch.scope[2]} />
               </>
             )}
             {shared && <> · {shared.mode === 'sync' ? 'Sync v' + shared.revision : 'Snapshot'}</>}
           </div>
           <p>
-            {sample ? 'Sample data · ' : ''}
+            {sample ? 'Demo · ' : ''}
             {rows.length} tracks
-            {comparing ? ' · ' + counts.reuse + ' from library · ' + counts.add + ' new' : ''}
+            {comparing && (
+              <>
+                {' '}
+                · {counts.review ? counts.review + ' to review' : 'Review complete'} · {batch.scope[3]}
+              </>
+            )}
             {shared ? ' · Expires ' + date(shared.expiresAt) : ''}
           </p>
         </div>
@@ -382,7 +391,7 @@ function Workspace({
           <div className="buttonRow">
             {!shared ? (
               <button
-                className="primary"
+                className="bare"
                 disabled={omitted.size === rows.length}
                 onClick={() => {
                   capture('share_started', {
@@ -403,10 +412,16 @@ function Workspace({
             {shared ? (
               <button disabled={!!saved && !latest} onClick={follow}>
                 {saved && !latest ? <Check /> : <Bookmark />}
-                {saved && !latest ? 'Saved' : saved ? 'Save revision' : shared.mode === 'sync' ? 'Follow' : 'Save'}
+                {saved && !latest
+                  ? 'Saved'
+                  : saved
+                    ? 'Save revision'
+                    : shared.mode === 'sync'
+                      ? 'Follow'
+                      : 'Save'}
               </button>
             ) : (
-              <button onClick={exportFile}>
+              <button className="export" onClick={exportFile}>
                 <Download />
                 {comparing ? 'Export plan' : 'Tracklist'}
               </button>
@@ -415,13 +430,14 @@ function Workspace({
           {sample ? (
             <button
               className="text"
+              aria-label={isSet ? 'Try playlist demo' : 'Try DJ set demo'}
               onClick={() => {
                 capture('demo_switched', { kind: isSet ? 'playlist' : 'set' })
                 open(isSet ? demo() : setDemo())
               }}
             >
               <Headphones />
-              {isSet ? 'Try playlist demo' : 'Try DJ set demo'}
+              {isSet ? 'Playlist demo' : 'DJ set demo'}
             </button>
           ) : shared ? (
             <button className="text" onClick={exportFile}>
@@ -528,7 +544,7 @@ function Workspace({
               </div>
               {suggestion && (
                 <p className="reason">
-                  Suggested playlist <b>{suggestion.playlist}</b>Nearby tracks include{' '}
+                  Fits <strong>{suggestion.playlist}</strong> with{' '}
                   {suggestion.neighbors.slice(0, 2).join(' and ')}.
                 </p>
               )}
@@ -554,9 +570,8 @@ function Workspace({
               {!comparing && shared && (
                 <p className="reason">
                   {shared.mode === 'sync'
-                    ? 'This set updates when the owner publishes a revision. Follow to save this link in your browser.'
-                    : 'This is a fixed copy of the playlist.'}{' '}
-                  Match it with an export to review your own releases.
+                    ? 'Follow to save this link and see new versions.'
+                    : 'This snapshot stays the same.'}{' '}
                 </p>
               )}
             </>
@@ -580,7 +595,11 @@ function Releases({ row, to, decide }: { row: Row; to: string; decide: (c: strin
           aria-pressed={row.track?.id === t.id}
           disabled={!t.available}
           onClick={() => {
-            if (reasons.length && !confirm(reasons.join('. ') + '. Use “' + (t.album || t.title) + '” anyway?')) return
+            if (
+              reasons.length &&
+              !confirm(reasons.join('. ') + '. Use “' + (t.album || t.title) + '” anyway?')
+            )
+              return
             decide(identity(t))
           }}
         >
@@ -594,14 +613,14 @@ function Releases({ row, to, decide }: { row: Row; to: string; decide: (c: strin
             )}
             <small>{facts(t)}</small>
             <small className={reasons.length ? 'warn' : 'ok'}>
-              {reasons.length ? reasons.join(' · ') : 'Recording verified by ID'}
+              {reasons.length ? reasons.join(' · ') : 'Matching recording ID'}
             </small>
           </span>
         </button>
       ))}
       {!row.candidates.length && <Listen song={row.song} />}
       <details>
-        <summary>Track IDs and recording codes</summary>
+        <summary>Track IDs & ISRCs</summary>
         {[row.song, ...row.candidates.map((c) => c.track)].map((t, i) => (
           <p key={i}>
             {t.album}

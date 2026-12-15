@@ -112,12 +112,11 @@ export function Corrected({ sources, developer, user, onSaving }: Props) {
   const start = page * 50
 
   return (
-    <section className="cleanup" aria-label="Corrected Apple Music playlist">
-      <b>Make a fresh Apple Music playlist</b>
+    <details className="cleanup" aria-label="Corrected Apple Music playlist">
+      <summary>Create a new Apple Music playlist</summary>
       <p>
-        Start with Spotify Liked Songs. Prefer deluxe albums and keep the same recording and rating. Skip
-        duplicates and uncertain matches. Your existing playlists stay untouched. This new playlist uses fresh
-        matches and ignores remembered choices.
+        Match Spotify Liked Songs from scratch, ignoring saved choices. Prefer deluxe albums and keep the same
+        recording and rating. Skip duplicates and uncertain matches. Existing playlists stay untouched.
       </p>
       <div className="actions">
         {sources.length > 25 && (
@@ -209,6 +208,6 @@ export function Corrected({ sources, developer, user, onSaving }: Props) {
       )}
       <div role="status">{status}</div>
       {error && <p role="alert">{error}</p>}
-    </section>
+    </details>
   )
 }

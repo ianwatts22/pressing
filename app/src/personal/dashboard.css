@@ -1,5 +1,36 @@
-.syncHome nav,
-.backHome,
+.syncHome h1 {
+  margin: clamp(23px, 4vw, 36px) 0 21px;
+}
+.syncHome nav {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  column-gap: 32px;
+}
+.syncHome nav a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--edge);
+  min-height: 60px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 590;
+  letter-spacing: -0.016em;
+}
+.syncHome nav a:hover {
+  color: #a44323;
+}
+.syncHome nav svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.7;
+}
+.syncHome nav svg:last-child {
+  margin-left: auto;
+  width: 16px;
+  color: var(--muted);
+}
 .pairStart,
 .pairRow,
 .dailyCardTop,
@@ -7,92 +38,155 @@
 .platforms {
   display: flex;
   align-items: center;
-  gap: 16px;
-}
-.syncHome nav,
-.backHome {
-  flex-wrap: wrap;
-  margin: 24px 0;
-  font-size: 14px;
-}
-.backHome {
-  width: fit-content;
-  gap: 6px;
+  gap: 12px;
 }
 .dailyCard {
-  background: var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  background: #222320;
   color: var(--paper);
-  border-radius: 20px;
-  padding: clamp(20px, 4vw, 32px);
+  border-radius: 16px;
+  padding: clamp(20px, 4.5vw, 32px);
+  column-gap: 24px;
+}
+.dailyCardTop {
+  grid-column: 1;
+  position: relative;
+  gap: 10px;
+}
+.dailyCardTop .record {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #222320 0 3%, #ff764b 4% 27%, transparent 28%),
+    repeating-radial-gradient(circle, transparent 0 2px, #ffffff0f 2px 3px),
+    conic-gradient(from 25deg, #0c0c0a, #454641, #0c0c0a 30%, #111210 54%, #444540, #0c0c0a 90%);
+  box-shadow:
+    0 0 0 1px #52534e,
+    0 3px 7px #0004;
 }
 .dailyCard p,
 .dailyCard [role='status'] {
-  color: #d3d8cf;
-  margin-top: 8px;
+  color: #c5c6bf;
+  font-size: 14px;
+  margin-top: 6px;
+  grid-column: 1/-1;
+}
+.dailyCard .dailyCardTop + p {
+  grid-column: 1;
+  margin-top: 1px;
+}
+.dailyCardTop h2,
+.dailyCard .dailyCardTop + p {
+  margin-left: 84px;
 }
 .dailyCard a {
   color: inherit;
 }
-.dailyCard h2 {
+.dailyCardTop h2 {
   font-size: 32px;
+  line-height: 1.15;
 }
-.dailyCardTop,
 .pairRow,
 .pairStart {
   justify-content: space-between;
 }
 .platforms {
-  gap: 8px;
-  background: var(--paper);
-  color: var(--muted);
-  padding: 8px 11px;
-  border-radius: 30px;
+  gap: 6px;
+  color: #aaa;
 }
 .platforms svg[role='img'] {
-  width: 23px;
-  height: 23px;
+  width: 19px;
+  height: 19px;
+}
+.platforms svg:first-child {
+  fill: #ff6078;
+}
+.platforms svg:last-child {
+  fill: #4ad782;
 }
 .dailyOptions {
-  margin-top: 24px;
+  grid-column: 2;
+  grid-row: 1/3;
   flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 20px;
 }
 .dailyOptions button {
-  background: #b2f2bb;
+  background: var(--paper);
   color: var(--ink);
 }
-.dailyCard progress {
+.dailyOptions a {
+  font-size: 14px;
+  text-decoration: none;
+}
+.dailyOptions a:hover {
+  text-decoration: underline;
+}
+.dailyCard progress,
+.lastComparison progress {
+  appearance: none;
   display: block;
-  margin-top: 22px;
+  grid-column: 1/-1;
+  margin: 25px 0 9px;
   width: 100%;
-  height: 8px;
-  accent-color: #b2f2bb;
+  height: 5px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 0;
+  background: #52534d;
+}
+.dailyCard progress::-webkit-progress-bar {
+  background: #52534d;
+}
+.lastComparison progress::-webkit-progress-bar {
+  background: var(--edge);
+}
+progress::-webkit-progress-value {
+  background: #ff7847;
+  border-radius: 4px;
+}
+progress::-moz-progress-bar {
+  background: #ff7847;
+  border-radius: 4px;
+}
+.dailyCard progress + p strong {
+  color: var(--paper);
+  font-weight: 570;
 }
 .suggestions {
-  margin-top: 32px;
+  padding: 26px 0 22px;
   border-bottom: 1px solid var(--edge);
-  padding-bottom: 26px;
 }
 .pairRow {
   border-top: 1px solid var(--edge);
-  margin-top: 18px;
-  padding-top: 18px;
+  margin-top: 14px;
+  padding-top: 14px;
   overflow-wrap: anywhere;
 }
 .pairRow p,
 .pairStart p {
-  font-size: 15px;
-  margin-top: 5px;
-  max-width: 530px;
+  font-size: 14px;
+  margin-top: 4px;
+  max-width: 480px;
 }
 .suggestions button {
   flex-shrink: 0;
 }
 .suggestions > button {
-  margin-top: 18px;
+  margin-top: 14px;
 }
 @media (max-width: 670px) {
   .syncHome nav {
-    gap: 14px 18px;
+    grid-template-columns: 1fr;
+  }
+  .syncHome nav a {
+    min-height: 52px;
   }
   .pairStart {
     flex-direction: column;
@@ -100,5 +194,66 @@
   }
   .pairRow {
     flex-wrap: wrap;
+  }
+  .dailyCard {
+    display: block;
+  }
+  .dailyCardTop h2 {
+    font-size: 28px;
+  }
+  .dailyCardTop .record {
+    width: 58px;
+    height: 58px;
+    top: 0;
+  }
+  .dailyCardTop h2,
+  .dailyCard .dailyCardTop + p {
+    margin-left: 72px;
+  }
+  .dailyOptions {
+    justify-content: space-between;
+    margin-top: 19px;
+  }
+  .dailyCard p {
+    font-size: 13px;
+  }
+  .dailyCard progress + p strong {
+    display: block;
+  }
+}
+.dailyCard progress + p span {
+  display: inline-block;
+  margin-left: 10px;
+  color: #b6b7b2;
+}
+.dailyLinks {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.suggestions h2 {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.suggestions select {
+  margin-top: 12px;
+}
+.suggestions ol {
+  padding-left: 26px;
+  overflow-wrap: anywhere;
+}
+.suggestions li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.suggestions li::marker {
+  font-size: 13px;
+  color: var(--muted);
+}
+@media (max-width: 670px) {
+  .dailyCard progress + p span {
+    margin-left: 0;
   }
 }

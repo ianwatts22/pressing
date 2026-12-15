@@ -1,3 +1,4 @@
+import { Header } from './Header'
 import { SetPreview } from './SetPreview'
 import { Diagnostics, startMonitoring } from './Diagnostics'
 import { report } from '../../engine/operations'
@@ -9,7 +10,7 @@ import { DailySync } from './DailySync'
 import { dailyCallback } from './auth'
 import { PlaylistSync } from './PlaylistSync'
 import { isPlaylistSyncCallback, authorizeSpotify, exchange, musicKit } from './auth'
-import { ArrowRight, Check, Disc3, LockKeyhole, RefreshCw, X, ChevronDown } from 'lucide-react'
+import { ArrowRight, Check, LockKeyhole, RefreshCw, X, ChevronDown } from 'lucide-react'
 import { Progress, elapsed, type Scan } from './Progress'
 import {
   createReadSession,
@@ -39,7 +40,19 @@ const home =
   !daily && !sync && (callback ? returningHome() : new URLSearchParams(location.search).get('home') === '1')
 if (callback)
   history.replaceState(null, '', daily ? '/?daily=1' : sync ? '/?sync=1' : home ? '/?home=1' : '/')
-if (home) document.title = 'Your music · Pass the Set'
+const setPreview = !callback && new URLSearchParams(location.search).get('set') === '1'
+document.title =
+  (setPreview
+    ? 'DJ sets'
+    : home
+      ? 'Your music'
+      : daily
+        ? 'Daily sync'
+        : sync
+          ? 'Playlist preview'
+          : previewEditions
+            ? 'Review editions'
+            : 'Compare libraries') + ' · Pass the Set'
 async function signIn(client: string) {
   if (home) sessionStorage.setItem('pts.discovery', '1')
   else sessionStorage.removeItem('pts.discovery')
@@ -204,6 +217,7 @@ function App() {
     const started = Date.now()
     setScan({ started, rows: names.map((name) => ({ name, tracks: 0 })) })
     fail('')
+    if (notice === 'Stopped. No changes made.') note('')
     status('Reading')
     const update = (index: number, changes: Partial<Scan['rows'][number]>) => {
       if (controller.signal.aborted) return
@@ -344,24 +358,22 @@ function App() {
   const reportReady = !!(preview || result)
   return (
     <>
-      <header>
-        <strong>
-          <Disc3 strokeWidth={2.3} size={29} /> Pass the Set
-        </strong>
-        <span>
-          <LockKeyhole size={13} />{' '}
-          {previewEditions && result?.likedSongs ? 'New playlist by request' : 'Read only'}
-        </span>
-      </header>
+      <Header>
+        <LockKeyhole size={13} />
+        {previewEditions && result?.likedSongs ? 'Review first' : 'Read only'}
+      </Header>
       <section className="intro">
         <div>
-          <div className="tag">
-            <span /> Library audit
-          </div>
-          <h1>{scanning ? 'Checking your music' : reportReady ? 'Your results' : 'Compare libraries'}</h1>
-          {!scanning && !reportReady && (
-            <p>Spot duplicate tracks, compilation swaps and different versions before you sync.</p>
-          )}
+          <h1>
+            {scanning
+              ? 'Checking your music'
+              : reportReady
+                ? 'Your results'
+                : previewEditions
+                  ? 'Review editions'
+                  : 'Compare libraries'}
+          </h1>
+          {!scanning && !reportReady && <p>Find duplicates, alternate releases and compilation swaps.</p>}
         </div>
         {scan?.finished && reportReady && !scanning && !error && (
           <span className="duration">
@@ -430,8 +442,8 @@ function App() {
       {!apple && !scanning && !reportReady && (
         <p className="hint">
           {spotify
-            ? 'Connect Apple Music to check your library and “liked (transfer)” if available.'
-            : 'Start with Spotify, then connect Apple Music. The audit runs in this tab.'}
+            ? 'Next, check Apple’s saved songs and “liked (transfer)” if available.'
+            : 'Start with Spotify. Your music stays in this tab.'}
         </p>
       )}
       {notice && <p className="notice">{notice}</p>}
@@ -473,12 +485,7 @@ function App() {
 }
 createRoot(document.getElementById('audit')!).render(
   <>
-    {!callback && new URLSearchParams(location.search).get('set') === '1' ? <SetPreview /> : <App />}
-    {!home && (
-      <a className="backHome" href="/?home=1">
-        <Disc3 size={16} /> Your music
-      </a>
-    )}
+    {setPreview ? <SetPreview /> : <App />}
     <Diagnostics />
   </>,
 )

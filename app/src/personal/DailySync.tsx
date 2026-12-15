@@ -1,7 +1,8 @@
+import { Header } from './Header'
 import { Platforms } from './Dashboard'
 import { dailyCommand as call } from './dailyClient'
 import { useState, useEffect } from 'react'
-import { Disc3, RefreshCw, CalendarClock } from 'lucide-react'
+import { RefreshCw, CalendarClock } from 'lucide-react'
 import {
   appleDetails,
   applePlaylists,
@@ -241,7 +242,7 @@ export function DailySync({
       <RefreshCw size={16} /> Sync now
     </button>
   )
-  const budgetMessage = limited && <p>App request limit reached. Budget resets {when(budgetUntil)}.</p>
+  const budgetMessage = limited && <p>App request limit · Resets {when(budgetUntil)}.</p>
   if (compact) {
     const coverage = state?.coverage
     const nextCheck =
@@ -254,6 +255,7 @@ export function DailySync({
     return (
       <section className="dailyCard" aria-label="Daily sync">
         <div className="dailyCardTop">
+          <div className="record" aria-hidden="true" />
           <h2>dial</h2>
           <Platforms />
         </div>
@@ -266,7 +268,7 @@ export function DailySync({
                   ? labels.unconfirmed
                   : !state.enabled
                     ? 'Daily sync paused'
-                    : 'Daily additions · Apple Music → Spotify'}
+                    : 'Daily additions'}
             </p>
             {coverage ? (
               <>
@@ -277,7 +279,7 @@ export function DailySync({
                   <strong>
                     {coverage.matched} of {coverage.apple} recording codes matched
                   </strong>{' '}
-                  · {when(coverage.at)}
+                  <span>Checked {when(coverage.at)}</span>
                 </p>
                 <p>
                   Apple Music {length(coverage.appleSeconds)} · Spotify {length(coverage.spotifySeconds)}
@@ -304,20 +306,16 @@ export function DailySync({
         {message && <p role="status">{message}</p>}
         <div className="dailyOptions">
           {syncButton}
-          <a href="/?daily=1">{state === null ? 'Set up dial' : 'Daily sync details'}</a>
+          <a href="/?daily=1" aria-label={state === null ? 'Set up dial' : 'Daily sync details'}>
+            {state === null ? 'Set up dial' : 'Details →'}
+          </a>
         </div>
       </section>
     )
   }
   return (
     <>
-      <header>
-        <strong>
-          <Disc3 size={29} />
-          Pass the Set
-        </strong>
-        <span>Personal</span>
-      </header>
+      <Header>Daily sync</Header>
       <section className="intro">
         <div>
           <div className="tag">
@@ -325,12 +323,12 @@ export function DailySync({
             Apple Music → Spotify
           </div>
           <h1>dial</h1>
-          <p>Daily additions to your public Spotify playlist. Existing tracks stay in order. No deletions.</p>
+          <p>Public playlist. Adds verified tracks without changing the order.</p>
         </div>
       </section>
       {state === undefined && !message && <p>Checking schedule…</p>}
       {state && (
-        <section className="deck">
+        <section className="deck dailyDetail">
           <div className="service">
             <CalendarClock />
             <h2>
@@ -343,15 +341,16 @@ export function DailySync({
                     : 'Daily sync is paused'}
             </h2>
           </div>
-          <small>
-            {state.size} Apple tracks · Last check {when(state.checkedAt)}
-          </small>
+          <small>Last check {when(state.checkedAt)}</small>
           <p>
             {!state.running && (state.pending ? labels.unconfirmed : labels[state.outcome])}{' '}
-            {state.outcome === 'verified' && state.added + ' added · ' + state.held + ' held for review'}
+            {state.outcome === 'verified' &&
+              state.added != null &&
+              state.held != null &&
+              state.added + ' added · ' + state.held + ' held for review'}
           </p>
           {state.coverage ? (
-            <section aria-label="Playlist comparison">
+            <section className="lastComparison" aria-label="Playlist comparison">
               <small>Last Spotify comparison · {when(state.coverage.at)}</small>
               <p>
                 <strong>
@@ -363,6 +362,13 @@ export function DailySync({
                 <br />
                 Spotify · {state.coverage.spotify} tracks · {length(state.coverage.spotifySeconds)}
               </p>
+              {state.coverage.apple > 0 && (
+                <progress
+                  aria-label="Recordings matched"
+                  max={state.coverage.apple}
+                  value={state.coverage.matched}
+                />
+              )}
               {(state.outcome === 'preview' || state.recoveryAt) && (
                 <p>{state.coverage.planned} verified additions available</p>
               )}
@@ -428,26 +434,32 @@ export function DailySync({
                 {state.enabled ? 'Pause' : 'Resume'}
               </button>
             )}
-            {!state.pending && state.outcome !== 'batch' && !renew && (
-              <button
-                className="light"
-                disabled={blocked}
-                onClick={() => {
-                  setup(true)
-                  change(link(state.target))
-                }}
-              >
-                Reconnect
-              </button>
-            )}
-            <button className="light" disabled={blocked} onClick={() => void act('disconnect')}>
-              Disconnect
-            </button>
+            <details className="connectionTools">
+              <summary>Connection</summary>
+              <div className="actions">
+                {!state.pending && state.outcome !== 'batch' && !renew && (
+                  <button
+                    className="light"
+                    disabled={blocked}
+                    onClick={() => {
+                      setup(true)
+                      change(link(state.target))
+                    }}
+                  >
+                    Reconnect
+                  </button>
+                )}
+                <button className="light" disabled={blocked} onClick={() => void act('disconnect')}>
+                  Disconnect
+                </button>
+              </div>
+            </details>
           </div>
-          <p>
+          <p className="dailyLinks">
             <a href={link(state.target)} target="_blank" rel="noreferrer">
-              Open dial in Spotify ↗
+              Open in Spotify ↗
             </a>
+            <a href="/?sync=1">Playlist preview</a>
           </p>
         </section>
       )}
@@ -455,9 +467,8 @@ export function DailySync({
         <section className="deck">
           <h2>Connect for daily checks</h2>
           <p>
-            Pause automatic additions in any older tabs first. Setup compares your Apple playlist with its
-            shared version. Only the encrypted Spotify connection goes to Convex with the playlist references
-            and a record of tracks already seen.
+            Pause additions in older tabs first. We verify the shared Apple playlist. Convex stores the
+            encrypted Spotify connection, playlist references and tracks already seen.
           </p>
           <label className="playlistName">
             Public Spotify playlist link
@@ -492,9 +503,11 @@ export function DailySync({
         </section>
       )}
       {(busy || message || error) && <p role="status">{busy || message || error}</p>}
-      <p>
-        <a href="/?sync=1">Playlist preview</a>
-      </p>
+      {!state && (
+        <p>
+          <a href="/?sync=1">Playlist preview</a>
+        </p>
+      )}
     </>
   )
 }

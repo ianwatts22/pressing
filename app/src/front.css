@@ -1,29 +1,26 @@
 @font-face {
   font-family: Archivo;
-  src: url("@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2")
-    format("woff2");
+  src: url('@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2') format('woff2');
   font-weight: 100 900;
   font-display: swap;
 }
 @font-face {
   font-family: Fraunces;
-  src: url("@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2")
-    format("woff2");
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2') format('woff2');
   font-weight: 100 900;
   font-display: swap;
 }
 @font-face {
   font-family: Space;
-  src: url("@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2")
-    format("woff2");
+  src: url('@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2') format('woff2');
   font-weight: 300 700;
   font-display: swap;
 }
 .front {
-  --bg: #f8f6ee;
+  --bg: #f9f7f0;
   --fg: #1c1d1b;
-  --hot: #ff542e;
-  --cover: #1f1d18;
+  --hot: #ff5c30;
+  --cover: #202321;
   --muted: #55564f;
   --rule: color-mix(in srgb, var(--fg) 20%, transparent);
   --display: Archivo, Arial, sans-serif;
@@ -46,8 +43,8 @@
 .front.club {
   --bg: #121325;
   --fg: #f5f7fc;
-  --hot: #232445;
-  --cover: #9affe2;
+  --hot: #9affe2;
+  --cover: #25254b;
   --muted: #bec5d9;
   --display: Space, Arial, sans-serif;
   font-family: Space, Arial, sans-serif;
@@ -58,7 +55,7 @@
   font-weight: 700;
 }
 .front .frame {
-  width: min(88%, 1210px);
+  width: min(88%, 1140px);
   margin: auto;
 }
 .front a {
@@ -79,17 +76,17 @@
 .front .platforms,
 .front .concept {
   display: flex;
-  gap: 30px;
+  gap: 26px;
   align-items: center;
 }
 .front .mast {
-  height: 90px;
+  height: 78px;
   border-bottom: 1px solid var(--rule);
   font-size: 15px;
 }
 .front .wordmark {
-  font: 790 30px/1 var(--display);
-  letter-spacing: -0.055em;
+  font: 790 26px/1 var(--display);
+  letter-spacing: -0.04em;
   margin-right: auto;
 }
 .front .wordmark svg {
@@ -102,41 +99,49 @@
 }
 .front .pitch {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 54fr 46fr;
   align-items: center;
-  padding: clamp(60px, 7.3vw, 104px) 0;
+  padding: clamp(58px, 6.2vw, 84px) 0;
 }
 .front h1,
 .front h2,
 .front h3 {
   font-family: var(--display);
-  letter-spacing: -0.066em;
+  letter-spacing: -0.045em;
+  word-spacing: 0.025em;
   line-height: 0.98;
-  font-weight: 760;
+  font-weight: 735;
 }
 .front h1 {
-  font-size: clamp(48px, 6.32vw, 87px);
+  font-size: clamp(46px, 6.65vw, 88px);
   max-width: 7.1em;
   overflow-wrap: normal;
   text-wrap: balance;
 }
+.front h1 span {
+  color: var(--hot);
+}
+.front.tape h1 span {
+  color: var(--fg);
+}
 .front.tape h1 {
-  font-size: min(5.9vw, 81px);
+  font-size: min(6.35vw, 78px);
   max-width: 6.7em;
   font-weight: 600;
 }
 .front .intro > p {
-  max-width: 24em;
-  margin: 25px 10% 32px 0;
-  font-size: clamp(17px, 1.47vw, 20px);
+  max-width: 23em;
+  margin: 23px 10% 30px 0;
+  font-size: clamp(17px, 1.45vw, 19px);
   line-height: 1.48;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
 }
 .front p {
   color: var(--muted);
 }
 .front .start {
-  padding: 16px 23px;
+  padding: 14px 22px;
   border-radius: 40px;
   background: var(--fg);
   color: var(--bg);
@@ -158,7 +163,7 @@
 .art-stage {
   position: absolute;
   inset: 0;
-  transform: rotate(-7deg);
+  transform: rotate(-5deg);
   transform-origin: 50% 50%;
   font-family: Archivo, Arial, sans-serif;
 }
@@ -174,19 +179,14 @@
   width: 70%;
   top: 7%;
   right: 0;
-  background: repeating-radial-gradient(
-    #191918 0px,
-    #161615 1px,
-    #393937 1.5px,
-    #161615 2px
-  );
+  background: repeating-radial-gradient(#191918 0px, #161615 1px, #393937 1.5px, #161615 2px);
   border: 2px solid #141411;
   box-shadow:
     0 2px 1px #000,
     0 2cqw 4cqw #28221142;
 }
 .vinyl:before {
-  content: "";
+  content: '';
   inset: 0;
   background: conic-gradient(
     from 30deg,
@@ -205,20 +205,15 @@
   width: 36%;
   top: 32%;
   left: 32%;
-  background: radial-gradient(
-    circle,
-    var(--bg) 2%,
-    var(--hot) 3% 67%,
-    var(--cover) 68%
-  );
+  background: radial-gradient(circle, var(--bg) 2%, var(--hot) 3% 67%, var(--cover) 68%);
 }
 .jacket {
   position: absolute;
-  width: 73%;
+  width: 71%;
   left: 2%;
   top: 2%;
-  background: var(--hot);
-  color: var(--cover);
+  background: var(--cover);
+  color: var(--bg);
   box-shadow:
     inset 1px 2px 1px #fff4,
     inset -2px 0 3px #0003,
@@ -226,44 +221,58 @@
     0 3cqw 5cqw #392f2130;
   transition: transform 0.35s;
 }
+.club .jacket {
+  color: var(--hot);
+}
 .jacket svg {
   width: 100%;
   display: block;
 }
 .slip {
   position: absolute;
-  right: 2%;
-  bottom: -1%;
-  width: 44%;
+  right: 0;
+  bottom: -2%;
+  width: 48%;
   padding: 2.5cqw 3cqw;
   background: #fffef7;
   box-shadow:
     0 0.5cqw 0.6cqw #1c0b0526,
     0 2cqw 5cqw #311e1833;
-  transform: rotate(14deg);
+  transform: rotate(10deg);
   color: #222;
   font-weight: 560;
   font-size: 2.35cqw;
   line-height: 1.9;
 }
-.slip div {
+.slip div,
+.slip span {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-size: 2.8cqw;
+  gap: 1.2cqw;
+}
+.slip div {
+  font-size: 2.9cqw;
   font-weight: 750;
   letter-spacing: -0.04em;
+  padding-bottom: 1cqw;
   margin-bottom: 1cqw;
   border-bottom: 1px solid #0003;
 }
-.slip span {
-  display: block;
-  white-space: nowrap;
+.slip svg {
+  width: 3cqw;
+  height: 3cqw;
+}
+.slip svg:first-child {
+  stroke: #d24019;
+}
+.slip svg:last-child {
+  margin-left: auto;
 }
 .front .slip b {
-  font: 500 2.1cqw monospace;
-  margin-right: 1.7cqw;
-  color: #676366;
+  margin-left: auto;
+  font-weight: 450;
+  font-size: 2.1cqw;
+  color: #595752;
 }
 .tape-case {
   position: absolute;
@@ -350,8 +359,8 @@
 .front .platforms {
   justify-content: space-between;
   border-block: 1px solid var(--rule);
-  padding: 28px 0;
-  font-size: clamp(17px, 1.7vw, 24px);
+  padding: 23px 0;
+  font-size: clamp(16px, 1.55vw, 20px);
   letter-spacing: -0.045em;
 }
 .front .service {
@@ -361,8 +370,8 @@
   white-space: nowrap;
 }
 .front .service svg {
-  width: 26px;
-  height: 26px;
+  width: 23px;
+  height: 23px;
   flex-shrink: 0;
 }
 .front .platforms span,
@@ -379,14 +388,14 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 9%;
-  padding: 100px 0;
+  padding: clamp(54px, 6vw, 78px) 0;
   border-bottom: 1px solid var(--rule);
 }
 .front h2 {
-  font-size: clamp(40px, 4.5vw, 60px);
+  font-size: clamp(36px, 4vw, 52px);
 }
 .front ol {
-  margin: 36px 0 0;
+  margin: 28px 0 0;
   padding: 0;
   list-style: none;
   counter-reset: steps;
@@ -396,15 +405,15 @@
   counter-increment: steps;
   margin: 22px 0 0;
   padding-left: 44px;
-  font-size: 18px;
-  line-height: 1.47;
+  font-size: 17px;
+  line-height: 1.45;
   color: var(--muted);
 }
 .front li strong {
   color: var(--fg);
 }
 .front li:before {
-  content: "0" counter(steps);
+  content: '0' counter(steps);
   font: 600 15px monospace;
   position: absolute;
   top: 0.22em;
@@ -413,13 +422,13 @@
 }
 .front .comparison {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
-  padding: clamp(22px, 3.5vw, 55px);
+  padding: clamp(22px, 2.75vw, 38px);
   align-self: center;
   border-radius: 4px;
 }
 .front .comparison h3 {
-  margin-top: 30px;
-  font-size: 36px;
+  margin-top: 22px;
+  font-size: 32px;
 }
 .front .comparison p {
   font-size: 18px;
@@ -448,7 +457,7 @@
 .front details {
   margin: 0;
   color: inherit;
-  font-size: 19px;
+  font-size: 18px;
 }
 .front details + details {
   border-top: 1px solid var(--rule);
@@ -459,7 +468,7 @@
   justify-content: space-between;
   font-weight: 650;
   letter-spacing: -0.02em;
-  padding: 20px 0;
+  padding: 17px 0;
   gap: 20px;
 }
 .front summary::-webkit-details-marker {
@@ -505,7 +514,7 @@
   background: transparent;
   color: var(--bg);
 }
-.front .concept a[aria-current="page"] {
+.front .concept a[aria-current='page'] {
   color: var(--fg);
   background: var(--bg);
 }
@@ -548,26 +557,26 @@
   .front .explain,
   .front .questions {
     grid-template-columns: 1fr;
-    gap: 40px;
-    padding: 48px 0;
+    gap: 34px;
+    padding: 40px 0;
   }
   .front h1,
   .front.tape h1 {
-    font-size: clamp(42px, 12.6vw, 74px);
+    font-size: clamp(40px, 13vw, 80px);
   }
   .front .intro > p {
     margin: 18px 0 23px;
     font-size: 17px;
   }
   .front .art {
-    width: 90%;
-    margin: 0 auto 11px;
+    width: 88%;
+    margin: 5px auto 11px;
   }
   .front .platforms {
     display: grid;
     grid-template-columns: 1fr 1fr;
     text-align: center;
-    font-size: 19px;
+    font-size: 18px;
   }
   .front .service {
     justify-content: center;
@@ -588,11 +597,13 @@
     font-size: 17px;
   }
   .front .closing {
-    gap: 15px;
+    gap: 16px;
+    flex-wrap: wrap;
     font-size: 13px;
   }
   .front .closing b {
-    font-size: 16px;
+    width: 100%;
+    font-size: 18px;
   }
 }
 @media (max-width: 390px) {
@@ -605,6 +616,7 @@
     padding: 14px;
   }
   .front .open {
+    padding: 7px 9px;
     font-size: 13px;
   }
   .front .mast {
@@ -619,5 +631,40 @@
   }
   .front .release-example {
     font-size: 14px;
+  }
+}
+
+@media (max-width: 390px) {
+  .front .platforms {
+    font-size: 16px;
+  }
+  .front .service {
+    gap: 6px;
+  }
+  .front .service svg {
+    width: 20px;
+    height: 20px;
+  }
+  .front .ctas {
+    flex-wrap: wrap;
+  }
+  .front .release-example {
+    flex-wrap: wrap;
+  }
+  .front .wordmark {
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 365px) {
+  .front .start {
+    padding: 12px;
+  }
+  .front .ctas {
+    gap: 12px;
+    font-size: 13px;
+  }
+  .front .ctas a {
+    gap: 4px;
   }
 }

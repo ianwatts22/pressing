@@ -200,9 +200,8 @@ export function Releases({ source, catalog }: { source: Track; catalog: Catalog 
               ) : (
                 keys && (
                   <small>
-                    Remember one Apple edition per recording in this browser for 90 days. Convex checks a
-                    recording code and saves only private preference fingerprints. Your playlists stay
-                    unchanged.
+                    Remember one edition here for 90 days. Convex checks the recording code and saves only
+                    private preference fingerprints. No playlist changes.
                   </small>
                 )
               )}

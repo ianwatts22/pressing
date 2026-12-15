@@ -35,6 +35,7 @@ it('compares the selected playlist independently of saved songs in both directio
 
 it('suppresses uncertain position numbers and absence claims after skipped reads', () => {
   const page = preview({ ...data, skips: [1, 0, 0] })
+  expect(page).toMatch(/<summary>[^<]*Partial read[^<]*in tracks checked<\/summary>/)
   expect(page).toContain('All differences need review')
   expect(page).not.toContain('No counterpart found')
   expect(page).not.toContain('#2')

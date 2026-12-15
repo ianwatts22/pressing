@@ -87,10 +87,7 @@ export function Progress({ scan, cancel }: { scan: Scan; cancel: () => void }) {
         <Channel key={i} meter={row} index={i} />
       ))}
       {scan.rows.length === 3 && (
-        <p className="why">
-          We check the playlist for matches and all saved songs for better copies you already own. A song can
-          be in both.
-        </p>
+        <p className="why">We check saved songs for better copies. Your playlist and library may overlap.</p>
       )}
       <div className="consoleFoot">
         <span>Keep this tab open. Your library stays unchanged.</span>

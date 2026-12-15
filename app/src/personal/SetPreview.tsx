@@ -1,5 +1,6 @@
+import { Header } from './Header'
 import { useState, useEffect, useRef } from 'react'
-import { Disc3, ArrowUpRight, Copy } from 'lucide-react'
+import { ArrowUpRight, Copy } from 'lucide-react'
 import { cueTime, cueUrl, lookupSet, setLink } from '../../engine/setLinks'
 import { previewDjSet } from '../../engine/djTracklist'
 import './setPreview.css'
@@ -27,7 +28,7 @@ export function SetPreview() {
       const next = await lookupSet(url, task.signal)
       if (task.signal.aborted) return
       setResult(next)
-      if (!next?.cues.length) setNotice('No public cues found. Paste a tracklist below to start one.')
+      if (!next?.cues.length) setNotice('No published tracklist found. Paste one below.')
     } catch {
       if (!task.signal.aborted) setNotice('Couldn’t reach the tracklist. You can paste credits below.')
     } finally {
@@ -45,18 +46,8 @@ export function SetPreview() {
   }
   return (
     <div className="setPreview">
-      <header>
-        <strong>
-          <Disc3 size={29} />
-          Pass the Set
-        </strong>
-        <span>Personal</span>
-      </header>
-      <div className="tag">
-        <span />
-        DJ sets
-      </div>
-      <h1>What’s playing?</h1>
+      <Header>DJ sets</Header>
+      <h1>Identify a DJ set</h1>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -82,11 +73,11 @@ export function SetPreview() {
         </div>
         {input && !url && <p role="alert">Use a full SoundCloud track link or a YouTube video link.</p>}
         <p>
-          Choose Find tracks to check the public link on{' '}
+          Looks up existing tracklists on{' '}
           <a href="https://ryser.id/guides/api-and-mcp" target="_blank" rel="noreferrer">
             ryser.id
           </a>
-          . No audio is uploaded.
+          . No audio scan.
         </p>
       </form>
       {notice && <p role="status">{notice}</p>}
