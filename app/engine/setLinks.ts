@@ -1,3 +1,4 @@
+import type { VideoCredits } from './youtubeCredits'
 import { z } from 'zod'
 import { previewDjSet } from './djTracklist'
 
@@ -36,7 +37,7 @@ const credit = z.string().max(500).nullish()
 const response = z.object({
   found: z.literal(true),
   run_id: z.uuid(),
-  title: z.string().max(500),
+  title: credit,
   tracks: z
     .array(z.object({ start: z.number().nonnegative().max(59999), artist: credit, title: credit }))
     .max(500),
@@ -46,7 +47,7 @@ export function readSet(data: unknown) {
   const clean = (text: string | null | undefined) => text?.replace(/\s+/g, ' ').trim() || 'ID'
   return {
     byline: 'https://ryser.id/s/' + result.run_id,
-    title: result.title,
+    title: result.title || 'DJ set',
     ...previewDjSet(
       result.tracks
         .map((t) => cueTime(Math.floor(t.start)) + ' ' + clean(t.artist) + ' – ' + clean(t.title))
@@ -67,4 +68,79 @@ export async function lookupSet(input: string, signal: AbortSignal) {
   const data = await res.json()
   if (data?.found === false) return null
   return readSet(data)
+}
+
+function tracklistSearch(title: string) {
+  return (
+    'https://www.google.com/search?q=' + encodeURIComponent('site:1001tracklists.com/tracklist/ ' + title)
+  )
+}
+
+export async function findCredits(input: string, signal: AbortSignal) {
+  const link = setLink(input)
+  if (!link) throw Error('Not a supported public set')
+  const videoId = new URL(link).searchParams.get('v')
+  let label = link
+  let notice = ''
+  if (videoId) {
+    const response = await fetch('/video-credits', {
+      method: 'POST',
+      headers: { 'X-Audit': 'local', 'Content-Type': 'text/plain' },
+      body: videoId,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(46000)]),
+    })
+    if (!response.ok) throw Error('Video lookup unavailable')
+    const video: VideoCredits = await response.json()
+    if (video.status === 'notPublic')
+      return { result: null, notice: 'Use a public video or paste a tracklist.' }
+    if (video.status === 'unavailable' || !video.title)
+      return { result: null, notice: 'Couldn’t verify a public video. Paste credits or try again later.' }
+    label = video.title
+    if (video.text && (video.status === 'description' || video.status === 'comment')) {
+      const byline = video.commentId ? link + '&lc=' + encodeURIComponent(video.commentId) : link
+      return {
+        result: { ...previewDjSet(video.text), title: label, byline, source: video.status },
+        notice: '',
+        search: tracklistSearch(label),
+      }
+    }
+    if (video.status === 'commentsUnavailable') notice = 'YouTube comments unavailable. '
+  }
+  signal.throwIfAborted()
+  const match = await lookupSet(link, signal).catch(() => undefined)
+  signal.throwIfAborted()
+  const search = tracklistSearch(match?.title || label)
+  if (!match?.cues.length)
+    return {
+      result: null,
+      search,
+      notice: notice + (match === undefined ? 'Directory unavailable.' : 'No tracklist found.'),
+    }
+  return { result: { ...match, source: 'directory' as const }, notice, search }
+}
+
+// The scanner needs timing and gaps only. Leave source credits in this tab.
+export function scanHints(data: ReturnType<typeof previewDjSet>) {
+  if (
+    !data.counts.unknown ||
+    data.cues.some(
+      (c) =>
+        c.startSeconds === null ||
+        !c.layers.length ||
+        c.issues.some((i) => ['check_order', 'invalid_timestamp', 'orphan_layer', 'link'].includes(i)),
+    )
+  )
+    return
+  return data.cues
+    .map((c) => {
+      const t = c.startSeconds!
+      const time =
+        Math.floor(t / 3600) +
+        ':' +
+        String(Math.floor(t / 60) % 60).padStart(2, '0') +
+        ':' +
+        String(t % 60).padStart(2, '0')
+      return time + (c.issues.includes('unknown') ? ' ID - ID' : ' Known - Track')
+    })
+    .join('\n')
 }

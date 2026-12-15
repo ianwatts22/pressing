@@ -1,0 +1,32 @@
+import { previewDjSet } from './djTracklist'
+
+export type VideoCredits = {
+  status: 'description' | 'comment' | 'empty' | 'unavailable' | 'commentsUnavailable' | 'notPublic'
+  title?: string
+  text?: string
+  commentId?: string
+}
+
+// Keep a list from a single author. Never merge conflicting timestamps or treat an ID request as a credit.
+export function timestampedCredits(raw: string) {
+  const lines: string[] = []
+  let known = 0
+  let previous = -1
+  for (const row of raw.slice(0, 18000).split(/\r?\n/)) {
+    const line = row.trim().replace(/^(?:[-•*]\s*|\d+[.)]\s*)/, '')
+    const parts = line.match(/^\[?(\d{1,3}:\d\d(?::\d\d)?)\]?\s*(?:[-–—|:]\s*|\s+)(.+)$/)
+    if (!parts) continue
+    const label = parts[2]!.trim()
+    if (label.length > 400 || /https?:\/\/|www\.|@/i.test(label)) continue
+    const candidate = parts[1] + ' ' + (/^(?:ID(?:\s*\d+)?|unknown|\?+)$/i.test(label) ? 'ID - ID' : label)
+    const cue = previewDjSet(candidate).cues[0]
+    if (!cue || cue.startSeconds === null || cue.startSeconds <= previous || cue.startSeconds >= 86400)
+      continue
+    if (cue.layers.some((l) => !l.artist || !l.title)) continue
+    if (!cue.issues.includes('unknown')) known++
+    previous = cue.startSeconds
+    lines.push(candidate)
+  }
+  if (known < 2 || lines.length < 3) return null
+  return { text: lines.join('\n'), known, total: lines.length }
+}

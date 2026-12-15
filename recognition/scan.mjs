@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { adaptivePlan, analyze, unknownRanges } from './adaptive.mjs'
 import { stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
@@ -131,11 +132,18 @@ export async function run(args, env, request = fetch) {
     options: {
       send: { type: 'boolean' },
       budget: { type: 'string' },
-      stride: { type: 'string', default: '45' },
+      stride: { type: 'string' },
+      adaptive: { type: 'boolean' },
+      cues: { type: 'string' },
     },
   })
   if (positionals.length !== 1)
-    throw Error('Usage: node scan.mjs INPUT [--stride 45] [--send --budget N]')
+    throw Error('Usage: node scan.mjs INPUT [--stride 45 | --adaptive [--cues FILE]] [--send] [--budget N]')
+  if (values.adaptive && values.stride !== undefined) throw Error('Choose either --stride or --adaptive.')
+  if (values.cues !== undefined && !values.adaptive) throw Error('--cues requires --adaptive.')
+  const budget = Number(values.budget)
+  if ((values.send || values.budget !== undefined) && (!Number.isSafeInteger(budget) || budget < 1))
+    throw Error('Provide a positive integer --budget before sending clips.')
   const file = resolve(positionals[0])
   if (!(await stat(file)).isFile()) throw Error('Choose a regular local recording.')
   const { stdout } = await exec(
@@ -144,12 +152,26 @@ export async function run(args, env, request = fetch) {
     { timeout: 30000 },
   )
   const duration = Number(stdout.trim())
-  const stride = Number(values.stride)
-  const offsets = plan(duration, stride)
-  const summary = { duration, stride, windowSeconds: seconds, maxRequests: offsets.length }
+  const stride = Number(values.stride ?? 45)
+  let offsets = plan(duration, stride)
+  let strategy = { stride }
+  if (values.adaptive) {
+    const limit = values.budget === undefined ? offsets.length : Math.min(budget, offsets.length)
+    const ranges = await unknownRanges(values.cues, duration)
+    if (!ranges.length) throw Error('No unknown cues to check. No clips sent.')
+    const frames = await analyze(file, localOnly, duration)
+    const result = adaptivePlan(frames, ranges, limit, seconds)
+    offsets = result.offsets
+    if (!offsets.length) throw Error('No complete audible windows were found. No clips sent.')
+    strategy = {
+      adaptive: true,
+      skippedForBudget: result.skippedForBudget,
+      ...(values.cues ? { unknownCues: ranges.length, unsampledCues: result.unsampledRanges } : {}),
+    }
+  }
+  const summary = { duration, ...strategy, windowSeconds: seconds, maxRequests: offsets.length }
   if (!values.send) return { ...summary, mode: 'preview', offsets }
-  const budget = Number(values.budget)
-  if (!Number.isSafeInteger(budget) || budget < offsets.length) {
+  if (budget < offsets.length) {
     throw Error(`This scan needs a budget of at least ${offsets.length}. No clips sent.`)
   }
   const url = endpoint(env.PRESSING_SCAN_URL)
