@@ -278,3 +278,20 @@ it('rechecks only omitted saved catalog IDs and refuses stale recording codes', 
     expect(result.tracks.map((t) => t.id)).toEqual(changed ? ['1'] : ['1', '2'])
   }
 })
+
+it('hydrates an incomplete saved search result once before treating its missing code as a conflict', async () => {
+  const sparse = { ...song(3, false, ''), relationships: undefined }
+  const calls = setup({ data: [] }, { results: { songs: { data: [sparse] } } }, { data: [song(3)] })
+  const result = await appleCandidates(
+    source,
+    'developer',
+    'listener',
+    createReadSession(),
+    true,
+    undefined,
+    new Set(['3']),
+  )
+  expect(calls.at(-1)![0].searchParams.get('ids')).toBe('3')
+  expect(result.incomplete).toBe(false)
+  expect(result.tracks[0]?.isrc).toBe('USXYZ2500001')
+})

@@ -62,19 +62,24 @@ export function songCredits(track: Pick<Track, 'artist' | 'title'>, splitGroups 
 
 // Only an explicit feature permits moving guests between fields. Preserve
 // the lead and the boundaries of structured artist names.
-function featureCredits(track: Track) {
+function featureCredits(track: Track, splitGroups: boolean) {
   const [artists = '', ...featured] = track.artist.split(featureMarker)
   const [lead = '', ...others] = artists.split(';')
   const { artist, title, credits } = songCredits(
     { artist: [lead, ...featured].join(';'), title: track.title },
-    true,
+    splitGroups,
   )
   return { artist, title, declared: credits, others: others.map(words) }
 }
 
 export function sameFeature(a: Track, b: Track) {
-  const left = featureCredits(a)
-  const right = featureCredits(b)
+  const exact = compareFeatures(a, b, false)
+  return exact === false ? compareFeatures(a, b, true) : exact
+}
+
+function compareFeatures(a: Track, b: Track, splitGroups: boolean) {
+  const left = featureCredits(a, splitGroups)
+  const right = featureCredits(b, splitGroups)
   if (!left.declared && !right.declared) return undefined
   if (!left.artist || left.artist !== right.artist || !left.title || left.title !== right.title) return false
   if (left.declared && right.declared && left.declared !== right.declared) return false

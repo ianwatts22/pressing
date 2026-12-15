@@ -7,8 +7,7 @@ export function editionName(track: Track) {
   if (!name) return 'Unknown release'
   if (
     track.isSingle === true ||
-    / (single|ep)$/.test(name) ||
-    (track.isSingle === undefined && name === words(track.title))
+    (track.isSingle === undefined && (/ (single|ep)$/.test(name) || name === words(track.title)))
   )
     return 'Single / EP'
   if (/\b(deluxe|expanded|bonus tracks?)\b/.test(name)) return 'Deluxe'

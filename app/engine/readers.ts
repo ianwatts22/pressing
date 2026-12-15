@@ -582,14 +582,17 @@ export async function appleCandidates(
 
   // An ID lookup is authoritative for the entire catalog row. Never combine
   // the search result's old rating or ISRC with a different release's credits.
-  const missing = [...tracks.values()].filter((t) => !albumCredit(t) || !t.album.trim()).map((t) => t.id)
+  const pending = new Set(
+    [...tracks.values()].filter((t) => !albumCredit(t) || !t.album.trim()).map((t) => t.id),
+  )
   // Search can omit a saved release. Recheck its catalog ID before considering it.
   for (const id of savedIds ?? []) {
     if (!isrc || !/^\d+$/.test(id)) continue
     const current = tracks.get(id)
-    if (!current) missing.push(id)
+    if (!current || !code(current)) pending.add(id)
     else if (code(current) !== isrc) incomplete = true
   }
+  const missing = [...pending]
   for (let start = 0; start < missing.length; start += 100) {
     const batch = missing.slice(start, start + 100)
     const details = await catalogBatch(batch, market, developer, session)

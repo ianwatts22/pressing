@@ -151,3 +151,18 @@ it('uses the same guest rules on rated editions and holds reversed collaboration
   ).toBeUndefined()
   expect(choosePlaylistSync(rated(apple('Nova;Mira;Echo', 'Orbit')), [match])).toBeUndefined()
 })
+
+it('recognizes a featured duo credited as one structured artist', () => {
+  const title = 'Orbit (feat. Mira & Echo)'
+  const rated = { ...apple('Nova', title), explicit: false }
+  const duo = spotify(['Nova', 'Mira & Echo'], title)
+  expect(choosePlaylistSync(rated, [duo])?.id).toBe(duo.id)
+})
+
+it('keeps the provider album type for title tracks', () => {
+  const album = spotify(['Nova'], 'Low Light')
+  expect(album.isSingle).toBe(false)
+  const original = { ...album, id: '1' }
+  const wrong = { ...album, id: '2', album: 'Summer Selection (Deluxe)' }
+  expect(choosePlaylistSync(album, [original, wrong])?.id).toBe(original.id)
+})
