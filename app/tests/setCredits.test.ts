@@ -13,6 +13,17 @@ const list = '[00:00] A - One\n02:32 ID\n1:06:02 B – Two (Unreleased)'
 const video = (description = '', privacyStatus = 'public') =>
   Response.json({ items: [{ snippet: { description, title: 'Set' }, status: { privacyStatus } }] })
 const run = () => convexTest(schema, modules).action(internal.youtube.credits, { videoId })
+
+it('keeps timestamped store-linked credits without following or passing through URLs', () => {
+  const result = timestampedCredits(
+    '00:00 Intro\n01:00 A – Song – https://example.org/buy\n03:15 ID – ID\n06:30 B - Remix https://example.org/buy\nw/ C - Chorus – https://example.org/c\n08:00 link - https://example.org\n09:00 A - https://example.org text',
+  )
+  expect(result).toEqual({
+    text: '01:00 A – Song\n03:15 ID – ID\n06:30 B - Remix w/ C - Chorus',
+    known: 2,
+    total: 3,
+  })
+})
 beforeEach(() => {
   vi.stubGlobal('fetch', request)
   vi.stubEnv('YOUTUBE_API_KEY', 'fixture')

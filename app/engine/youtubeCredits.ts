@@ -18,9 +18,9 @@ export function timestampedCredits(raw: string) {
     const line = row.trim().replace(/^(?:[-•*]\s*|\d+[.)]\s*)/, '')
     const parts = line.match(/^\[?(\d{1,3}:\d\d(?::\d\d)?)\]?\s*(?:[-–—|:]\s*|\s+)(.+)$/)
     if (!parts) continue
-    let label = parts[2]!.trim()
+    let label = stripStoreLink(parts[2]!)
     while (i + 1 < rows.length && /^w\/\s+/i.test(rows[i + 1]!.trim())) {
-      const continuation = rows[++i]!.trim()
+      const continuation = stripStoreLink(rows[++i]!)
       if (continuation.length <= 400 && !/https?:\/\/|www\.|@/i.test(continuation))
         label += ' ' + continuation
     }
@@ -42,4 +42,9 @@ export function timestampedCredits(raw: string) {
   }
   if (known < 2 || lines.length < 3) return null
   return { text: lines.join('\n'), known, total: lines.length }
+}
+
+// Publishers often append a store URL after each credit. Never return or follow it.
+function stripStoreLink(value: string) {
+  return value.trim().replace(/\s+(?:[-–—|]\s+)?https?:\/\/\S+$/i, '').trim()
 }
