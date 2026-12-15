@@ -1,4 +1,4 @@
-import { previewDjSet } from './djTracklist'
+import { normalizeLayer, previewDjSet } from './djTracklist'
 
 export type State = 'candidate' | 'conflict' | 'supported' | 'reported' | 'unresolved' | 'corroborated'
 type Verdict = {
@@ -155,6 +155,7 @@ export function planChecks(
     verdicts: Verdict[] = []
   for (const cue of analysis.sections) {
     const { start, end, gap, layered, expected, suggestion, url } = cue
+    const knownArtist = cue.artist && normalizeLayer(cue.artist) !== 'ID - ID'
     const sample = observations.find((o) => o.start === start)
     let state: State | undefined = cue.state
     let audioLead: string | undefined
@@ -175,13 +176,12 @@ export function planChecks(
         key === creditArtist(suggestedArtist) + '|' + norm(creditTitle(suggestedTitle.join(' – ')))
       if (expected) {
         state = key === expected ? 'supported' : 'conflict'
-        if (state === 'conflict' && agreesWithAlternate) audioCheck = 'alternate'
+        if (state === 'conflict' && agreesWithAlternate) {
+          audioCheck = 'alternate'
+          audioLead = sample.artist + ' – ' + sample.title
+        }
       } else if (gap && agreesWithAlternate) state = 'supported'
-      else if (
-        cue.generic &&
-        !suggestion &&
-        (!cue.artist || cue.artist === 'id' || creditArtist(sample.artist) === cue.artist)
-      ) {
+      else if (cue.generic && !suggestion && (!knownArtist || creditArtist(sample.artist) === cue.artist)) {
         audioLead = sample.artist + ' – ' + sample.title
         if (state !== 'conflict') state = 'candidate'
       } else if (gap && suggestion) state = 'conflict'
@@ -189,8 +189,8 @@ export function planChecks(
     if (sample?.provider === 'audd' && !reported) {
       if (sample.title && sample.artist) {
         audioLead = sample.artist + ' – ' + sample.title
-        if (layered || (gap && !cue.generic)) audioCheck = 'partial'
-        else if (gap && cue.artist && cue.artist !== 'id' && creditArtist(sample.artist) !== cue.artist)
+        if (layered || (gap && !cue.generic && knownArtist)) audioCheck = 'partial'
+        else if (gap && knownArtist && creditArtist(sample.artist) !== cue.artist)
           audioCheck = 'artistMismatch'
       } else {
         audioCheck = 'miss'

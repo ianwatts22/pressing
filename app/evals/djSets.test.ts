@@ -129,3 +129,43 @@ it.each([
   expect(verdicts[0]?.audioCheck).toBe(signal)
   expect(verdicts[0]?.audioLead).toBe(title ? artist + ' – ' + title : undefined)
 })
+
+it.each(['Unknown', 'ID2', 'TBA', 'Unidentified', 'TBD', '???'])(
+  'treats %s as a missing artist',
+  (artist) => {
+    for (const title of ['Two', 'ID']) {
+      const sheet = assess('00:00 ' + artist + ' - ' + title, [], 120)
+      const [result] = planChecks(
+        sheet,
+        1,
+        [],
+        [{ provider: 'audd', start: 0, offset: 55, artist: 'B', title: 'Two' }],
+      ).verdicts
+      expect(result?.audioCheck).toBeUndefined()
+      expect(result?.state).toBe(title === 'ID' ? 'candidate' : 'unresolved')
+    }
+  },
+)
+it('shows alternate support for scored audio only when it meets both thresholds', () => {
+  const a = assess(
+    '00:00 A - One',
+    [{ title: 'Alternate', url: 'https://example.org', text: '00:00 B - Two' }],
+    120,
+  )
+  for (const [score, margin] of [
+    [90, 10],
+    [89, 20],
+    [98, 9],
+  ] as const) {
+    const [v] = planChecks(
+      a,
+      1,
+      [],
+      [{ start: 0, offset: 55, artist: 'B', title: 'Two', score, margin }],
+    ).verdicts
+    const supported = score >= 90 && margin >= 10
+    expect(v?.state).toBe('conflict')
+    expect(v?.audioCheck).toBe(supported ? 'alternate' : undefined)
+    expect(v?.audioLead).toBe(supported ? 'B – Two' : undefined)
+  }
+})
