@@ -64,9 +64,10 @@ export async function lookupSet(input: string, signal: AbortSignal) {
     referrerPolicy: 'no-referrer',
     signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
   })
-  if (!res.ok) throw Error('Set lookup unavailable.')
+  if (!res.ok && res.status !== 404) throw Error('Set lookup unavailable.')
   const data = await res.json()
   if (data?.found === false) return null
+  if (!res.ok) throw Error('Set lookup unavailable.')
   return readSet(data)
 }
 

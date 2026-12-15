@@ -45,3 +45,16 @@ it('makes only one anonymous metadata query and handles a set with no results', 
     expect.objectContaining({ credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' }),
   )
 })
+
+it('distinguishes a documented directory miss from a failed request', async () => {
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ found: false }, { status: 404 }))
+    .mockResolvedValueOnce(new Response('Unavailable', { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ found: false }, { status: 503 }))
+  vi.stubGlobal('fetch', call)
+  const find = () => lookupSet('https://youtu.be/abcdefghijk', new AbortController().signal)
+  await expect(find()).resolves.toBeNull()
+  await expect(find()).rejects.toThrow()
+  await expect(find()).rejects.toThrow()
+})
