@@ -162,6 +162,7 @@ try {
   await page.getByText('Paste your own tracklist').click()
   await page.getByLabel('Tracklist', { exact: true }).fill('00:00 Artist - Track\n04:31 ID - ID')
   await page.locator('#setLink').fill('https://youtu.be/abcdefghijk?si=test')
+  await page.locator('#setLink').press('Enter')
   await button('Unknown 1').click()
   await expect(page.getByRole('link', { name: '4:31' })).toHaveAttribute(
     'href',

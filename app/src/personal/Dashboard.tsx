@@ -58,6 +58,10 @@ function Comparisons({ targets, sources, apple, spotify, developer, activeTarget
         appleTracks(developer, apple, pair.apple.id, () => {}, session),
         spotifyTracks(spotify, pair.spotify.id, () => {}, session),
       ])
+      if (a.degradedCatalog || a.skipped || s.skipped) {
+        if (!controller.signal.aborted) setError('Some tracks could not be checked. Compare again to retry.')
+        return
+      }
       if (!controller.signal.aborted)
         setResults((prev) => new Map(prev).set(pair.apple.id, comparePair(a, s)))
     } catch {

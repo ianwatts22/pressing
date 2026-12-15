@@ -5,7 +5,14 @@ import { report } from '../../engine/operations'
 import { useEffect, useRef, useState } from 'react'
 import { Disc3, Plus, RefreshCw } from 'lucide-react'
 import { syncAccess } from './auth'
-import { applyPlaylistSync, previewPlaylistSync, type Anchor, type Plan } from '../../engine/sync'
+import {
+  continuePreview,
+  type Continuation,
+  applyPlaylistSync,
+  previewPlaylistSync,
+  type Anchor,
+  type Plan,
+} from '../../engine/sync'
 
 type Props = {
   client: string
@@ -36,6 +43,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
   const [copyCover, setCover] = useState(false)
   const [copyDescription, setDescription] = useState(false)
   const [watch, setWatch] = useState(false)
+  const continuation = useRef<Continuation | undefined>(undefined)
   const controller = useRef<AbortController | null>(null)
   async function run(mode: 'preview' | 'apply' | 'poll') {
     if (controller.current || !apple || !spotify) return
@@ -78,10 +86,12 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
               signal,
               (n, total) => note('Matching ' + n + ' of ' + total + '…'),
               mode === 'poll' ? anchor : undefined,
+              mode === 'preview' ? continuation.current : undefined,
             )
       signal.throwIfAborted()
       if (!result) return
       if (mode === 'preview') {
+        continuation.current = await continuePreview(result)
         show(result)
         note(result.budgetResetAt ? 'Partial preview. No changes made.' : 'Preview ready. No changes made.')
         return
@@ -120,6 +130,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       const next = await applyPlaylistSync(access, result, deadline, { description, cover })
       signal.throwIfAborted()
       report('Spotify', mode === 'poll' ? 'background' : 'verify', 'complete')
+      continuation.current = await continuePreview(result, next)
       bind(
         result.budgetResetAt
           ? undefined

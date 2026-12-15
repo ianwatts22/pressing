@@ -517,3 +517,10 @@ it('recovers only the 45 approved positions and verifies readback on a 109-entry
     coverage: { matched: 65, spotify: 65, apple: 109 },
   })
 })
+
+it('does not attribute Apple throttling to Spotify searches', async () => {
+  const { t, fixture, run } = await setup()
+  fixture.limited = true
+  expect(await run()).toMatchObject({ outcome: 'cooldown' })
+  expect(await t.mutation(internal.searchBudget.claim, {})).toEqual({ ok: true })
+})

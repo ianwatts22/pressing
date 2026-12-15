@@ -18,7 +18,7 @@ export function SetPreview() {
   const url = setLink(input)
   const data = paste.trim() ? previewDjSet(paste) : result
   async function find() {
-    if (!url || busy) return
+    if (!url || busy || paste.trim() || result) return
     const task = new AbortController()
     controller.current = task
     setBusy(true)
@@ -82,11 +82,11 @@ export function SetPreview() {
         </div>
         {input && !url && <p role="alert">Use a full SoundCloud track link or a YouTube video link.</p>}
         <p>
-          Find tracks sends the public link to{' '}
+          Choose Find tracks to check the public link on{' '}
           <a href="https://ryser.id/guides/api-and-mcp" target="_blank" rel="noreferrer">
             ryser.id
-          </a>{' '}
-          to check existing results. No audio is uploaded.
+          </a>
+          . No audio is uploaded.
         </p>
       </form>
       {notice && <p role="status">{notice}</p>}

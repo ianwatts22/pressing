@@ -52,7 +52,10 @@ export const claim = internalMutation({
     const row = await ledger(ctx)
     const pair = await ctx.db.query('dailySync').unique()
     const now = Date.now()
-    const until = Math.max(row?.providerUntil ?? 0, pair?.retryAt ?? 0)
+    const spotifyPause = pair?.recentRuns?.[0]?.incidents.some(
+      (i) => i.provider === 'Spotify' && !i.retry && i.at + i.delayMs === pair.retryAt,
+    )
+    const until = Math.max(row?.providerUntil ?? 0, spotifyPause ? pair!.retryAt : 0)
     if (until > now) return { ok: false, reason: 'provider', waitMs: until - now } as const
     const hits = recent(row?.hits ?? [])
     // Leave the full window available for an already approved repair.
