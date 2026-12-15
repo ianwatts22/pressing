@@ -1,7 +1,7 @@
 import { v } from 'convex/values'
 import { internal } from './_generated/api'
 import { internalMutation, type MutationCtx } from './_generated/server'
-import { planChecks, type Analysis, type Observation } from '../engine/setEvidence'
+import { matcherVersion, planChecks, type Analysis, type Observation } from '../engine/setEvidence'
 import type { VideoCredits } from '../engine/youtubeCredits'
 import type { Doc } from './_generated/dataModel'
 
@@ -20,6 +20,11 @@ async function get(ctx: MutationCtx, id: string) {
     .query('djSets')
     .withIndex('by_video', (q) => q.eq('videoId', id))
     .unique()
+}
+function needsRefresh(sheet: Sheet) {
+  return (
+    sheet.analysis.matcherVersion !== matcherVersion && !sheet.observations.length && !sheet.reports.length
+  )
 }
 function read(row: Doc<'djSets'>, cached: boolean) {
   const sheet: Sheet = JSON.parse(row.sheet)
@@ -49,7 +54,7 @@ export const reserve = internalMutation({
   handler: async (ctx, { videoId }) => {
     const row = await get(ctx, videoId)
     const now = Date.now()
-    if (row && row.expires > now) {
+    if (row && row.expires > now && (!row.sheet || !needsRefresh(JSON.parse(row.sheet)))) {
       if (!row.sheet) return {}
       const requests = row.requests + 1
       await ctx.db.patch(row._id, { requests })

@@ -147,3 +147,27 @@ it('handles inconclusive fingerprints without resolving unknowns', () => {
     audioLead: 'B – Two',
   })
 })
+
+it('refreshes older analysis once while retaining user reports', async () => {
+  const { lookup, t } = setup()
+  stub
+    .mockResolvedValueOnce(video())
+    .mockResolvedValueOnce(mcp())
+    .mockResolvedValueOnce(video())
+    .mockResolvedValueOnce(mcp())
+  const e = (await lookup()).evidence!
+  const age = () =>
+    t.run(async (ctx) => {
+      const row = (await ctx.db.query('djSets').unique())!
+      const sheet = JSON.parse(row.sheet)
+      delete sheet.analysis.matcherVersion
+      await ctx.db.patch(row._id, { sheet: JSON.stringify(sheet) })
+    })
+  await age()
+  const refreshed = (await lookup()).evidence!
+  expect(refreshed.revision).not.toBe(e.revision)
+  await t.mutation(internal.djData.report, { videoId, revision: refreshed.revision, start: 60 })
+  await age()
+  expect((await lookup()).evidence!.checks[0]?.reason).toBe('reported')
+  expect(stub).toHaveBeenCalledTimes(4)
+})

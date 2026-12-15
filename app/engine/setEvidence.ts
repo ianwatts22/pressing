@@ -31,11 +31,37 @@ const norm = (s: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
+export const matcherVersion = 2
+// A quoted credit can include a label outside the title. Never strip an arbitrary edition.
+function creditTitle(title: string) {
+  const quoted = title.match(/^["“](.+)["”]\s+\(([^()]+)\)$/)
+  const split = title.match(/^(.+)\s+[–—]\s+([^–—]+)$/)
+  const parts = quoted ?? split
+  if (!parts) return title
+  const suffix = parts[2]!.trim()
+  if (
+    /\b(?:live|instrumental|acoustic|radio|dub|club|extended|vip|edit|mix|remix|remaster(?:ed)?|version|bootleg|flip|clean|explicit|feat|ft)\b/i.test(
+      suffix,
+    )
+  )
+    return title
+  return /^(?:STMPD(?: RCRDS)?|.+\s(?:records(?: uk)?|recordings|recs|record label))$/i.test(suffix)
+    ? parts[1]!
+    : title
+}
+function creditArtist(name: string) {
+  // Compare complete artist sets, retaining featured artists and distinguishing missing credits.
+  const names = name
+    .split(/\s+&\s+|,\s+|\s+(?:ft|feat)\.?\s+/i)
+    .map(norm)
+    .filter(Boolean)
+  return [...new Set(names)].sort().join(';')
+}
 function identity(c: Cue) {
   if (c.issues.length || c.layers.length !== 1) return ''
   const layer = c.layers[0]!
-  const a = norm(layer.artist ?? ''),
-    t = norm(layer.title ?? '')
+  const a = creditArtist(layer.artist ?? ''),
+    t = norm(creditTitle(layer.title ?? ''))
   return a && t ? a + '|' + t : ''
 }
 const playable = (s: string) =>
@@ -85,7 +111,7 @@ export function assess(text: string, sources: Source[], duration: number) {
       gap &&
       !layered &&
       c.layers.every((l) => /^(id\d*|unknown|tba|tbd|unidentified|\?+)$/i.test(l.title ?? ''))
-    const artist = norm(c.layers[0]?.artist ?? '')
+    const artist = creditArtist(c.layers[0]?.artist ?? '')
     const candidate =
       generic &&
       versions.size === 1 &&
@@ -110,7 +136,7 @@ export function assess(text: string, sources: Source[], duration: number) {
         : undefined
     return { start, end, gap, layered, generic, artist, expected, state, ...suggestion }
   })
-  return { sections, duration, recovery, distinctLists: lists.length }
+  return { matcherVersion, sections, duration, recovery, distinctLists: lists.length }
 }
 export type Analysis = ReturnType<typeof assess>
 export function planChecks(
@@ -137,18 +163,21 @@ export function planChecks(
       sample.title.trim() &&
       !layered
     ) {
-      const key = norm(sample.artist) + '|' + norm(sample.title)
+      const key = creditArtist(sample.artist) + '|' + norm(sample.title)
       if (expected) state = key === expected ? 'supported' : 'conflict'
       else if (
         gap &&
         suggestion &&
-        key === norm(suggestion.split(' – ')[0]!) + '|' + norm(suggestion.split(' – ').slice(1).join(' – '))
+        key ===
+          creditArtist(suggestion.split(' – ')[0]!) +
+            '|' +
+            norm(creditTitle(suggestion.split(' – ').slice(1).join(' – ')))
       )
         state = 'supported'
       else if (
         cue.generic &&
         !suggestion &&
-        (!cue.artist || cue.artist === 'id' || norm(sample.artist) === cue.artist)
+        (!cue.artist || cue.artist === 'id' || creditArtist(sample.artist) === cue.artist)
       ) {
         audioLead = sample.artist + ' – ' + sample.title
         if (state !== 'conflict') state = 'candidate'
