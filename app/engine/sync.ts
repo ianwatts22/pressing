@@ -1,3 +1,4 @@
+import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
 import { code, identity, words, isCompilation, compareCatalogRelease } from './matcher'
 import { appleDetails, applePlaylists, appleTracks, createReadSession } from './readers'
@@ -7,9 +8,17 @@ import type { Track } from './types'
 
 type Access = { publicId?: string; name: string; developer: string; user: string; token: string }
 type Origin = { description?: string; artwork?: string; id: string; tracks: Track[] }
-type Change = { reason?: string; source: Track; pick?: Track; status: 'present' | 'review' | 'add' }
+type Change = {
+  deferred?: boolean
+  reason?: string
+  source: Track
+  pick?: Track
+  status: 'present' | 'review' | 'add'
+}
+export type Continuation = { scope: string; held: Map<number, string> }
 export type Plan = {
   jpeg?: string
+  budgetResetAt?: number
   coverNotice?: string
   apple: Origin
   spotify: SpotifySnapshot
@@ -92,11 +101,41 @@ export function choosePlaylistSync(source: Track, candidates: Track[]) {
   return first && ranked[1]?.tier !== first.tier ? first.track : undefined
 }
 
+async function previewScope(apple: Origin, spotify: SpotifySnapshot) {
+  const raw = JSON.stringify([
+    apple.id,
+    apple.tracks,
+    spotify.ownerId,
+    spotify.id,
+    spotify.tracks.map((t) => t.id),
+  ])
+  return Array.from(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw))),
+  ).join('-')
+}
+
+// Keep only positions already sent to review, never replay a previous pick.
+export async function continuePreview(plan: Plan, applied?: Anchor): Promise<Continuation | undefined> {
+  if (!plan.budgetResetAt) return
+  const held = new Map<number, string>()
+  for (const [i, c] of plan.changes.entries())
+    if (c.status === 'review' && !c.deferred) held.set(i, c.reason ?? 'Check earlier match')
+  const spotify = applied
+    ? {
+        ...plan.spotify,
+        id: applied.spotifyId,
+        tracks: [...plan.spotify.tracks, ...plan.changes.flatMap((c) => (c.pick ? [c.pick] : []))],
+      }
+    : plan.spotify
+  return { scope: await previewScope(plan.apple, spotify), held }
+}
+
 export async function previewPlaylistSync(
   access: Access,
   signal: AbortSignal,
   progress: (n: number, total: number) => void,
   anchor?: Anchor,
+  continuation?: Continuation,
 ): Promise<Plan> {
   const [apple, spotify] = await Promise.all([
     readSource(access, signal),
@@ -114,8 +153,19 @@ export async function previewPlaylistSync(
     (apple.id !== anchor.appleId || spotify.id !== anchor.spotifyId || spotify.ownerId !== anchor.ownerId)
   )
     throw Error('The connected playlists changed. Preview again.')
-  const changes = await matchNewTracks(apple.tracks, spotify, access.token, signal, progress, anchor?.seen)
-  const plan: Plan = { apple, spotify, changes }
+  let budgetResetAt: number | undefined
+  const changes = await matchNewTracks(apple.tracks, spotify, access.token, signal, progress, anchor?.seen, {
+    held:
+      !anchor && continuation && continuation.scope === (await previewScope(apple, spotify))
+        ? continuation.held
+        : undefined,
+    pausePreview: anchor
+      ? undefined
+      : (until) => {
+          budgetResetAt = until
+        },
+  })
+  const plan: Plan = { apple, spotify, changes, budgetResetAt }
   if (!anchor && access.publicId && apple.artwork) {
     try {
       plan.jpeg = await coverJPEG(apple.artwork, signal)
@@ -141,6 +191,7 @@ export async function matchNewTracks(
   signal: AbortSignal,
   progress: (n: number, total: number) => void = () => {},
   previous?: Set<string>,
+  options?: { held?: Map<number, string>; pausePreview?: (until: number) => void; conserve?: boolean },
 ) {
   const seen = new Map(spotify.tracks.map((t) => [code(t), t]))
   const titles = new Set(spotify.tracks.map(titleKey))
@@ -172,7 +223,26 @@ export async function matchNewTracks(
       changes.push({ source, status: 'review', reason })
       continue
     }
-    const candidates = await spotifyMatches(token, source, signal)
+    const held = options?.held?.get(changes.length)
+    if (held) {
+      changes.push({ source, status: 'review', reason: held })
+      continue
+    }
+    let candidates: Track[]
+    try {
+      candidates = await spotifyMatches(token, source, signal, options?.conserve)
+    } catch (error) {
+      if (!(error instanceof SearchPaused && error.reason === 'budget' && options?.pausePreview)) throw error
+      options.pausePreview(error.until)
+      for (const remaining of pending.slice(changes.length))
+        changes.push({
+          source: remaining,
+          deferred: true,
+          status: 'review',
+          reason: 'Not checked · search budget reached',
+        })
+      break
+    }
     const pick = choosePlaylistSync(source, candidates)
     if (!pick) {
       const exact = candidates.filter((t) => code(t) === key)

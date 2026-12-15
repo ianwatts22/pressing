@@ -26,6 +26,7 @@ export const status = internalQuery({
       running: v.boolean(),
       pending: v.boolean(),
       retryAt: v.number(),
+      budgetResetAt: v.optional(v.number()),
       recoveryAt: v.optional(v.number()),
       checkedAt: v.number(),
       outcome: v.string(),
@@ -47,6 +48,7 @@ export const status = internalQuery({
       running,
       pending,
       retryAt,
+      budgetResetAt: row.budgetResetAt,
       recoveryAt: row.recoveryAt,
       checkedAt,
       outcome: !running && row.runningUntil ? 'interrupted' : outcome,
@@ -106,6 +108,7 @@ export const connect = internalMutation({
         grant: data.grant,
         enabled: true,
         outcome: 'connected',
+        staged: undefined,
         generation: row.generation + 1,
         runningUntil: 0,
       })
@@ -140,6 +143,7 @@ export const control = internalMutation({
       if ((row.pending || row.outcome === 'batch') && command === 'resume') return false
       await ctx.db.patch(row._id, {
         enabled: command === 'resume',
+        staged: undefined,
         recoveryAt: undefined,
         recoveryJob: undefined,
       })
@@ -245,6 +249,7 @@ export const request = internalMutation({
     if (row.runningUntil > now) return 'busy'
     if (row.pending) return 'unconfirmed'
     if (row.retryAt > now) return 'cooldown'
+    if ((row.budgetResetAt ?? 0) > now && !repair?.apply) return 'budget'
     if (!manual && now - row.checkedAt < 30 * 60 * 1000) return 'recent'
     const generation = row.generation + 1
     await ctx.db.patch(row._id, {
@@ -289,6 +294,17 @@ export const checkpoint = internalMutation({
   },
 })
 
+export const expireStage = internalMutation({
+  args: { id: v.id('dailySync'), expires: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { id, expires }) => {
+    const row = await ctx.db.get(id)
+    if (row?.staged?.expires === expires && expires <= Date.now())
+      await ctx.db.patch(id, { staged: undefined })
+    return null
+  },
+})
+
 export const finish = internalMutation({
   args: {
     ...ticket,
@@ -296,6 +312,8 @@ export const finish = internalMutation({
     preview: v.optional(plan),
     retryRepair: v.optional(reconcile),
     run: v.optional(syncRun),
+    staged: v.optional(v.object({ expires: v.number(), box: v.string() })),
+    budgetResetAt: v.optional(v.number()),
     attempt: v.optional(v.number()),
     coverage: v.optional(coverage),
     added: v.number(),
@@ -314,15 +332,22 @@ export const finish = internalMutation({
       result.outcome !== 'batch'
     if (
       enabled &&
-      result.outcome === 'cooldown' &&
+      (result.outcome === 'cooldown' || result.outcome === 'budget') &&
       retryRepair?.apply &&
       (result.preview ?? row.preview) &&
       (attempt ?? 0) < 2 &&
-      result.retryAt > Date.now()
+      (result.budgetResetAt ?? result.retryAt) > Date.now()
     )
-      await deferRepair(ctx, row, result.retryAt, (attempt ?? 0) + 1, retryRepair)
+      await deferRepair(ctx, row, result.budgetResetAt ?? result.retryAt, (attempt ?? 0) + 1, retryRepair)
+    if (result.staged)
+      await ctx.scheduler.runAt(result.staged.expires, internal.daily.expireStage, {
+        id,
+        expires: result.staged.expires,
+      })
     await ctx.db.patch(id, {
       ...result,
+      staged: result.staged,
+      budgetResetAt: result.budgetResetAt,
       ...(run
         ? {
             recentRuns: [
@@ -333,7 +358,8 @@ export const finish = internalMutation({
         : {}),
       preview: row.pending
         ? undefined
-        : (result.preview ?? (result.outcome === 'cooldown' ? row.preview : undefined)),
+        : (result.preview ??
+          (result.outcome === 'cooldown' || result.outcome === 'budget' ? row.preview : undefined)),
       checkedAt: Date.now(),
       runningUntil: 0,
       enabled,

@@ -1,3 +1,4 @@
+import { beforeSearch, pauseSearch } from './searchGate'
 import { cooldown, phaseOf, report, retryDelay } from './operations'
 import { beginRequest, quotaExceeded, type Provider } from './syncDiagnostics'
 import { editionRank } from './editions'
@@ -65,6 +66,7 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
           signal?.throwIfAborted()
         }
         if (exhausted) throw Error(name + ' has temporarily limited requests. Try again later.')
+        if (signal && name === 'Spotify' && endpoint === 'search') await beforeSearch(signal)
         const timeout = AbortSignal.timeout(30000)
         const backoff = 500 * 2 ** attempt
         const incident = beginRequest(signal, name, endpoint)
@@ -129,6 +131,8 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
         cooldown(name, delay)
         incident?.(response, quota ? 'quota' : 'rate_limit', delay, !exhausted)
         report(name, phase, quota ? 'quota' : 'rate_limit', delay, !exhausted)
+        if (signal && name === 'Spotify' && endpoint === 'search' && delay > 0)
+          await pauseSearch(signal, delay)
       }
     } finally {
       const next = queue.shift()

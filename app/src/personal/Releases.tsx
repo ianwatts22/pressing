@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { appleCandidates, createReadSession } from '../../engine/readers'
 import { releaseKeys, type Collection } from '../../engine/releases'
 import type { Track } from '../../engine/types'
+import { reviewOrder } from '../../engine/consolidatePreferences'
+import { useEditionSettings } from './EditionSettings'
 import { code, identity } from '../../engine/matcher'
 import { recordingEvidence, relatedCodes, rankForReview, type Evidence } from '../../engine/catalogEvidence'
 
@@ -82,6 +84,7 @@ async function preference(key: string, change?: { choice: string | null; expecte
 }
 
 export function Releases({ source, catalog }: { source: Track; catalog: Catalog }) {
+  const { priority, compareExplicit } = useEditionSettings()
   const [open, setOpen] = useState(false)
   const [result, show] = useState<Result>()
   const [keys, setKeys] = useState<Keys>()
@@ -160,7 +163,8 @@ export function Releases({ source, catalog }: { source: Track; catalog: Catalog 
     }
   }
   const chosen = saved && result?.items.find((r) => keys?.choices.get(r.track.id) === saved)
-  const ordered = chosen ? [chosen, ...result!.items.filter((r) => r !== chosen)] : result?.items || []
+  const ranked = reviewOrder(result?.items ?? [], priority, compareExplicit)
+  const ordered = chosen ? [chosen, ...ranked.filter((r) => r !== chosen)] : ranked
   return (
     <div className="releases">
       <button
@@ -182,7 +186,7 @@ export function Releases({ source, catalog }: { source: Track; catalog: Catalog 
           {result && (
             <>
               <small>
-                {result.items.length} Apple Music results · {result.market.toUpperCase()}
+                {ordered.length} of {result.items.length} Apple Music results · {result.market.toUpperCase()}
               </small>
               {result.offline && (
                 <small>MusicBrainz lookup unavailable. Showing Apple Music results only.</small>

@@ -17,6 +17,7 @@ import type { Doc } from './_generated/dataModel'
 import { signDeveloperToken } from './musicKit'
 import { sharedTracks, enrichSharedTracks } from '../engine/readers'
 import { checkAdditions, spotifySnapshot } from '../engine/spotifySync'
+import { governSearch, SearchPaused } from '../engine/searchGate'
 import { matchNewTracks } from '../engine/sync'
 import { retryDelay } from '../engine/operations'
 import { beginRequest, monitorSync, quotaExceeded } from '../engine/syncDiagnostics'
@@ -39,7 +40,11 @@ function key() {
     format: 'der',
   })
 }
-function seal(grant: Grant) {
+const stage = z.object({
+  binding: z.string(),
+  picks: z.array(z.object({ id: z.string(), isrc: z.string(), available: z.literal(true) })).max(100),
+})
+function seal(grant: Grant | z.input<typeof stage>) {
   const secret = randomBytes(32)
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', secret, iv)
@@ -47,15 +52,13 @@ function seal(grant: Grant) {
   const wrap = publicEncrypt({ key: createPublicKey(key()), oaepHash: 'sha256' }, secret)
   return [wrap, iv, body].map((b) => b.toString('base64')).join('.')
 }
-function open(box: string) {
+function unseal(box: string): unknown {
   const [wrap, iv, body] = box.split('.').map((part) => Buffer.from(part, 'base64'))
   if (!wrap || !iv || !body) throw Error('Invalid connection')
   const secret = privateDecrypt({ key: key(), oaepHash: 'sha256' }, wrap)
   const decipher = createDecipheriv('aes-256-gcm', secret, iv)
   decipher.setAuthTag(body.subarray(-16))
-  return credentials.parse(
-    JSON.parse(Buffer.concat([decipher.update(body.subarray(0, -16)), decipher.final()]).toString()),
-  )
+  return JSON.parse(Buffer.concat([decipher.update(body.subarray(0, -16)), decipher.final()]).toString())
 }
 export const publicKey = internalAction({
   args: {},
@@ -87,7 +90,7 @@ async function spotifyPost(
 }
 
 async function refresh(box: string, signal: AbortSignal) {
-  const grant = open(box)
+  const grant = credentials.parse(unseal(box))
   const res = await spotifyPost(signal, 'token', 'https://accounts.spotify.com/api/token', {
     method: 'POST',
     redirect: 'error',
@@ -169,6 +172,12 @@ export const run = internalAction({
     let coverage: Doc<'dailySync'>['coverage']
     let preview: Doc<'dailySync'>['preview']
     const stats = monitorSync(signal)
+    let budgetResetAt: number | undefined
+    let staged: Doc<'dailySync'>['staged']
+    governSearch(signal, {
+      claim: () => ctx.runMutation(internal.searchBudget.claim, { worker: true }),
+      block: (delayMs) => ctx.runMutation(internal.searchBudget.block, { delayMs }),
+    })
     const mode = attempt
       ? 'recovery'
       : repair
@@ -207,6 +216,11 @@ export const run = internalAction({
       const excluded = new Set(repair?.exclude)
       const approved = repair?.apply ? row.preview : undefined
       if (attempt && !approved) return 'stale'
+      if (approved && row.coverage) {
+        for (const group of row.coverage.reasons)
+          for (const position of group.positions)
+            if (!approved.positions.includes(position)) excluded.add(position)
+      }
       const batch = repair
         ? tracks.filter(
             (_, i) =>
@@ -270,15 +284,36 @@ export const run = internalAction({
           Math.abs(count(original.tracks) - row.coverage.spotifySeconds) > 0.001)
       )
         return 'stale'
-      const changes = await matchNewTracks(batch, original, spotify.token, signal)
+      // Bind the ten-minute handoff to the exact selected sources and destination.
+      const binding = (selected: Track[]) =>
+        digest(JSON.stringify([row.owner, row.target, row.market, row.source, selected, original.tracks]))
+      const stagedPlan =
+        approved?.snapshot && row.staged && row.staged.expires > Date.now()
+          ? stage.parse(unseal(row.staged.box))
+          : undefined
+      const cached = stagedPlan?.binding === binding(batch) ? stagedPlan.picks : undefined
+      const changes = cached
+        ? []
+        : await matchNewTracks(batch, original, spotify.token, signal, undefined, undefined, {
+            conserve: !!approved && !approved.snapshot,
+            pausePreview:
+              repair && !repair.apply
+                ? (until) => {
+                    budgetResetAt = until
+                  }
+                : undefined,
+          })
       for (const c of changes)
         if (c.status === 'review')
           hold(tracks.indexOf(c.source) + 1, c.reason || 'Existing recording needs review')
-      const picks = changes.flatMap((c) => (c.pick ? [c.pick] : []))
+      const picks = cached ?? changes.flatMap((c) => (c.pick ? [c.pick] : []))
       held = excluded.size + changes.filter((c) => c.status === 'review').length
       coverage = summarize(original.tracks, picks.length)
       if (repair) {
-        const positions = changes.flatMap((c) => (c.pick ? [tracks.indexOf(c.source) + 1] : []))
+        if (repair.apply && !approved && picks.length) return 'stale'
+        const positions = cached
+          ? batch.map((t) => tracks.indexOf(t) + 1)
+          : changes.flatMap((c) => (c.pick ? [tracks.indexOf(c.source) + 1] : []))
         const snapshot = digest(
           JSON.stringify([
             next.slice(0, row.seen.length),
@@ -293,7 +328,18 @@ export const run = internalAction({
         )
           return 'stale'
         preview = { at: coverage.at, positions, present, snapshot }
-        if (!repair.apply) return 'preview'
+        if (!repair.apply) {
+          if (picks.length && picks.length <= 100) {
+            const box = seal(
+              stage.parse({
+                binding: binding(positions.map((n) => tracks[n - 1]!)),
+                picks: picks.map(({ id, isrc, available }) => ({ id, isrc, available })),
+              }),
+            )
+            if (box.length < 250000) staged = { box, expires: Date.now() + 10 * 60 * 1000 }
+          }
+          return 'preview'
+        }
       }
       if (
         attempt &&
@@ -353,9 +399,11 @@ export const run = internalAction({
     try {
       outcome = await execute()
     } catch (error) {
-      retryAt = stats.retryAt
-      outcome =
-        retryAt > Date.now()
+      if (error instanceof SearchPaused && error.reason === 'budget') budgetResetAt = error.until
+      retryAt = error instanceof SearchPaused && error.reason === 'provider' ? error.until : stats.retryAt
+      outcome = budgetResetAt
+        ? 'budget'
+        : retryAt > Date.now()
           ? 'cooldown'
           : stats.denied || error instanceof Reconnect
             ? 'reconnect'
@@ -367,7 +415,11 @@ export const run = internalAction({
       ...(seen ? { seen } : {}),
       ...(coverage && (outcome !== 'cooldown' || preview) ? { coverage } : {}),
       ...(preview && (outcome === 'preview' || outcome === 'cooldown') ? { preview } : {}),
-      ...(repair?.apply && outcome === 'cooldown' ? { retryRepair: repair, attempt } : {}),
+      ...(repair?.apply && (outcome === 'cooldown' || outcome === 'budget')
+        ? { retryRepair: repair, attempt }
+        : {}),
+      staged,
+      budgetResetAt,
       added,
       held,
       retryAt,

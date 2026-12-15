@@ -1,6 +1,7 @@
+import { SearchPaused } from './searchGate'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { demo } from './sample'
-import { applyPlaylistSync, choosePlaylistSync, previewPlaylistSync } from './sync'
+import { continuePreview, applyPlaylistSync, choosePlaylistSync, previewPlaylistSync } from './sync'
 import { applePlaylists, appleTracks } from './readers'
 import { spotifySnapshot, spotifyMatches, appendPlaylistSync } from './spotifySync'
 import { rankReleases } from './releases'
@@ -180,4 +181,22 @@ it('checks for an existing joint-credit edition before searching', async () => {
   })
   expect((await preview()).changes[0]?.reason).toBe('Possible existing edition')
   expect(spotifyMatches).not.toHaveBeenCalled()
+})
+
+it('continues past prior misses without reusing picks or trusting changed input', async () => {
+  const other = { ...source, id: 'other', title: 'Another track', isrc: 'USAAA2400098' }
+  vi.mocked(appleTracks).mockResolvedValue({ tracks: [source, other], skipped: 0 })
+  const lookup = vi.mocked(spotifyMatches)
+  lookup.mockResolvedValueOnce([]).mockRejectedValueOnce(new SearchPaused('budget', 1000))
+  const partial = await preview()
+  expect(partial.changes[1]?.deferred).toBe(true)
+  const cursor = await continuePreview(partial)
+  lookup.mockClear().mockResolvedValue([{ ...other, id: 'release' }])
+  const resume = () => previewPlaylistSync(access, signal, () => {}, undefined, cursor)
+  expect((await resume()).changes.map((c) => c.status)).toEqual(['review', 'add'])
+  expect(lookup).toHaveBeenCalledTimes(1)
+  vi.mocked(appleTracks).mockResolvedValue({ tracks: [other, source], skipped: 0 })
+  lookup.mockClear()
+  await resume()
+  expect(lookup).toHaveBeenCalledTimes(2)
 })

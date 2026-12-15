@@ -197,7 +197,12 @@ const searchTrack = z.looseObject({
   album: z.looseObject({ album_type: z.string().optional() }).optional(),
 })
 
-export async function spotifyMatches(token: string, source: Track, signal: AbortSignal): Promise<Track[]> {
+export async function spotifyMatches(
+  token: string,
+  source: Track,
+  signal: AbortSignal,
+  conserve = false,
+): Promise<Track[]> {
   const { get } = reads(token, signal)
   const candidates = new Map<string, Track>()
   const isrc = code(source)
@@ -228,7 +233,10 @@ export async function spotifyMatches(token: string, source: Track, signal: Abort
     [...candidates.values()],
     { library: new Set(), playlist: new Set() },
     true,
-  ).some((r) => r.canChoose && r.tier === 0 && r.recording)
+  ).some(
+    (r) =>
+      r.canChoose && r.sameCode && r.recording && (r.tier === 0 || (r.album && r.tier === 1) || conserve),
+  )
   // A supplemental title search cannot resolve a missing Apple rating.
   if (source.explicit !== null && !exact && title && artist)
     await search('track:' + title + ' artist:' + artist)
@@ -275,7 +283,7 @@ async function post(
   return response
 }
 
-export function checkAdditions(before: Track[], add: Track[]) {
+export function checkAdditions(before: Track[], add: Pick<Track, 'isrc' | 'available' | 'id'>[]) {
   const ids = new Set(before.map((t) => t.id))
   const codes = new Set(before.map(code).filter(Boolean))
   for (const track of add) {

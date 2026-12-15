@@ -1,0 +1,104 @@
+.syncHome nav,
+.backHome,
+.pairStart,
+.pairRow,
+.dailyCardTop,
+.dailyOptions,
+.platforms {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.syncHome nav,
+.backHome {
+  flex-wrap: wrap;
+  margin: 24px 0;
+  font-size: 14px;
+}
+.backHome {
+  width: fit-content;
+  gap: 6px;
+}
+.dailyCard {
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 20px;
+  padding: clamp(20px, 4vw, 32px);
+}
+.dailyCard p,
+.dailyCard [role='status'] {
+  color: #d3d8cf;
+  margin-top: 8px;
+}
+.dailyCard a {
+  color: inherit;
+}
+.dailyCard h2 {
+  font-size: 32px;
+}
+.dailyCardTop,
+.pairRow,
+.pairStart {
+  justify-content: space-between;
+}
+.platforms {
+  gap: 8px;
+  background: var(--paper);
+  color: var(--muted);
+  padding: 8px 11px;
+  border-radius: 30px;
+}
+.platforms svg[role='img'] {
+  width: 23px;
+  height: 23px;
+}
+.dailyOptions {
+  margin-top: 24px;
+  flex-wrap: wrap;
+}
+.dailyOptions button {
+  background: #b2f2bb;
+  color: var(--ink);
+}
+.dailyCard progress {
+  display: block;
+  margin-top: 22px;
+  width: 100%;
+  height: 8px;
+  accent-color: #b2f2bb;
+}
+.suggestions {
+  margin-top: 32px;
+  border-bottom: 1px solid var(--edge);
+  padding-bottom: 26px;
+}
+.pairRow {
+  border-top: 1px solid var(--edge);
+  margin-top: 18px;
+  padding-top: 18px;
+  overflow-wrap: anywhere;
+}
+.pairRow p,
+.pairStart p {
+  font-size: 15px;
+  margin-top: 5px;
+  max-width: 530px;
+}
+.suggestions button {
+  flex-shrink: 0;
+}
+.suggestions > button {
+  margin-top: 18px;
+}
+@media (max-width: 670px) {
+  .syncHome nav {
+    gap: 14px 18px;
+  }
+  .pairStart {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pairRow {
+    flex-wrap: wrap;
+  }
+}

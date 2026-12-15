@@ -1,3 +1,4 @@
+import limiter from '@convex-dev/rate-limiter/test'
 import { startingPlaylist } from '../engine/sync'
 import { it, expect, vi, afterEach } from 'vitest'
 import { convexTest } from 'convex-test'
@@ -28,12 +29,14 @@ async function setup(initial = ['11']) {
   vi.stubEnv('APPLE_MUSIC_KEY_ID', 'demo')
   vi.stubEnv('APPLE_MUSIC_PRIVATE_KEY', ec)
   const t = convexTest(schema, modules)
+  limiter.register(t)
   const fixture = {
     owner: 'me',
     source: initial,
     dest: ['11'],
     calls: [] as string[],
     writes: 0,
+    bulk: false,
     timeout: false,
     limited: false,
     fault: undefined as ((path: string, method: string) => Response | undefined) | undefined,
@@ -118,11 +121,16 @@ async function setup(initial = ['11']) {
         description: '',
         images: [],
       })
-    if (p === '/v1/search') return ok({ tracks: { items: [track('12')] } })
+    if (p === '/v1/search')
+      return ok({ tracks: { items: [track(fixture.bulk ? u.searchParams.get('q')!.slice(-2) : '12')] } })
     if (p === '/v1/playlists/' + target + '/items') {
       if (init.method === 'POST') {
         fixture.writes++
         if (fixture.timeout) throw Error('lost response')
+        if (fixture.bulk) {
+          fixture.dest.push(...JSON.parse(String(init.body)).uris.map((uri: string) => uri.split(':')[2]))
+          return ok({})
+        }
         if (JSON.parse(String(init.body)).uris.join() !== 'spotify:track:12') throw Error('Wrong addition')
         fixture.dest.push('12')
         return ok({})
@@ -401,4 +409,118 @@ it('records only actual delays when network retries are exhausted', async () => 
     [null, 1000, true],
     [null, 0, false],
   ])
+})
+
+it('paces browser and worker requests together and applies an exact rolling cap', async () => {
+  const { t } = await setup()
+  const claim = (worker = false) => t.mutation(internal.searchBudget.claim, { worker })
+  const start = Date.now()
+  expect(await claim()).toEqual({ ok: true })
+  expect(await claim(true)).toMatchObject({ ok: false, reason: 'pace' })
+  for (let n = 1; n < 50; n++) {
+    vi.advanceTimersByTime(1000)
+    expect(await claim(n % 2 === 1)).toEqual({ ok: true })
+  }
+  expect(await claim()).toEqual({ ok: false, reason: 'budget', waitMs: 86400000 - 49000 })
+  expect(await t.query(internal.searchBudget.status, {})).toMatchObject({
+    remaining: 0,
+    resetAt: start + 86400000,
+  })
+  vi.advanceTimersByTime(86400000 - 49000)
+  expect(await claim(true)).toEqual({ ok: true })
+  expect(await claim()).toMatchObject({ reason: 'budget', waitMs: 1000 })
+})
+it('shares the longest Spotify cooldown and does not charge blocked attempts', async () => {
+  const { t } = await setup()
+  await t.mutation(internal.searchBudget.block, { delayMs: 40062000 })
+  await t.mutation(internal.searchBudget.block, { delayMs: 1000 })
+  const result = await t.mutation(internal.searchBudget.claim, { worker: true })
+  expect(result).toMatchObject({ ok: false, reason: 'provider' })
+  if (!result.ok) expect(Math.abs(result.waitMs - 40062000)).toBeLessThan(10)
+  expect(await t.query(internal.searchBudget.status, {})).toMatchObject({ remaining: 50 })
+})
+it('keeps the baseline and reports a local limit without claiming a Spotify incident', async () => {
+  const { fixture, t, run, request } = await setup()
+  fixture.source.push('12')
+  const now = Date.now()
+  await t.run((ctx) => ctx.db.insert('searchBudget', { hits: Array(50).fill(now), providerUntil: 0 }))
+  const state = await run()
+  expect(state).toMatchObject({ outcome: 'budget', retryAt: 0, size: 1 })
+  expect(Math.abs(state!.budgetResetAt! - now - 86400000)).toBeLessThan(10)
+  expect(state?.recentRuns[0]?.incidents).toEqual([])
+  expect(fixture.calls).not.toContain('/v1/search')
+  expect(fixture.writes).toBe(0)
+  expect(await request()).toBe('budget')
+  vi.advanceTimersByTime(86400000)
+  expect(await run()).toMatchObject({ outcome: 'verified', added: 1 })
+})
+it('reuses the sealed preview only for the same verified pair and clears it after applying', async () => {
+  const { fixture, t, status } = await setup(['11', '12'])
+  const stage = () => t.run(async (ctx) => (await ctx.db.query('dailySync').unique())?.staged)
+  async function step(apply: boolean) {
+    const repair = { target, expectedSize: 2, exclude: [], apply }
+    expect(await t.mutation(daily.request, { manual: true, repair })).toBe('queued')
+    vi.advanceTimersByTime(1)
+    await t.finishInProgressScheduledFunctions()
+  }
+  await step(false)
+  expect((await status())?.outcome).toBe('preview')
+  expect((await stage())?.box).toBeTruthy()
+  expect(JSON.stringify(await status())).not.toContain('staged')
+  await step(true)
+  expect(fixture.calls.filter((path) => path === '/v1/search')).toHaveLength(1)
+  expect(fixture.writes).toBe(1)
+  expect(await stage()).toBeNull()
+})
+
+it('recovers only the 45 approved positions and verifies readback on a 109-entry synthetic set', async () => {
+  const ids = Array.from({ length: 109 }, (_, i) => String(i + 10))
+  const { t, fixture, status } = await setup(ids)
+  fixture.dest = ids.slice(0, 20)
+  fixture.bulk = true
+  const positions = ids.map((_, i) => i + 1)
+  const exclude = positions.slice(65)
+  const recovery = await t.run(async (ctx) => {
+    const row = (await ctx.db.query('dailySync').unique())!
+    const at = Date.now() - 1000
+    await ctx.db.patch(row._id, {
+      recoveryAt: at,
+      coverage: {
+        at,
+        apple: 109,
+        spotify: 20,
+        matched: 20,
+        planned: 45,
+        appleSeconds: 21800,
+        spotifySeconds: 4000,
+        reasons: [{ label: 'Review', positions: exclude }],
+      },
+      preview: { at, present: positions.slice(0, 20), positions: positions.slice(20, 65) },
+    })
+    return { at, id: row._id, attempt: 1, generation: row.generation }
+  })
+  expect(
+    await t.mutation(daily.request, {
+      manual: true,
+      recovery,
+      repair: { target, expectedSize: 109, apply: true, exclude },
+    }),
+  ).toBe('queued')
+  await vi.advanceTimersByTimeAsync(65000)
+  await t.finishInProgressScheduledFunctions()
+  expect(fixture.calls.filter((x) => x === '/v1/search')).toHaveLength(45)
+  expect(fixture.writes).toBe(1)
+  expect(fixture.dest).toEqual(ids.slice(0, 65))
+  expect(await status()).toMatchObject({
+    added: 45,
+    held: 44,
+    coverage: { matched: 65, spotify: 65, apple: 109 },
+  })
+})
+
+it('does not attribute Apple throttling to Spotify searches', async () => {
+  const { t, fixture, run } = await setup()
+  fixture.limited = true
+  expect(await run()).toMatchObject({ outcome: 'cooldown' })
+  expect(await t.mutation(internal.searchBudget.claim, {})).toEqual({ ok: true })
 })

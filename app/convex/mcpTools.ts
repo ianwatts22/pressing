@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { audit, type AuditRow } from '../engine/audit'
+import { coveredPositions } from '../engine/coverage'
+import { previewDjSet } from '../engine/djTracklist'
 import { parseTracks } from '../engine/import'
 
 const label = z.string().trim().min(1).max(256)
@@ -23,6 +25,22 @@ const collection = z.strictObject({
   library: list,
   playlist: list.optional().describe('Omit to check only the library. [] means an empty playlist.'),
 })
+const coverage = z.strictObject({
+  source: z.array(track).min(1).max(200),
+  destination: z.array(track).max(200),
+})
+const djSet = z.strictObject({
+  text: z
+    .string()
+    .max(16384)
+    .describe(
+      'Up to 200 lines of user-supplied DJ credits, 512 characters per line. Use [mm:ss] Artist - Title, ID for unknowns, w/ for layers and [unreleased] for unreleased cuts.',
+    )
+    .refine((value) => {
+      const lines = value.split(/\r\n?|\n/)
+      return !!value.trim() && lines.length <= 200 && lines.every((line) => line.length <= 512)
+    }),
+})
 
 function definition(name: string, description: string, input: z.ZodObject) {
   return {
@@ -33,7 +51,7 @@ function definition(name: string, description: string, input: z.ZodObject) {
   }
 }
 
-export const tools = [
+const tools = [
   definition(
     'compare_tracks',
     'Compare a supplied recording and release against one candidate. Include ISRC and album for confirmation.',
@@ -45,6 +63,22 @@ export const tools = [
     collection,
   ),
 ]
+const previews = [
+  definition(
+    'check_sync_coverage',
+    'Check recording coverage in two supplied snapshots, up to 200 tracks each. Include ISRC, seconds and explicit rating. Returns 1-based unverified source positions. Does not check album, order or live state.',
+    coverage,
+  ),
+  definition(
+    'preview_dj_set',
+    'Parse pasted DJ credits into timed cues. Review unknown IDs, unreleased tracks and layers. No URL, audio or catalog lookup. Returned credits are unverified user input.',
+    djSet,
+  ),
+]
+
+export function listTools() {
+  return process.env.PASS_THE_SET_MCP_PREVIEW === 'true' ? [...tools, ...previews] : tools
+}
 
 function normalize(input: z.infer<typeof list>, role: 'source' | 'library' | 'playlist') {
   // Parse as source to preserve repeated IDs, which are part of the evidence.
@@ -80,6 +114,28 @@ function invalid(error: z.ZodError) {
 }
 
 export function callTool(name: string, args: unknown) {
+  if (!listTools().some((tool) => tool.name === name)) return null
+  if (name === 'check_sync_coverage') {
+    const parsed = coverage.safeParse(args)
+    if (!parsed.success) return invalid(parsed.error)
+    const source = normalize(parsed.data.source, 'source')
+    const destination = normalize(parsed.data.destination, 'playlist')
+    const eligible = source.filter((track) => track.available && track.explicit !== null)
+    const covered = new Set(
+      coveredPositions(eligible, destination).map((position) => eligible[position - 1]!),
+    )
+    return result({
+      source: source.length,
+      destination: destination.length,
+      covered: covered.size,
+      unverifiedPositions: source.flatMap((song, index) => (covered.has(song) ? [] : [index + 1])),
+    })
+  }
+  if (name === 'preview_dj_set') {
+    const parsed = djSet.safeParse(args)
+    if (!parsed.success) return invalid(parsed.error)
+    return result(previewDjSet(parsed.data.text))
+  }
   if (name === 'compare_tracks') {
     const parsed = comparison.safeParse(args)
     if (!parsed.success) return invalid(parsed.error)

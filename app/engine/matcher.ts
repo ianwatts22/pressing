@@ -10,7 +10,7 @@ export function words(value: string): string {
     .trim()
 }
 
-export function code(track: Track): string {
+export function code(track: Pick<Track, 'isrc'>): string {
   const value = track.isrc.toUpperCase().replace(/[ -]/g, '')
   return /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(value) ? value : ''
 }

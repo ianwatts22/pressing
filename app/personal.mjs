@@ -50,9 +50,18 @@ async function daily(req, res) {
     body += part
     if (body.length > 24000) return end(413)
   }
-  const { command, source, market, target, grant, fingerprint, lease } = JSON.parse(body)
+  const { command, source, market, target, grant, fingerprint, lease, delay } = JSON.parse(body)
   let result
   switch (command) {
+    case 'search':
+      result = await runPrivate('searchBudget:claim', {})
+      break
+    case 'searchPause': {
+      const ms = Number(delay)
+      if (!Number.isSafeInteger(ms) || ms <= 0 || ms > 7 * 86400000) return end(400)
+      result = await runPrivate('searchBudget:block', { delayMs: ms })
+      break
+    }
     case 'status':
       result = await runPrivate('daily:status', {})
       break

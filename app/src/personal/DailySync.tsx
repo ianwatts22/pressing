@@ -1,3 +1,4 @@
+import { Platforms } from './Dashboard'
 import { dailyCommand as call } from './dailyClient'
 import { useState, useEffect } from 'react'
 import { Disc3, RefreshCw, CalendarClock } from 'lucide-react'
@@ -33,11 +34,13 @@ type State = {
   added: number
   outcome: string
   retryAt: number
+  budgetResetAt?: number
   recoveryAt?: number
   recentRuns?: SyncDiagnostics[]
   pending: boolean
 }
 type Props = {
+  compact?: (state: Pick<State, 'target' | 'retryAt'> | null) => void
   client: string
   developer: string
   spotify: boolean
@@ -59,6 +62,7 @@ const labels: Record<string, string> = {
   batch:
     'Over 25 new tracks. Disconnect, review and apply additions in Playlist preview, then reconnect to start from that point.',
   cooldown: 'Sync paused until the next retry.',
+  budget: 'Daily sync paused at the app request limit.',
   unconfirmed: 'Spotify did not confirm the write. Check the destination before reconnecting.',
   paused: 'Daily sync is paused.',
   interrupted: 'The last run was interrupted. Check the playlist.',
@@ -79,7 +83,17 @@ const when = (at: number) =>
     month: 'short',
     day: 'numeric',
   })
-export function DailySync({ client, developer, spotify, apple, busy, error, connect, ready }: Props) {
+export function DailySync({
+  client,
+  developer,
+  spotify,
+  apple,
+  busy,
+  error,
+  connect,
+  ready,
+  compact,
+}: Props) {
   const [state, show] = useState<State | null>()
   const [message, note] = useState('')
   const [working, work] = useState(false)
@@ -92,6 +106,12 @@ export function DailySync({ client, developer, spotify, apple, busy, error, conn
       target.trim(),
     )?.[1]
   const blocked = !!(busy || working || state?.running)
+  const budgetUntil = state?.budgetResetAt ?? 0
+  const limited = budgetUntil > Date.now()
+  useEffect(() => {
+    if (compact && state !== undefined)
+      compact(state ? { target: state.target, retryAt: state.retryAt } : null)
+  }, [compact, state])
   const last = state?.recentRuns?.[0]
   const incident = last?.incidents.find((i) => !i.retry && i.at + i.delayMs === state?.retryAt)
   const next = new Date()
@@ -106,12 +126,14 @@ export function DailySync({ client, developer, spotify, apple, busy, error, conn
         if (!active) return
         clearTimeout(timer)
         show(result)
+        const now = Date.now()
         if (result?.running) timer = setTimeout(poll, 2500)
         else if (result?.recoveryAt)
           timer = setTimeout(poll, Math.max(5000, Math.min(86400000, result.recoveryAt - Date.now() + 1000)))
-        else if (result?.retryAt > Date.now())
-          timer = setTimeout(poll, Math.min(86400000, result.retryAt - Date.now() + 100))
-        else if (result?.enabled) {
+        else if (result?.retryAt > now || result?.budgetResetAt > now) {
+          const resets = [result.retryAt, result.budgetResetAt].filter((at) => at > now)
+          timer = setTimeout(poll, Math.min(86400000, Math.min(...resets) - now + 100))
+        } else if (result?.enabled) {
           const nextRun = new Date()
           nextRun.setUTCHours(16, 0, 0, 0)
           if (nextRun.getTime() <= Date.now()) nextRun.setUTCDate(nextRun.getUTCDate() + 1)
@@ -211,6 +233,82 @@ export function DailySync({ client, developer, spotify, apple, busy, error, conn
       work(false)
     }
   }
+  const syncButton = state?.enabled && !state.pending && (
+    <button
+      disabled={blocked || limited || state.retryAt > Date.now() || !!state.recoveryAt}
+      onClick={() => void act('sync')}
+    >
+      <RefreshCw size={16} /> Sync now
+    </button>
+  )
+  const budgetMessage = limited && <p>App request limit reached. Budget resets {when(budgetUntil)}.</p>
+  if (compact) {
+    const coverage = state?.coverage
+    const nextCheck =
+      state?.enabled &&
+      !state.running &&
+      !state.pending &&
+      !state.recoveryAt &&
+      !limited &&
+      !(state.retryAt > Date.now())
+    return (
+      <section className="dailyCard" aria-label="Daily sync">
+        <div className="dailyCardTop">
+          <h2>dial</h2>
+          <Platforms />
+        </div>
+        {state ? (
+          <>
+            <p>
+              {state.running
+                ? 'Checking dial…'
+                : state.pending
+                  ? labels.unconfirmed
+                  : !state.enabled
+                    ? 'Daily sync paused'
+                    : 'Daily additions · Apple Music → Spotify'}
+            </p>
+            {coverage ? (
+              <>
+                {coverage.apple > 0 && (
+                  <progress aria-label="Recordings matched" max={coverage.apple} value={coverage.matched} />
+                )}
+                <p>
+                  <strong>
+                    {coverage.matched} of {coverage.apple} recording codes matched
+                  </strong>{' '}
+                  · {when(coverage.at)}
+                </p>
+                <p>
+                  Apple Music {length(coverage.appleSeconds)} · Spotify {length(coverage.spotifySeconds)}
+                </p>
+              </>
+            ) : (
+              <p>Spotify coverage hasn’t been verified yet.</p>
+            )}
+            {nextCheck && <p>Next check {when(next.getTime())}</p>}
+            {budgetMessage}
+            {state.retryAt > Date.now() && <p>Earliest retry {when(state.retryAt)}.</p>}
+            {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}.</p>}
+            {!state.pending &&
+              !state.running &&
+              ['reconnect', 'failed', 'changed', 'interrupted', 'batch'].includes(state.outcome) && (
+                <p>{labels[state.outcome]}</p>
+              )}
+          </>
+        ) : state === null ? (
+          <p>Set up daily additions from Apple Music to Spotify.</p>
+        ) : (
+          !message && <p>Checking schedule…</p>
+        )}
+        {message && <p role="status">{message}</p>}
+        <div className="dailyOptions">
+          {syncButton}
+          <a href="/?daily=1">{state === null ? 'Set up dial' : 'Daily sync details'}</a>
+        </div>
+      </section>
+    )
+  }
   return (
     <>
       <header>
@@ -284,6 +382,7 @@ export function DailySync({ client, developer, spotify, apple, busy, error, conn
           )}
           {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}. Pause to cancel.</p>}
           {state.enabled && <p>Next daily check · {when(next.getTime())}</p>}
+          {budgetMessage}
           {state.retryAt > Date.now() && (
             <p>
               {incident ? (
@@ -319,14 +418,7 @@ export function DailySync({ client, developer, spotify, apple, busy, error, conn
             </details>
           )}
           <div className="actions toolbar">
-            {state.enabled && !state.pending && (
-              <button
-                disabled={blocked || state.retryAt > Date.now() || !!state.recoveryAt}
-                onClick={() => void act('sync')}
-              >
-                <RefreshCw size={16} /> Sync now
-              </button>
-            )}
+            {syncButton}
             {!state.pending && state.outcome !== 'reconnect' && state.outcome !== 'batch' && (
               <button
                 className="light"
