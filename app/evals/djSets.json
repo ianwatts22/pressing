@@ -2,6 +2,7 @@
  {
   "id": "3-ELBiUkUWc",
   "name": "Garrix",
+  "setSeconds": 4446,
   "starts": [
    9,
    161,
@@ -49,6 +50,7 @@
  {
   "id": "GurCwHSSxRg",
   "name": "Bookshelf",
+  "setSeconds": 3021,
   "starts": [
    0,
    186,
@@ -72,6 +74,7 @@
  {
   "id": "c0-hvjV2A5Y",
   "name": "Fred",
+  "setSeconds": 4304,
   "starts": [
    90,
    375,
@@ -100,6 +103,7 @@
  {
   "id": "mvnoRiNaZOA",
   "name": "Vinyl 1",
+  "setSeconds": 4269,
   "starts": [
    0,
    182,
@@ -126,6 +130,7 @@
  {
   "id": "v319jxyL_80",
   "name": "Skrillex",
+  "setSeconds": 5364,
   "starts": [
    0,
    228,
@@ -180,6 +185,7 @@
  {
   "id": "yDGDkZd7Olc",
   "name": "Vinyl 2",
+  "setSeconds": 4017,
   "starts": [
    0,
    298,
@@ -202,6 +208,7 @@
  {
   "id": "d84kefovCnE",
   "name": "MALUGI",
+  "setSeconds": 7249,
   "starts": [
    60,
    195,

@@ -1,4 +1,5 @@
 // Explicit live run against the private launcher. Only timestamps and aggregate scores leave this script.
+import { estimatedRecognitionUsd } from './djCosts.ts'
 import { readFileSync } from 'node:fs'
 import { previewDjSet } from '../engine/djTracklist.ts'
 const fixtures = JSON.parse(readFileSync(new URL('./djSets.json', import.meta.url), 'utf8'))
@@ -17,7 +18,7 @@ const lookup = async (id) => {
   if (data.evidence?.videoId !== id) throw Error('No set evidence returned for ' + id)
   return data
 }
-for (const { id, name, starts, gaps } of fixtures) {
+for (const { id, name, setSeconds, starts, gaps } of fixtures) {
   const { status, text, evidence: e } = await lookup(id)
   const live = new Map(previewDjSet(text ?? '').cues.map((c) => [c.startSeconds, c]))
   const usable = starts.filter((s) => live.has(s))
@@ -27,6 +28,7 @@ for (const { id, name, starts, gaps } of fixtures) {
     id,
     name,
     source: status,
+    setSeconds,
     eligible: starts.length,
     missing: starts.length - usable.length,
     changed: usable.filter((s) => live.get(s).issues.includes('unknown') !== gaps.includes(s)).length,
@@ -48,28 +50,30 @@ for (const { id, name, starts, gaps } of fixtures) {
       throw Error('Expected a cached replay for ' + id)
   }
   rows.push(row)
-  console.log(JSON.stringify(row))
+  console.log(JSON.stringify({ ...row, estimatedRecognitionUsd: estimatedRecognitionUsd(row) }))
 }
+const totals = Object.fromEntries(
+  [
+    'setSeconds',
+    'eligible',
+    'missing',
+    'changed',
+    'links',
+    'lists',
+    'agree',
+    'conflict',
+    'gaps',
+    'supported',
+    'checks',
+    'tested',
+    'exact',
+    'different',
+    'abstained',
+  ].map((k) => [k, rows.reduce((n, r) => n + r[k], 0)]),
+)
 console.log(
   JSON.stringify({
-    totals: Object.fromEntries(
-      [
-        'eligible',
-        'missing',
-        'changed',
-        'links',
-        'lists',
-        'agree',
-        'conflict',
-        'gaps',
-        'supported',
-        'checks',
-        'tested',
-        'exact',
-        'different',
-        'abstained',
-      ].map((k) => [k, rows.reduce((n, r) => n + r[k], 0)]),
-    ),
+    totals: { ...totals, estimatedRecognitionUsd: estimatedRecognitionUsd(totals) },
     leads: rows.flatMap((r) => r.leads).length,
     uncached: rows.filter((r) => !r.cached).length,
   }),

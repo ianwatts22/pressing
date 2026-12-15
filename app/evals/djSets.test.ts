@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import { assess, planChecks, type State } from '../engine/setEvidence'
+import { estimatedRecognitionUsd } from './djCosts'
+import sets from './djSets.json'
 
 type Case = [string, string, string, State | undefined]
 const cases: Case[] = [
@@ -65,4 +67,18 @@ it.each([
   )
   expect(s.sections[0]?.state).toBe(state)
   expect(planChecks(s, 1, [], []).checks.length).toBe(state === 'conflict' ? 1 : 0)
+})
+
+it('uses all eligible sections and full set time, including sets with no paid checks', () => {
+  const eligible = sets.reduce((n, s) => n + s.starts.length, 0)
+  const setSeconds = sets.reduce((n, s) => n + s.setSeconds, 0)
+  expect([eligible, setSeconds]).toEqual([185, 32670])
+  const cost = estimatedRecognitionUsd({ checks: 56, eligible, setSeconds })
+  expect(cost.audD).toEqual({ total: 0.28, perTrack: 0.00151351, perSetHour: 0.03085399, perRequest: 0.005 })
+  expect(cost.acrCloudMusic.total).toBe(0.3024)
+  expect(estimatedRecognitionUsd({ checks: 0, eligible: 19, setSeconds: 4269 }).audD.perSetHour).toBe(0)
+  expect(estimatedRecognitionUsd({ checks: 0, eligible: 0, setSeconds: 0 }).audD).toMatchObject({
+    perTrack: null,
+    perSetHour: null,
+  })
 })
