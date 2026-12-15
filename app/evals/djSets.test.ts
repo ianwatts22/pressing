@@ -46,3 +46,23 @@ it('separates text recovery from audio proof and abstains on two alternatives', 
   expect(assess(sheet, [list(sheet)], 240).recovery.abstained).toBe(3)
   expect(assess(sheet, [list('01:00 S - Song'), list('01:00 S - Other')], 240).recovery.abstained).toBe(3)
 })
+
+it.each([
+  ['A - Title – STMPD', 'B - Title', 'conflict'],
+  ['A - Title – STMPD', 'A - Title', 'corroborated'],
+  ['A - "Title" (First Records)', 'A - Title', 'corroborated'],
+  ['A - "Title (VIP)" (First Recordings)', 'A - Title', 'conflict'],
+  ['A - "Title" (Club Mix)', 'A - Title', 'conflict'],
+  ['A - "Title" (Something Else)', 'A - Title', 'conflict'],
+  ['A & B - Title', 'B, A - Title', 'corroborated'],
+  ['A & B - Title', 'B - Title', 'conflict'],
+  ['A - Title – Live', 'A - Title', 'conflict'],
+])('handles label and artist formatting in %s vs %s', (base, other, state) => {
+  const s = assess(
+    '00:00 ' + base,
+    [{ url: 'example', title: 'Set', text: '00:00 ' + other + '\n01:00 X - Y' }],
+    120,
+  )
+  expect(s.sections[0]?.state).toBe(state)
+  expect(planChecks(s, 1, [], []).checks.length).toBe(state === 'conflict' ? 1 : 0)
+})
