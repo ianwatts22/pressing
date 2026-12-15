@@ -82,3 +82,90 @@ it('uses all eligible sections and full set time, including sets with no paid ch
     perSetHour: null,
   })
 })
+
+// Replay the decision boundaries observed in the pilot without contacting a provider.
+it.each([
+  ['Skytech - Flashback', 'Just_us - Flashback', 'Just_Us', 'Flashback', 'conflict', 'alternate'],
+  [
+    'Tierap - That Time Again (Original Mix)',
+    'Tierap - That Time Again',
+    'Tierap',
+    'That Time Again (Original Mix)',
+    'supported',
+    undefined,
+  ],
+  ['Fred again.. - Kammy (like I do)', '', 'Fred again..', 'Kammy (like i do)', 'supported', undefined],
+  [
+    'Martin Garrix & Matisse & Sadko - ID',
+    '',
+    'Aman Mathur',
+    'Berang Si Bhari Zindagi',
+    'unresolved',
+    'artistMismatch',
+  ],
+  ['Vengaboys - We Like To Party (ID Remix)', '', 'Vengaboys', 'We Like To Party', 'unresolved', 'partial'],
+  ['A - One w/ B - Two', '', 'A', 'One', 'unresolved', 'partial'],
+  ['A - One', 'A - One', '', '', 'corroborated', 'miss'],
+  ['A - One', 'B - Two', '', '', 'conflict', 'miss'],
+  ['ID - ID', '', '', '', 'unresolved', 'miss'],
+  ['ID - ID', 'B - Two', '', '', 'candidate', 'miss'],
+  ['A - One', 'B - Two (Remix)', 'B', 'Two', 'conflict', undefined],
+] as const)('audio evidence for %s with alternate %s', (base, alternate, artist, title, state, signal) => {
+  const a = assess(
+    '00:00 ' + base,
+    alternate
+      ? [{ title: 'Other list', url: 'https://example.org', text: '00:00 ' + alternate + '\n01:30 X - Y' }]
+      : [],
+    120,
+  )
+  const { verdicts, checks } = planChecks(
+    a,
+    1,
+    [],
+    [{ provider: 'audd', start: 0, offset: 60, artist, title }],
+  )
+  expect(checks).toHaveLength(0)
+  expect(verdicts[0]?.state).toBe(state)
+  expect(verdicts[0]?.audioCheck).toBe(signal)
+  expect(verdicts[0]?.audioLead).toBe(title ? artist + ' – ' + title : undefined)
+})
+
+it.each(['Unknown', 'ID2', 'TBA', 'Unidentified', 'TBD', '???'])(
+  'treats %s as a missing artist',
+  (artist) => {
+    for (const title of ['Two', 'ID']) {
+      const sheet = assess('00:00 ' + artist + ' - ' + title, [], 120)
+      const [result] = planChecks(
+        sheet,
+        1,
+        [],
+        [{ provider: 'audd', start: 0, offset: 55, artist: 'B', title: 'Two' }],
+      ).verdicts
+      expect(result?.audioCheck).toBeUndefined()
+      expect(result?.state).toBe(title === 'ID' ? 'candidate' : 'unresolved')
+    }
+  },
+)
+it('shows alternate support for scored audio only when it meets both thresholds', () => {
+  const a = assess(
+    '00:00 A - One',
+    [{ title: 'Alternate', url: 'https://example.org', text: '00:00 B - Two' }],
+    120,
+  )
+  for (const [score, margin] of [
+    [90, 10],
+    [89, 20],
+    [98, 9],
+  ] as const) {
+    const [v] = planChecks(
+      a,
+      1,
+      [],
+      [{ start: 0, offset: 55, artist: 'B', title: 'Two', score, margin }],
+    ).verdicts
+    const supported = score >= 90 && margin >= 10
+    expect(v?.state).toBe('conflict')
+    expect(v?.audioCheck).toBe(supported ? 'alternate' : undefined)
+    expect(v?.audioLead).toBe(supported ? 'B – Two' : undefined)
+  }
+})

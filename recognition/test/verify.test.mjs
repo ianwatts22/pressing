@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { run } from '../verify.mjs'
+import { run, schedule } from '../verify.mjs'
 import { wav, run as scan } from '../scan.mjs'
 
 const identity = { videoId: 'aBc-123_Xyz', revision: 'ab'.repeat(32) }
@@ -171,4 +171,15 @@ test('a disputed window requires a fresh nonoverlapping sample or is skipped', a
     sent.observations.map((o) => o.offset),
     [15, 130],
   )
+})
+
+test('long cues prefer the middle, then use a fresh audible edge if necessary', () => {
+  const audible = { level: 500, bands: new Array(16).fill(0.25) }
+  const frames = Array(120).fill(audible)
+  const choose = (exclude = []) => schedule(frames, [{ ...check(0, 120), exclude }]).windows[0]?.offset
+  const first = choose()
+  assert.ok(first >= 30 && first <= 80)
+  frames.fill({ level: 0 }, 30, 120)
+  assert.ok(choose() >= 5 && choose() <= 20)
+  assert.equal(choose([5, 15, 25]), undefined)
 })

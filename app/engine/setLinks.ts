@@ -99,6 +99,7 @@ const evidenceSchema = z.object({
       state: z.string(),
       suggestion: z.string().optional(),
       audioLead: z.string().optional(),
+      audioCheck: z.enum(['miss', 'alternate', 'artistMismatch', 'partial']).optional(),
       url: z.string().optional(),
     }),
   ),
@@ -115,12 +116,13 @@ function readEvidence(raw: unknown, videoId: string) {
     return [{ url: source.href, title: title.trim() || source.hostname, host: source.hostname, index }]
   })
   const allowed = new Set(links.map((source) => source.url))
-  const verdicts = parsed.data.verdicts.map(({ start, state, audioLead, suggestion, url }) => {
+  const verdicts = parsed.data.verdicts.map(({ start, state, audioLead, audioCheck, suggestion, url }) => {
     const href = url && URL.parse(url)?.href
     return {
       start,
       state,
       audioLead: audioLead?.trim(),
+      audioCheck,
       lead:
         suggestion?.trim() && href && allowed.has(href) ? { title: suggestion.trim(), url: href } : undefined,
     }
