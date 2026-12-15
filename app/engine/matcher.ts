@@ -49,11 +49,19 @@ export function isCompilation(track: Track, artist = albumCredit(track), album =
 export function songCredits(track: Pick<Track, 'artist' | 'title'>, splitGroups = false) {
   const [primary = '', ...guests] = track.artist.split(creditSeparator)
   const artist = words(primary)
+  const addGuest = (_: string, guest: string) => {
+    guests.push(...guest.split(creditSeparator))
+    return ''
+  }
+  // Keep edition suffixes in the title, even if they follow a guest's name.
   const title = words(
-    track.title.replace(/\s*[(\[](?:feat(?:uring)?|ft)\.?\s+([^\])]+)[\])]/gi, (_, guest: string) => {
-      guests.push(...guest.split(creditSeparator))
-      return ''
-    }),
+    track.title
+      .replace(/\s+[-–—]\s+(?:feat\.|ft\.|featuring)\s+([^()[\]]+)$/i, (match, guest: string) =>
+        words(guest).match(editions) || /\s[-–—]\s/.test(guest) || !words(guest)
+          ? match
+          : addGuest(match, guest),
+      )
+      .replace(/\s*[(\[](?:feat(?:uring)?|ft)\.?\s+([^\])]+)[\])]/gi, addGuest),
   )
   const names = splitGroups ? guests.flatMap((guest) => guest.split(/\s+&\s+|,\s+/)) : guests
   const credits = [...new Set(names.map(words).filter((name) => name && name !== artist))].sort().join(';')

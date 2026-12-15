@@ -12,6 +12,7 @@ try {
   const unexpected = []
   let limited = true
   let cooldown = false
+  let sharedPause = false
   let pending = false
   let validatedEvents = 0
   let syncs = 0
@@ -234,6 +235,7 @@ try {
               checkedAt: Date.now(),
               size: 109,
               pending,
+              spotifyPauseUntil: sharedPause ? Date.now() + 80000 : 0,
               recoveryAt: cooldown ? Date.now() + 140000 : undefined,
               outcome: cooldown ? 'cooldown' : 'verified',
               retryAt: cooldown ? Date.now() + 80000 : 0,
@@ -291,6 +293,12 @@ try {
     await page.setViewportSize({ width: 390, height: 844 })
   }
   limited = false
+  sharedPause = true
+  await page.reload()
+  await expect(page.getByText(/Earliest retry/)).toBeVisible()
+  await expect(button('Sync now')).toBeDisabled()
+  await expect(button('Connect Spotify')).toBeDisabled()
+  sharedPause = false
   cooldown = true
   await page.reload()
   await expect(page.getByText(/Retry scheduled for/)).toBeVisible()

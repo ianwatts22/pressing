@@ -202,23 +202,32 @@ export async function spotifyMatches(
   source: Track,
   signal: AbortSignal,
   conserve = false,
+  searches = new Map<string, Track[]>(),
 ): Promise<Track[]> {
   const { get } = reads(token, signal)
   const candidates = new Map<string, Track>()
   const isrc = code(source)
-  async function search(q: string) {
+  async function lookup(q: string) {
+    const cached = searches.get(q)
+    if (cached) return cached
+    const found: Track[] = []
     const params = new URLSearchParams({ q, type: 'track', limit: '10' })
     const result = await get('search?' + params)
     const tracks = searchResults.safeParse(result.tracks)
     if (!tracks.success) throw Error('Spotify returned incomplete search results.')
     for (const raw of tracks.data.items) {
       const parsed = searchTrack.safeParse(raw)
-      if (!parsed.success || candidates.has(parsed.data.id)) continue
+      if (!parsed.success) continue
       const [track] = parseTracks(JSON.stringify([parsed.data]))
-      if (
-        !track ||
-        (!track.available && !(source.explicit === null && track.explicit === true && code(track) === isrc))
-      )
+      if (track) found.push(track)
+    }
+    searches.set(q, found)
+    return found
+  }
+  async function search(q: string) {
+    for (const track of await lookup(q)) {
+      if (candidates.has(track.id)) continue
+      if (!track.available && !(source.explicit === null && track.explicit === true && code(track) === isrc))
         continue
       candidates.set(track.id, track)
     }
