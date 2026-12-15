@@ -11,6 +11,17 @@ const limit = 50
 const ledger = (ctx: QueryCtx) => ctx.db.query('searchBudget').unique()
 const recent = (times: number[]) => times.filter((time) => time > Date.now() - DAY)
 
+// An interrupted repair starts over. Wait for at least one lookup per approved
+// position, while keeping the per-request gate for extra searches and retries.
+export async function searchBatchReadyAt(ctx: QueryCtx, count: number) {
+  if (count > limit) return null
+  const row = await ledger(ctx)
+  const hits = recent(row?.hits ?? [])
+  const needed = hits.length + count - limit
+  const availableAt = needed > 0 ? hits[needed - 1]! + DAY : 0
+  return Math.max(availableAt, row?.providerUntil ?? 0)
+}
+
 export const status = internalQuery({
   args: {},
   returns: v.object({ remaining: v.number(), resetAt: v.number(), providerUntil: v.number() }),
