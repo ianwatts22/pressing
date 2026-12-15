@@ -11,6 +11,7 @@ try {
   const unexpected = []
   let limited = true
   let cooldown = false
+  let validatedEvents = 0
   let syncs = 0
   const scope = 'user-library-read playlist-read-private'
   const data = {
@@ -69,6 +70,20 @@ try {
     const url = new URL(request.url())
     const path = url.pathname
     const ok = (json) => route.fulfill({ json })
+    if (url.href === 'https://us.i.posthog.com/i/v0/e/' && request.method() === 'POST') {
+      const { api_key, ...body } = request.postDataJSON()
+      const { event, properties, distinct_id } = body
+      expect(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(distinct_id)).toBe(
+        true,
+      )
+      expect(event).toBe('monitoring_ready')
+      expect(properties).toMatchObject({ $process_person_profile: false, $geoip_disable: true })
+      expect(JSON.stringify(body)).not.toMatch(
+        /Night|Dawn|Morning|Bearer|playlistId|callback|127\.0\.0\.1|youtu\.be|Artist - Track/i,
+      )
+      validatedEvents++
+      return ok({ status: 1 })
+    }
     if (url.origin === base) {
       if (path === '/daily') {
         const { command } = request.postDataJSON()
@@ -127,6 +142,7 @@ try {
   })
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.goto(base + '/?home=1')
+  if (process.env.EXPECT_MONITORING === '1') await expect.poll(() => validatedEvents).toBeGreaterThan(0)
   await expect(page.getByText(/20 of 109 recording codes/)).toBeVisible()
   await expect(button('Sync now')).toBeDisabled()
   await expect(page.getByText(/App request limit/)).toBeVisible()
