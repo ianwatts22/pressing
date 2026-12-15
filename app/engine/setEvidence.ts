@@ -1,4 +1,4 @@
-import { normalizeLayer, previewDjSet } from './djTracklist'
+import { normalizeLayer, previewDjSet } from './djTracklist.ts'
 
 export type State = 'candidate' | 'conflict' | 'supported' | 'reported' | 'unresolved' | 'corroborated'
 type Verdict = {

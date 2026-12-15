@@ -125,6 +125,7 @@ try {
               recording: {
                 title: 'Home',
                 artist: 'Citrine',
+                version: '',
                 durationMs: 205000,
                 isrcs: ['USAAA2400001'],
                 tracks: [{ releaseId: 'a', title: 'Home' }],
@@ -293,6 +294,7 @@ try {
   await expect(cleanup).toContainText('Would replace entries 1, 2')
   await page.getByRole('button', { name: 'Check all Apple playlists' }).click()
   await expect(cleanup).toContainText('accessible playlists checked')
+  await expect(cleanup.locator('.cleanupImpact dd')).toHaveText(['1','1','2','0'])
   await page.getByRole('button', { name: /Duplicate groups ·/ }).click()
   await expect(page.locator('article').filter({ hasText: 'Repeated ID' })).toHaveCount(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -407,6 +409,7 @@ try {
   await page.getByRole('button', { name: 'Sync now' }).click()
   await expect(page.getByText(/No new Apple tracks/)).toBeVisible()
   await expect(page.getByText(/20 of 109 recording codes matched/)).toBeVisible()
+  await expect(page.getByText('89 unmatched')).toBeVisible()
   await expect(page.getByText(/Spotify · 20 tracks · 1h 48m/)).toBeVisible()
   expect(manual).toBe(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

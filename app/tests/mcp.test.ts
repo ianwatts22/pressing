@@ -235,3 +235,95 @@ test('keeps original source positions for missing evidence and conflicting cuts'
     unverifiedPositions: [1, 2, 3, 5, 6, 7, 8],
   })
 })
+
+test('pairing and cleanup previews require opt-in and return only scoped results', async () => {
+  for (const name of ['suggest_playlist_pairs', 'preview_library_cleanup', 'get_sync_status'])
+    expect((await call(name, {})).error.code).toBe(-32602)
+  vi.stubEnv('PASS_THE_SET_MCP_PREVIEW', 'true')
+  expect((await call('get_sync_status', {})).error.code).toBe(-32602)
+  const keep = { ...track, seconds: 180, albumArtist: track.artist }
+  const other = { ...keep, id: 'b', album: 'Studio (Deluxe)' }
+  const tracks = [1, 2, 3].map((i) => ({
+    ...keep,
+    id: String(i),
+    isrc: 'USABC250000' + i,
+    title: 'Synthetic ' + i,
+  }))
+  const apple = [{ id: 'old', name: 'Whatever', tracks }]
+  const spotify = [{ id: 'new', name: 'Different', tracks }]
+  const result = await call('suggest_playlist_pairs', { apple, spotify })
+  expect(result.result.structuredContent.pairs).toEqual([
+    { appleId: 'old', spotifyId: 'new', evidence: 'recordings', matched: 3 },
+  ])
+  expect(JSON.stringify(result)).not.toMatch(/Synthetic|Whatever/)
+  expect((await call('suggest_playlist_pairs', { apple: apple.concat(apple), spotify })).result.isError).toBe(
+    true,
+  )
+  const input = {
+    copies: [keep, other],
+    keepId: keep.id,
+    playlists: [{ id: 'list', tracks: [other, keep, other] }],
+  }
+  const preview = async (complete: boolean) =>
+    (await call('preview_library_cleanup', { ...input, complete })).result.structuredContent
+  expect((await preview(false)).changes).toEqual([])
+  expect(await preview(true)).toEqual({
+    blockers: [],
+    replaceIds: ['b'],
+    changes: [{ id: 'list', positions: [1, 3] }],
+  })
+})
+
+test('sync status is separately gated and hides stale coverage during unconfirmed writes', async () => {
+  vi.stubEnv('PASS_THE_SET_MCP_SYNC_STATUS', 'true')
+  expect((await call('get_sync_status', {})).result.structuredContent).toEqual({ connected: false })
+  expect((await call('get_sync_status', { target: 'other' })).result.isError).toBe(true)
+  expect((await call('suggest_playlist_pairs', {})).error.code).toBe(-32602)
+  const t = convexTest(schema, modules)
+  const id = await t.run((ctx) =>
+    ctx.db.insert('dailySync', {
+      owner: 'private',
+      market: 'us',
+      target: 'private',
+      source: 'private',
+      grant: 'private',
+      name: 'dial',
+      generation: 1,
+      seen: [],
+      enabled: true,
+      runningUntil: 0,
+      pending: false,
+      retryAt: 0,
+      checkedAt: 1,
+      added: 0,
+      held: 44,
+      outcome: 'cooldown',
+      recoveryAt: Date.now() + 100000,
+      coverage: {
+        apple: 109,
+        spotify: 20,
+        matched: 20,
+        planned: 45,
+        reasons: [],
+        at: 1,
+        appleSeconds: 38465,
+        spotifySeconds: 6493,
+      },
+    }),
+  )
+  const read = async () =>
+    (
+      await (
+        await t.fetch('/mcp', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(message('tools/call', { name: 'get_sync_status', arguments: {} })),
+        })
+      ).json()
+    ).result
+  const status = await read()
+  expect(status.structuredContent.lastComparison).toMatchObject({ missing: 89, queued: 45, review: 44 })
+  expect(JSON.stringify(status)).not.toMatch(/private|dial|grant/)
+  await t.run((ctx) => ctx.db.patch(id, { pending: true }))
+  expect((await read()).structuredContent).toMatchObject({ phase: 'unconfirmed', lastComparison: null })
+})

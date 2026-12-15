@@ -72,6 +72,7 @@ export type Summary = {
   sizes: number[]
   skips: number[]
   degraded: number
+  libraryDegraded: number
   playlist?: import('../../engine/consolidate').PlaylistSnapshot
 }
 function options(lists: Playlist[]) {
@@ -261,6 +262,7 @@ function App() {
           source: sourceName,
           target: targetName,
           degraded: session.failedCatalogIds.size,
+          libraryDegraded: b.degradedCatalog ?? 0,
           playlist: c ? { id, name: targetName, ...c } : undefined,
         })
       } else {

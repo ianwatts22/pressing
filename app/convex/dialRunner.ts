@@ -236,6 +236,10 @@ export const run = internalAction({
             .filter((g) => g.positions.length),
         }
       }
+      // Only reuse review positions while their entire source prefix still agrees.
+      if (!repair && row.coverage?.apple === row.seen.length && row.seen.every((id, i) => next[i] === id))
+        for (const group of row.coverage.reasons)
+          for (const position of group.positions) hold(position, group.label)
       if (repair)
         for (const position of excluded)
           hold(
@@ -341,26 +345,29 @@ export const run = internalAction({
               uris: picks.map((t) => 'spotify:track:' + t.id),
             }),
           },
-        )
-        if (!response.ok) {
+        ).catch((error) => {
+          signal.throwIfAborted()
+          if (!stats.incidents.some((i) => i.endpoint === 'append' && i.reason === 'network')) throw error
+          return null
+        })
+        if (response && !response.ok && response.status < 500) {
           if ([401, 403, 429].includes(response.status)) await checkpoint({ pending: false })
           throw Error('Append declined')
         }
+        // A lost response or a 5xx may still mean the append landed. Never POST again.
         const expected = [...original.tracks, ...picks].map((t) => t.id)
         const verify = async () => {
           const confirmed = await destination()
-          if (JSON.stringify(confirmed.tracks.map((t) => t.id)) !== JSON.stringify(expected)) return false
           coverage = summarize(confirmed.tracks)
-          return true
+          return JSON.stringify(confirmed.tracks.map((t) => t.id)) === JSON.stringify(expected)
         }
         if (!(await verify())) {
           await new Promise((resolve) => setTimeout(resolve, 1500))
           if (!(await verify())) throw Error('Unconfirmed')
         }
-        await checkpoint({ pending: false })
         added = picks.length
       }
-      if (repair) held = coverage.reasons.reduce((n, g) => n + g.positions.length, 0)
+      held = coverage.reasons.reduce((n, g) => n + g.positions.length, 0)
       if (!repair) seen = next
       return fresh.length || repair ? 'verified' : 'unchanged'
     }

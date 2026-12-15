@@ -32,3 +32,43 @@ it('counts repeated recordings once per occurrence and keeps unreadable entries 
     comparePair({ tracks: [song], skipped: 0 }, { tracks: [{ ...song, isrc: '' }], skipped: 0 }).matched,
   ).toBe(0)
 })
+
+it('finds uniquely renamed playlists by recording overlap and preserves occurrence counts', () => {
+  const tracks = demo().source
+  const apple = { id: 'a', name: 'After Hours', tracks: tracks.slice(0, 4) }
+  const spotify = { id: 's', name: 'The drive', tracks: tracks.slice(1, 5) }
+  expect(suggestPairs([apple], [{ id: 'other', name: apple.name }, spotify])).toEqual([
+    { apple, spotify, exact: false, evidence: 'recordings', matched: 3 },
+  ])
+  expect(suggestPairs([apple], [spotify, { ...spotify, id: 'copy' }])).toEqual([])
+  expect(suggestPairs([apple], [{ ...spotify, count: 20 }])).toEqual([])
+  expect(suggestPairs([apple], [{ ...spotify, tracks: tracks.slice(1, 6) }])).toEqual([])
+  expect(suggestPairs([apple], [{ ...spotify, tracks: tracks.slice(5), name: apple.name }])).toEqual([])
+  const repeated = Array.from({ length: 5 }, () => ({ ...tracks[0]! }))
+  expect(suggestPairs([{ ...apple, tracks: repeated }], [{ ...spotify, tracks: repeated }])).toEqual([])
+  for (const change of [{ explicit: !tracks[1]!.explicit }, { seconds: 3 }, { available: false }]) {
+    expect(
+      suggestPairs([apple], [{ ...spotify, tracks: [{ ...tracks[1]!, ...change }, ...tracks.slice(2, 5)] }]),
+    ).toEqual([])
+  }
+})
+
+it('orders equally named candidates by relative size and only aligns internal separators', () => {
+  const a = lists('First', 'Second', 'Very-long playlist', 'Set #4', 'Room 2')
+  const b = lists('First', 'Second', 'Very long playlist', 'Set #5', 'Room 3')
+  const apple = a.map((t) => ({ ...t, count: 100 }))
+  const spotify = b.map((t, i) => ({ ...t, count: i === 0 ? 20 : 100 }))
+  const pairs = suggestPairs(apple, spotify)
+  expect(pairs.map((p) => p.apple.name)).toEqual(['Second', 'First', 'Very-long playlist'])
+  expect(pairs.at(-1)?.evidence).toBe('format')
+  expect(suggestPairs(lists('Deep-house', 'Deep house'), lists('Deep house'))).toEqual([])
+  expect(
+    suggestPairs(
+      [
+        { id: 'id', name: 'Foo' },
+        { id: 'id', name: 'Bar' },
+      ],
+      lists('Foo', 'Bar'),
+    ),
+  ).toEqual([])
+})

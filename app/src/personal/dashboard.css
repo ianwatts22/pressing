@@ -257,3 +257,136 @@ progress::-moz-progress-bar {
     margin-left: 0;
   }
 }
+
+.syncHome .pairInfo {
+  min-width: 0;
+}
+.pairName,
+.pairHeading,
+.choosePair div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.pairName + .pairName {
+  margin-top: 7px;
+}
+.pairName svg {
+  flex-shrink: 0;
+  fill: #138145;
+}
+.pairName:first-child svg {
+  fill: #ee3152;
+}
+.pairName strong {
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+.pairName small {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.srService {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.pairInfo p {
+  margin: 7px 0 0 28px;
+  font-size: 13px;
+}
+.pairHeading {
+  justify-content: space-between;
+}
+.pairHeading h3 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: -0.035em;
+}
+.pairHeading button {
+  font-size: 13px;
+  border: 0;
+}
+.choosePair {
+  margin-top: 16px;
+}
+.choosePair summary {
+  font-weight: 580;
+  color: var(--green);
+  cursor: pointer;
+  font-size: 14px;
+}
+.choosePair select {
+  min-width: 0;
+  margin: 0;
+}
+.choosePair div {
+  margin-top: 12px;
+}
+.pairChecks {
+  padding: 8px 18px 16px;
+  margin-top: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  background: #fffef9;
+}
+.pairChecks .pairRow {
+  margin-top: 6px;
+  padding: 14px 0 8px;
+}
+.pairChecks p {
+  font-size: 13px;
+}
+.pairOutcome progress {
+  display: block;
+  appearance: none;
+  background: var(--edge);
+  border: none;
+  width: 100%;
+  border-radius: 4px;
+  height: 5px;
+  margin: 8px 0;
+  overflow: hidden;
+}
+.pairOutcome progress::-webkit-progress-bar {
+  background: var(--edge);
+}
+.pairOutcome progress::-webkit-progress-value {
+  background: var(--green);
+}
+.pairOutcome progress::-moz-progress-bar {
+  background: var(--green);
+}
+@media (max-width: 670px) {
+  .choosePair div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pairOutcome {
+    width: 100%;
+  }
+  .pairRow .pairInfo {
+    flex: 1 1 155px;
+  }
+  .pairName small {
+    white-space: normal;
+  }
+}
+
+.choosePair label {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.choosePair label svg {
+  flex-shrink: 0;
+  fill: #138145;
+}
+.choosePair label:first-child svg {
+  fill: #ee3152;
+}

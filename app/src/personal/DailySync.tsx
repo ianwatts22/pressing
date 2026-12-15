@@ -1,3 +1,4 @@
+import { recordingGaps } from '../../engine/syncHealth'
 import { Header } from './Header'
 import { Platforms } from './Dashboard'
 import { dailyCommand as call } from './dailyClient'
@@ -55,7 +56,7 @@ const labels: Record<string, string> = {
   connected: 'Connected. Existing tracks have not been transferred.',
   preview: 'Preview only. Neither playlist was changed.',
   unchanged: 'No new Apple tracks.',
-  verified: 'Playlist checked.',
+  verified: 'Spotify checked.',
   reconnect: 'Check your connections. Reconnect to continue.',
   failed: 'Check failed. No progress was saved. Try again.',
   stale: 'Playlist changed since preview. Repair skipped. Daily additions remain on.',
@@ -84,6 +85,20 @@ const when = (at: number) =>
     month: 'short',
     day: 'numeric',
   })
+function Gaps({ state }: { state: State }) {
+  const gaps = recordingGaps(state)
+  if (!gaps?.missing) return null
+  const { missing, queued, planned, review } = gaps
+  return (
+    <p className="coverageGaps">
+      <strong>{missing} unmatched</strong>
+      {queued > 0 && <span> · {queued} queued</span>}
+      {!queued && planned > 0 && <span> · {planned} proposed</span>}
+      {review > 0 && review !== missing && <span> · {review} for review</span>}
+    </p>
+  )
+}
+
 export function DailySync({
   client,
   developer,
@@ -244,7 +259,7 @@ export function DailySync({
   )
   const budgetMessage = limited && <p>App request limit · Resets {when(budgetUntil)}.</p>
   if (compact) {
-    const coverage = state?.coverage
+    const coverage = state?.pending ? undefined : state?.coverage
     const nextCheck =
       state?.enabled &&
       !state.running &&
@@ -277,24 +292,25 @@ export function DailySync({
                 )}
                 <p>
                   <strong>
-                    {coverage.matched} of {coverage.apple} recording codes matched
+                    {coverage.matched} of {coverage.apple} recordings matched
                   </strong>{' '}
                   <span>Checked {when(coverage.at)}</span>
                 </p>
+                <Gaps state={state} />
                 <p>
                   Apple Music {length(coverage.appleSeconds)} · Spotify {length(coverage.spotifySeconds)}
                 </p>
               </>
             ) : (
-              <p>Spotify coverage hasn’t been verified yet.</p>
+              !state.pending && <p>Spotify coverage hasn’t been verified yet.</p>
             )}
             {nextCheck && <p>Next check {when(next.getTime())}</p>}
-            {budgetMessage}
-            {state.retryAt > Date.now() && <p>Earliest retry {when(state.retryAt)}.</p>}
+            {!state.recoveryAt && budgetMessage}
+            {!state.recoveryAt && state.retryAt > Date.now() && <p>Earliest retry {when(state.retryAt)}.</p>}
             {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}.</p>}
             {!state.pending &&
               !state.running &&
-              ['reconnect', 'failed', 'changed', 'interrupted', 'batch'].includes(state.outcome) && (
+              ['reconnect', 'failed', 'changed', 'interrupted', 'batch', 'stale'].includes(state.outcome) && (
                 <p>{labels[state.outcome]}</p>
               )}
           </>
@@ -344,12 +360,14 @@ export function DailySync({
           <small>Last check {when(state.checkedAt)}</small>
           <p>
             {!state.running && (state.pending ? labels.unconfirmed : labels[state.outcome])}{' '}
-            {state.outcome === 'verified' &&
+            {!state.running &&
+              !state.pending &&
+              state.outcome === 'verified' &&
               state.added != null &&
               state.held != null &&
-              state.added + ' added · ' + state.held + ' held for review'}
+              state.added + ' added'}
           </p>
-          {state.coverage ? (
+          {!state.pending && state.coverage ? (
             <section className="lastComparison" aria-label="Playlist comparison">
               <small>Last Spotify comparison · {when(state.coverage.at)}</small>
               <p>
@@ -369,9 +387,7 @@ export function DailySync({
                   value={state.coverage.matched}
                 />
               )}
-              {(state.outcome === 'preview' || state.recoveryAt) && (
-                <p>{state.coverage.planned} verified additions available</p>
-              )}
+              <Gaps state={state} />
               {!!state.coverage.reasons.length && (
                 <details>
                   <summary>Review Apple playlist positions</summary>
@@ -384,10 +400,10 @@ export function DailySync({
               )}
             </section>
           ) : (
-            <p>Spotify coverage unverified. Use Sync now to compare both playlists.</p>
+            !state.pending && <p>Spotify coverage unverified. Use Sync now to compare both playlists.</p>
           )}
           {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}. Pause to cancel.</p>}
-          {state.enabled && <p>Next daily check · {when(next.getTime())}</p>}
+          {state.enabled && !state.pending && <p>Next daily check · {when(next.getTime())}</p>}
           {budgetMessage}
           {state.retryAt > Date.now() && (
             <p>

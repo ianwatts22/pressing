@@ -12,6 +12,7 @@ try {
   const unexpected = []
   let limited = true
   let cooldown = false
+  let pending = false
   let validatedEvents = 0
   let syncs = 0
   const videoId = 'abcdefghij2'
@@ -31,7 +32,7 @@ try {
       offset: 0,
       items: [
         { id: 'dial', name: 'dial' },
-        { id: 'night', name: 'Night' },
+        { id: 'night', name: 'Night', items: { total: 1 } },
       ],
     },
     '/v1/me/library/playlists': {
@@ -75,6 +76,27 @@ try {
         },
       ],
     },
+  }
+  // Two cross-checks should expose a renamed pair from this tab, with no third read.
+  const spotifyDirectory = data['/v1/me/playlists']
+  spotifyDirectory.total++
+  spotifyDirectory.items.push({ id: 'renamed', name: 'Sunrise' })
+  data['/v1/me/library/playlists'].data.push({ id: 'p.other', attributes: { name: 'Moon' } })
+  const original = data['/v1/me/library/playlists/p.n/tracks'].data[0]
+  data['/v1/me/library/playlists/p.other/tracks'] = {
+    data: [{ ...original, attributes: { ...original.attributes, isrc: 'USAAA2400100' } }],
+  }
+  const codes = ['USAAA2400001', 'USAAA2400002', 'USAAA2400003']
+  data['/v1/me/library/playlists/p.n/tracks'].data = codes.map((isrc, i) => ({
+    ...original,
+    id: 'i.track' + i,
+    attributes: { ...original.attributes, isrc },
+  }))
+  const spotifyTrack = data['/v1/playlists/night/items'].items[0].item
+  data['/v1/playlists/renamed/items'] = {
+    total: 3,
+    offset: 0,
+    items: codes.map((isrc, i) => ({ item: { ...spotifyTrack, id: 'track' + i, external_ids: { isrc } } })),
   }
   await page.route('**/*', async (route) => {
     const request = route.request()
@@ -211,7 +233,9 @@ try {
               enabled: true,
               checkedAt: Date.now(),
               size: 109,
-              outcome: 'verified',
+              pending,
+              recoveryAt: cooldown ? Date.now() + 140000 : undefined,
+              outcome: cooldown ? 'cooldown' : 'verified',
               retryAt: cooldown ? Date.now() + 80000 : 0,
               budgetResetAt: limited ? Date.now() + 100000 : 0,
               coverage: {
@@ -220,7 +244,7 @@ try {
                 matched: 20,
                 appleSeconds: 38465,
                 spotifySeconds: 6493,
-                planned: 0,
+                planned: cooldown ? 45 : 0,
                 reasons: [],
                 at: Date.now(),
               },
@@ -256,7 +280,7 @@ try {
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.goto(base + '/?home=1')
   if (process.env.EXPECT_MONITORING === '1') await expect.poll(() => validatedEvents).toBeGreaterThan(0)
-  await expect(page.getByText(/20 of 109 recording codes/)).toBeVisible()
+  await expect(page.getByText(/20 of 109 recordings matched/)).toBeVisible()
   await expect(button('Sync now')).toBeDisabled()
   await expect(page.getByText(/App request limit/)).toBeVisible()
   expect(calls).toEqual([])
@@ -269,10 +293,19 @@ try {
   limited = false
   cooldown = true
   await page.reload()
-  await expect(page.getByText(/Earliest retry/)).toBeVisible()
+  await expect(page.getByText(/Retry scheduled for/)).toBeVisible()
   await expect(button('Sync now')).toBeDisabled()
   await expect(button('Connect Spotify')).toBeDisabled()
+  await expect(page.locator('.coverageGaps')).toHaveText('89 unmatched · 45 queued · 44 for review')
+  if (process.env.SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'recovery.png'), fullPage: true })
   cooldown = false
+  pending = true
+  await page.reload()
+  await expect(page.getByText(/Spotify did not confirm/)).toBeVisible()
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
+  await expect(button('Sync now')).toHaveCount(0)
+  pending = false
   await page.reload()
   await button('Sync now').click()
   await expect.poll(() => syncs).toBe(1)
@@ -282,8 +315,33 @@ try {
   await button('Connect Apple Music').click()
   await expect(button('Compare')).toHaveCount(1)
   expect(calls.slice().sort()).toEqual(Object.keys(data).slice(0, 2).sort())
+  await expect(page.getByText('Possible transfer copy')).toBeVisible()
+  await expect(page.getByText('1 track', { exact: true })).toBeVisible()
+  await page.getByText('Choose two playlists', { exact: true }).click()
+  await page.getByLabel('Apple Music playlist', { exact: true }).selectOption('p.n')
+  await page.getByLabel('Spotify playlist', { exact: true }).selectOption('night')
+  await expect(button('Check pair')).toBeEnabled()
+  expect(calls).toHaveLength(2)
   await button('Compare').click()
   await expect(page.getByText(/1 shared recording/)).toBeVisible()
+  await expect(page.getByText('2 unmatched on Apple · 0 on Spotify')).toBeVisible()
+  await page.getByText('Choose two playlists', { exact: true }).click()
+  await expect(button('Compared')).toBeDisabled()
+  await page.getByLabel('Apple Music playlist', { exact: true }).selectOption('p.other')
+  await page.getByLabel('Spotify playlist', { exact: true }).selectOption('renamed')
+  await button('Check pair').click()
+  await expect(page.getByText('3 shared recordings', { exact: true })).toBeVisible()
+  expect(calls).toHaveLength(6)
+  if (process.env.SCREEN_DIR) {
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'checked-pair.png'), fullPage: true })
+    await page.setViewportSize({ width: 1200, height: 840 })
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'checked-pair-desktop.png'), fullPage: true })
+    await page.setViewportSize({ width: 390, height: 844 })
+  }
+  await button('Review').click()
+  await expect(page.getByText('All recordings overlap')).toBeVisible()
+  await button('Clear checks').click()
+  await expect(button('Compare')).toHaveCount(1)
   expect(calls.slice().sort()).toEqual(Object.keys(data).sort())
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole('link', { name: 'Daily sync details' }).click()
@@ -292,7 +350,7 @@ try {
     await page.screenshot({ path: join(process.env.SCREEN_DIR, 'daily.png'), fullPage: true })
   await page.getByRole('link', { name: 'Your music' }).click()
   await expect(page.getByRole('heading', { name: 'Your music' })).toBeVisible()
-  expect(calls).toHaveLength(4)
+  expect(calls).toHaveLength(6)
   expect(unexpected).toEqual([])
   expect(syncs).toBe(1)
   await page.getByRole('link', { name: 'Identify a DJ set' }).click()

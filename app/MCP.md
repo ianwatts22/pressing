@@ -33,7 +33,7 @@ Expect status `compilation`, target `party` and alternative `original`. The endp
 
 ## Private preview
 
-`PASS_THE_SET_MCP_PREVIEW` defaults off. Only the exact value `true` makes both preview tools visible and callable by clients with the existing bearer. Ian owns the rollout. Keep this disabled in production pending approval and remove the control once both tools are approved for all trusted clients. Use synthetic or authorized input only. Never send streaming account data to an AI client.
+`PASS_THE_SET_MCP_PREVIEW` defaults off. Only the exact value `true` makes four preview tools visible and callable by clients with the existing bearer. Ian owns the rollout. Keep this disabled in production pending approval and remove the control once all four tools are approved for all trusted clients. Use synthetic or authorized input only. Never send streaming account data to an AI client.
 
 ### Check recording coverage
 
@@ -56,3 +56,13 @@ This yields three cues. The first is ready for a catalog search. The next two ne
 The endpoint accepts one JSON-RPC message per POST, with JSON responses and no persistent sessions. It supports [2026-07-28 discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) and [legacy initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) for 2025-11-25 and 2025-06-18. It does not offer a standalone event stream.
 
 Run `pnpm exec vitest run tests/mcp.test.ts` from `app/` to exercise the Convex HTTP router with synthetic input.
+
+### Pairing and cleanup
+
+`suggest_playlist_pairs` accepts apple and spotify arrays of up to 50 playlists each. Supply id, name and optionally count and the complete tracks (up to 200 each). It returns pairs of IDs, the evidence and a match count when available.
+
+`preview_library_cleanup` takes copies (2–50), keepId, complete and up to 50 playlists with id and tracks (up to 200). Only set complete when every affected playlist and position is present. Results show blockers and affected one-based positions, including repeats. Both tools use supplied data only.
+
+### Private sync status
+
+`get_sync_status` takes no arguments. It reads the single personal sync's aggregate counts and timing from Convex, with no provider requests. An unconfirmed write hides the comparison until readback. PASS_THE_SET_MCP_SYNC_STATUS is independent of preview access and defaults off. Only true enables it for every holder of the deployment bearer. Ian owns this switch. Keep it off until explicitly approved for the private client and replace it with per-account authorization before multi-user access.
