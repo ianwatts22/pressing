@@ -213,6 +213,9 @@ function normalize(item: unknown, row: number, role: Role): Track {
     title,
     artist,
     album: clean(album?.name ?? a.albumName ?? a.Album ?? a['Album Name'] ?? a.album),
+    ...(album?.album_type === 'album' || album?.album_type === 'single'
+      ? { isSingle: album.album_type === 'single' }
+      : {}),
     albumArtist: clean(a.albumArtist ?? a['Album Artist']) || credits(album?.artists),
     version: clean(a.version),
     isrc: clean(a.isrc ?? a.ISRC ?? object(a.external_ids)?.isrc),

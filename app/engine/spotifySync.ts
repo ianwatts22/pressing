@@ -220,8 +220,6 @@ export async function spotifyMatches(
         (!track.available && !(source.explicit === null && track.explicit === true && code(track) === isrc))
       )
         continue
-      const format = parsed.data.album?.album_type
-      if (format === 'album' || format === 'single') track.isSingle = format === 'single'
       candidates.set(track.id, track)
     }
   }

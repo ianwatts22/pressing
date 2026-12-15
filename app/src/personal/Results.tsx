@@ -175,7 +175,13 @@ export function Results({
         </p>
       )}
       {preview && data.likedSongs && (
-        <Corrected onSaving={onSaving} sources={data.likedSongs} developer={developer} user={user} />
+        <Corrected
+          collection={data.collection}
+          onSaving={onSaving}
+          sources={data.likedSongs}
+          developer={developer}
+          user={user}
+        />
       )}
       {preview && data.playlist && <PlaylistComparison data={data} />}
       {preview && <EditionSettings />}

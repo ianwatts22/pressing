@@ -74,7 +74,15 @@ it('previews only 25 in the pilot and skips repeated recordings without writes',
   expect(result.rows).toHaveLength(25)
   expect(result.rows.filter((row) => row.track)).toHaveLength(1)
   expect(candidates.mock.calls.length).toBeLessThanOrEqual(25)
-  expect(candidates).toHaveBeenCalledWith(source, 'developer', 'user', expect.anything(), true)
+  expect(candidates).toHaveBeenCalledWith(
+    source,
+    'developer',
+    'user',
+    expect.anything(),
+    true,
+    undefined,
+    undefined,
+  )
   expect(fetch).not.toHaveBeenCalled()
 })
 
@@ -240,3 +248,64 @@ it.each(['privacy', 'order', 'unchanged'])(
     expect(read).toHaveBeenCalledTimes(change === 'privacy' ? 1 : change === 'order' ? 2 : 3)
   },
 )
+
+it('reuses a verified library ID even when an unsaved deluxe edition ranks higher', async () => {
+  const deluxe = { ...track, id: '101', album: source.album + ' (Deluxe Edition)' }
+  const owned = { library: new Set([track.id]), playlist: new Set([deluxe.id]) }
+  vi.spyOn(readers, 'appleCandidates').mockResolvedValue({
+    market: 'us',
+    tracks: [deluxe, track],
+    incomplete: false,
+  })
+  const result = await previewCorrected(
+    [source],
+    false,
+    'developer',
+    'user',
+    new AbortController().signal,
+    vi.fn(),
+    owned,
+  )
+  expect(result.rows[0]).toMatchObject({
+    track: { id: track.id, library: true },
+    reason: expect.stringContaining('Already in Apple Music'),
+  })
+  expect(fetch).not.toHaveBeenCalled()
+  expect(selectCorrected(source, [track, deluxe], true, owned).track).toBeUndefined()
+  const ambiguous = { library: new Set([track.id, '102']), playlist: new Set<string>() }
+  expect(selectCorrected(source, [track, { ...track, id: '102' }], false, ambiguous).track).toBeUndefined()
+  for (const patch of [
+    { explicit: false },
+    { compilation: true },
+    { version: 'Live' },
+    { available: false },
+    { isrc: '' },
+  ])
+    expect(selectCorrected(source, [{ ...track, ...patch }, deluxe], false, owned).track?.id).toBe(deluxe.id)
+})
+
+it('distinguishes a real expansion from an unrelated same-code album', () => {
+  const wrong = { ...track, id: '110', album: 'Summer Vibes (Deluxe Edition)' }
+  const expansion = { ...track, id: '111', album: source.album + ' (Expanded Edition)' }
+  expect(selectCorrected(source, [wrong], false).track).toBeUndefined()
+  expect(selectCorrected(source, [wrong, track], false).track?.id).toBe(track.id)
+  expect(selectCorrected(source, [wrong, track, expansion], false).track?.id).toBe(expansion.id)
+})
+
+it.each([' Deluxe: Second Act', ' (Deluxe) - Second Act'])(
+  'recognizes a named deluxe edition %s',
+  (suffix) => {
+    const deluxe = { ...track, id: '203', album: source.album + suffix }
+    expect(selectCorrected(source, [track, deluxe], false).track?.id).toBe(deluxe.id)
+    expect(
+      selectCorrected(source, [track, { ...deluxe, album: source.album + suffix + ' Live' }], false).track
+        ?.id,
+    ).toBe(track.id)
+  },
+)
+
+it('prefers a full album when Apple marks an EP as not a single', () => {
+  const single = {...source,isSingle:true,album:source.title + ' - Single'}
+  const ep = {...track,id:'111',isSingle:false,album:'Low Light - EP'}
+  expect(selectCorrected(single,[ep,track],false).track?.id).toBe(track.id)
+})

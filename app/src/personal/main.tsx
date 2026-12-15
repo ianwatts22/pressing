@@ -1,3 +1,4 @@
+import { appleCollection } from '../../engine/releases'
 import { Header } from './Header'
 import { SetPreview } from './SetPreview'
 import { Diagnostics, startMonitoring } from './Diagnostics'
@@ -251,10 +252,7 @@ function App() {
       if (b) {
         const snapshots = c ? [a, b, c] : [a, b]
         show({
-          collection: {
-            library: new Set(b.tracks.map((t) => t.id)),
-            playlist: new Set(c?.tracks.map((t) => t.id)),
-          },
+          collection: appleCollection(b.tracks, c?.tracks),
           savedSongs: b.tracks,
           likedSongs: source ? undefined : a.tracks,
           report: audit(a.tracks, b.tracks, c?.tracks),

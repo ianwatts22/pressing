@@ -181,3 +181,47 @@ describe('independent evidence for personal review', () => {
     expect(relatedCodes(source, many)).toEqual([])
   })
 })
+
+it('only suggests an alias when MusicBrainz credits the same artist, never for an automatic choice', () => {
+  const recording = {
+    ...entry.recording,
+    artist: 'Juno feat. Guest',
+    lead: { mbid: 'artist', credited: 'Juno', canonical: 'June' },
+  }
+  const verified = { ...entry, recording, releases: [{ ...release, artist: 'Juno' }] }
+  const evidence = recordingEvidence(source, { ...snapshot, entries: [verified] })
+  expect(evidence).toBeDefined()
+  const candidate = { ...album, isrc: source.isrc, artist: 'Juno', albumArtist: 'Juno' }
+  const review = rankForReview(source, [candidate], library, evidence)[0]!
+  expect(review.label).toContain('artist names')
+  expect(review.canChoose).toBe(false)
+  expect(selectCorrected(source, [candidate], false).track).toBeUndefined()
+  for (const change of [
+    { artist: 'Other' },
+    { title: 'South (feat. Other)' },
+    { explicit: false },
+    { seconds: 190 },
+  ])
+    expect(rankForReview(source, [{ ...candidate, ...change }], library, evidence)[0]!.label).not.toContain(
+      'artist names',
+    )
+  for (const change of [
+    { lead: undefined },
+    { version: 'live acoustic' },
+    { version: 'radio edit' },
+    { version: 'remastered' },
+  ])
+    expect(
+      recordingEvidence(source, {
+        ...snapshot,
+        entries: [{ ...verified, recording: { ...recording, ...change } }],
+      }),
+    ).toBeUndefined()
+})
+
+it('keeps a verified saved single first when independent evidence is unavailable', () => {
+  const other = { ...single, id: '88', isSingle: false, album: 'Lights' }
+  expect(
+    rankForReview(source, [other, single], { ...library, library: new Set([single.id]) })[0]?.track.id,
+  ).toBe(single.id)
+})

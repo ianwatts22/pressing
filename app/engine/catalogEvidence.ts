@@ -10,9 +10,20 @@ export type Evidence = {
   ambiguous: boolean
   entries: Entry[]
 }
-const primary = (artist: string) => words(artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!)
+const leadName = (artist: string) => artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!
+const primary = (artist: string) => words(leadName(artist))
 const bonus = (title: string) => title.replace(/\s*[(\[]bonus track[)\]]\s*$/i, '')
 const baseTitle = (title: string) => songCredits({ artist: '', title: bonus(title) }).title
+
+function knownLead(entry: Entry, artist: string) {
+  const { lead } = entry.recording
+  return (
+    !!lead &&
+    !!primary(artist) &&
+    primary(entry.recording.artist) === words(lead.credited) &&
+    [words(lead.credited), words(lead.canonical)].includes(primary(artist))
+  )
+}
 
 export function recordingEvidence(source: Track, snapshot: Evidence | null): Entry | undefined {
   if (
@@ -28,11 +39,17 @@ export function recordingEvidence(source: Track, snapshot: Evidence | null): Ent
   const sourceCredits = songCredits(source).credits
   const recordingCredits = songCredits(r).credits
   if (
-    sourceCredits && recordingCredits && sourceCredits !== recordingCredits &&
+    sourceCredits &&
+    recordingCredits &&
+    sourceCredits !== recordingCredits &&
     songCredits(source, true).credits !== songCredits(r, true).credits
   )
     return
   if (
+    (/\b(live|remix|mix|edit|dub|instrumental|acoustic|remaster(?:ed)?|demo|karaoke|clean|explicit|version)\b/.test(
+      words(r.version),
+    ) &&
+      words(r.version) !== words(source.version)) ||
     r.video ||
     r.possiblyTruncated ||
     !r.isrcs.includes(snapshot.isrc) ||
@@ -40,7 +57,7 @@ export function recordingEvidence(source: Track, snapshot: Evidence | null): Ent
     !source.seconds ||
     Math.abs(r.durationMs / 1000 - source.seconds) > 2 ||
     !primary(source.artist) ||
-    primary(r.artist) !== primary(source.artist) ||
+    (primary(r.artist) !== primary(source.artist) && !knownLead(entry, source.artist)) ||
     !baseTitle(source.title) ||
     baseTitle(r.title) !== baseTitle(source.title)
   )
@@ -77,7 +94,10 @@ function albumEvidence(entry: Entry, track: Track) {
 // A second ISRC can reveal an album edition. It can never authorize a write or saved choice.
 export function rankForReview(source: Track, tracks: Track[], collection: Collection, entry?: Entry) {
   const ranked = rankReleases(source, tracks, collection, true)
-  if (!entry) return ranked
+  const keep = (r: (typeof ranked)[number]) => Number(r.canChoose && (r.track.library || r.track.inPlaylist))
+  const byPreference = (a: (typeof ranked)[number], b: (typeof ranked)[number]) =>
+    keep(b) - keep(a) || a.tier - b.tier
+  if (!entry) return ranked.sort(byPreference)
   const aliases = relatedCodes(source, entry)
   const clean = (t: Track) => normalizeEdition({ ...t, title: bonus(t.title) })
   const result = ranked.map((row) => {
@@ -92,10 +112,17 @@ export function rankForReview(source: Track, tracks: Track[], collection: Collec
         explicitAlternative: false,
         label: 'MusicBrainz lists this release as a compilation',
       }
+    const alias =
+      row.sameCode &&
+      primary(t.artist) !== primary(source.artist) &&
+      knownLead(entry, t.artist) &&
+      knownLead(entry, source.artist) &&
+      albumCredit(t) === primary(t.artist) &&
+      albumCredit(source) === primary(source.artist)
     if (
       evidence !== 'album' ||
       isCompilation(t) ||
-      !row.credited ||
+      (!row.credited && !alias) ||
       !t.available ||
       !source.available ||
       !t.seconds ||
@@ -105,7 +132,10 @@ export function rankForReview(source: Track, tracks: Track[], collection: Collec
       t.explicit !== source.explicit
     )
       return row
-    const check = compareCatalogRelease(clean(source), clean(t))
+    const candidate = alias
+      ? { ...t, artist: leadName(source.artist) + t.artist.slice(leadName(t.artist).length) }
+      : t
+    const check = compareCatalogRelease(clean(source), clean(candidate))
     if (
       !check.creditsAgree ||
       check.reasons.some(
@@ -113,6 +143,13 @@ export function rankForReview(source: Track, tracks: Track[], collection: Collec
       )
     )
       return row
+    if (alias)
+      return {
+        ...row,
+        tier: 1.5,
+        canChoose: false,
+        label: 'MusicBrainz links the artist names · review album edition',
+      }
     if (!row.sameCode)
       return {
         ...row,
@@ -123,6 +160,5 @@ export function rankForReview(source: Track, tracks: Track[], collection: Collec
     if (row.canChoose) return { ...row, label: row.label + ' · Album confirmed by MusicBrainz' }
     return row
   })
-  const keep = (r: (typeof result)[number]) => Number(r.canChoose && (r.track.library || r.track.inPlaylist))
-  return result.sort((a, b) => keep(b) - keep(a) || a.tier - b.tier)
+  return result.sort(byPreference)
 }

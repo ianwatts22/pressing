@@ -186,3 +186,16 @@ it('links two separately verified codes to a single recording and distinguishes 
   }
   expect(await t.run((ctx) => ctx.db.query('mbRecordings').take(2))).toHaveLength(1)
 })
+
+it('retains the credited and canonical name from one identified MusicBrainz artist', () => {
+  const raw = {
+    ...detail(),
+    'artist-credit': [{ name: 'Pilot', joinphrase: '', artist: { id: id(123), name: 'The Pilot' } }],
+  }
+  expect(parseRecording(raw, id(1), isrc).recording.lead).toEqual({
+    credited: 'Pilot',
+    canonical: 'The Pilot',
+    mbid: id(123),
+  })
+  expect(parseRecording(detail(), id(1), isrc).recording.lead).toBeUndefined()
+})

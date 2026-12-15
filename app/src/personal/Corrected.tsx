@@ -1,16 +1,23 @@
 import { report } from '../../engine/operations'
 import { useEffect, useRef, useState } from 'react'
 import { createCorrected, previewCorrected, type CorrectedPlan } from '../../engine/corrected'
+import type { Collection } from '../../engine/releases'
 import type { Track } from '../../engine/types'
 
-type Props = { sources: Track[]; developer: string; user: string; onSaving: (value: boolean) => void }
+type Props = {
+  collection: Collection
+  sources: Track[]
+  developer: string
+  user: string
+  onSaving: (value: boolean) => void
+}
 
 function warnBeforeLeaving(event: BeforeUnloadEvent) {
   event.preventDefault()
   event.returnValue = true
 }
 
-export function Corrected({ sources, developer, user, onSaving }: Props) {
+export function Corrected({ collection, sources, developer, user, onSaving }: Props) {
   const [plan, setPlan] = useState<CorrectedPlan>()
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -77,6 +84,7 @@ export function Corrected({ sources, developer, user, onSaving }: Props) {
           (n, total) => {
             setStatus('Checked ' + n + ' of ' + total + ' songs…')
           },
+          collection,
         )
         signal.throwIfAborted()
         setPlan(result)
