@@ -12,7 +12,12 @@ const album = { ...song, albumArtist: song.artist, id: 'original' }
 const deluxe = { ...album, id: 'deluxe', album: album.album + ' (Deluxe Edition)' }
 const clean = { ...album, id: 'clean', explicit: false, isrc: 'USABC2600001' }
 
-function render(savedSongs: Track[], tracks: Track[], editionPreview?: boolean) {
+function render(
+  savedSongs: Track[],
+  tracks: Track[],
+  editionPreview?: boolean,
+  failures = { degraded: 0, libraryDegraded: 0 },
+) {
   const data: Summary = {
     savedSongs,
     playlist: { id: 'p', name: 'Evening', tracks, skipped: 0 },
@@ -21,11 +26,19 @@ function render(savedSongs: Track[], tracks: Track[], editionPreview?: boolean) 
     target: 'Evening',
     sizes: [0, savedSongs.length, tracks.length],
     skips: [0, 0, 0],
-    degraded: 0,
+    ...failures,
     report: audit([], savedSongs, tracks),
   }
   return renderToStaticMarkup(createElement(Cleanup, { data, user: '', developer: '', editionPreview }))
 }
+
+it('distinguishes saved-song lookup failures from a transient playlist failure', () => {
+  const preview = (libraryDegraded: number) =>
+    render([album, deluxe], [album, deluxe], true, { degraded: 1, libraryDegraded })
+  expect(preview(0)).toContain('Would replace entry 1')
+  expect(preview(0)).not.toContain('Some saved songs could not be verified')
+  expect(preview(1)).toContain('Some saved songs could not be verified')
+})
 
 it('only suggests a deluxe keeper in the private edition preview', () => {
   const saved = [album, deluxe]

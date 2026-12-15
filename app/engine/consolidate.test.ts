@@ -236,6 +236,16 @@ it('excludes whole stale groups, leaving independently verified groups intact', 
   }
 })
 
+it('resolves both Apple IDs to the same saved copy at every playlist position', () => {
+  const saved = { ...party, libraryId: 'i.1' }
+  const first = { ...choices[0]!, group: [album, saved, deluxe] }
+  const lists = [set('shared', [{ ...saved }, deluxe, { ...saved }])]
+  expect(cleanupImpact([first], lists, true)).toEqual({ copies: 2, slots: 2, playlists: 1, held: new Set() })
+  expect(planConsolidation(first.group, deluxe.id, lists, true, false, true).changes[0]?.positions).toEqual([
+    1, 3,
+  ])
+})
+
 it('holds overlapping identities, repeated saved IDs, and unresolved library references', () => {
   const alias = { ...party, libraryId: 'i.1' }
   const first = { ...choices[0]!, group: [album, alias, deluxe] }

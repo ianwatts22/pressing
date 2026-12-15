@@ -261,6 +261,7 @@ export function cleanupImpact(choices: CleanupChoice[], playlists: PlaylistSnaps
   choices.forEach(({ group }, index) => {
     const row = groups[index]!
     for (const saved of group) {
+      const reference = { saved, row }
       for (const id of new Set([saved.id, saved.libraryId])) {
         if (!id) continue
         const existing = references.get(id)
@@ -268,7 +269,7 @@ export function cleanupImpact(choices: CleanupChoice[], playlists: PlaylistSnaps
           existing.row.held = true
           row.held = true
         }
-        references.set(id, { saved, row })
+        references.set(id, reference)
       }
     }
   })

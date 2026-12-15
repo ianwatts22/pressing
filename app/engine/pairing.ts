@@ -61,9 +61,8 @@ function byContent(apple: PlaylistName[], spotify: PlaylistName[]) {
     for (const [s, hits] of candidates) {
       const min = 0.7 * Math.max(a.tracks.length, s.tracks.length)
       if (hits < 3 || Math.min(a.tracks.length, s.tracks.length) < min) continue
-      const available = a.tracks.filter((t) => t.available)
-      const matched = coveredPositions(available, s.tracks)
-      if (matched.length < min || new Set(matched.map((i) => code(available[i - 1]!))).size < 3) continue
+      const matched = coveredPositions(a.tracks, s.tracks)
+      if (matched.length < min || new Set(matched.map((i) => code(a.tracks[i - 1]!))).size < 3) continue
       pairs.push({
         apple: a,
         spotify: s,
@@ -127,9 +126,6 @@ export function comparePair(apple: Snapshot, spotify: Snapshot) {
     apple: apple.tracks.length + apple.skipped,
     spotify: spotify.tracks.length + spotify.skipped,
     skipped: apple.skipped + spotify.skipped,
-    matched: coveredPositions(
-      apple.tracks.filter((t) => t.available),
-      spotify.tracks,
-    ).length,
+    matched: coveredPositions(apple.tracks, spotify.tracks).length,
   }
 }

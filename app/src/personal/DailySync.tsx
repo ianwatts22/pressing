@@ -259,7 +259,7 @@ export function DailySync({
   )
   const budgetMessage = limited && <p>App request limit · Resets {when(budgetUntil)}.</p>
   if (compact) {
-    const coverage = state?.coverage
+    const coverage = state?.pending ? undefined : state?.coverage
     const nextCheck =
       state?.enabled &&
       !state.running &&
@@ -292,7 +292,7 @@ export function DailySync({
                 )}
                 <p>
                   <strong>
-                    {coverage.matched} of {coverage.apple} recording codes matched
+                    {coverage.matched} of {coverage.apple} recordings matched
                   </strong>{' '}
                   <span>Checked {when(coverage.at)}</span>
                 </p>
@@ -302,11 +302,11 @@ export function DailySync({
                 </p>
               </>
             ) : (
-              <p>Spotify coverage hasn’t been verified yet.</p>
+              !state.pending && <p>Spotify coverage hasn’t been verified yet.</p>
             )}
             {nextCheck && <p>Next check {when(next.getTime())}</p>}
-            {budgetMessage}
-            {state.retryAt > Date.now() && <p>Earliest retry {when(state.retryAt)}.</p>}
+            {!state.recoveryAt && budgetMessage}
+            {!state.recoveryAt && state.retryAt > Date.now() && <p>Earliest retry {when(state.retryAt)}.</p>}
             {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}.</p>}
             {!state.pending &&
               !state.running &&
@@ -367,7 +367,7 @@ export function DailySync({
               state.held != null &&
               state.added + ' added'}
           </p>
-          {state.coverage ? (
+          {!state.pending && state.coverage ? (
             <section className="lastComparison" aria-label="Playlist comparison">
               <small>Last Spotify comparison · {when(state.coverage.at)}</small>
               <p>
@@ -400,10 +400,10 @@ export function DailySync({
               )}
             </section>
           ) : (
-            <p>Spotify coverage unverified. Use Sync now to compare both playlists.</p>
+            !state.pending && <p>Spotify coverage unverified. Use Sync now to compare both playlists.</p>
           )}
           {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}. Pause to cancel.</p>}
-          {state.enabled && <p>Next daily check · {when(next.getTime())}</p>}
+          {state.enabled && !state.pending && <p>Next daily check · {when(next.getTime())}</p>}
           {budgetMessage}
           {state.retryAt > Date.now() && (
             <p>

@@ -14,7 +14,7 @@ export function coveredPositions(apple: Track[], spotify: Track[]) {
   const taken = new Map<Track, number>()
   function assign(i: number, visited: Set<Track>): boolean {
     const t = apple[i]!
-    if (!t.seconds) return false
+    if (!t.available || !t.seconds) return false
     for (const s of groups.get(code(t)) ?? []) {
       if (
         visited.has(s) ||

@@ -18,6 +18,7 @@ const data: Summary = {
   skips: [0, 0, 0],
   sizes: [2, 3, 2],
   degraded: 0,
+  libraryDegraded: 0,
   report: audit(liked, saved, selected),
   collection: { library: new Set(saved.map((t) => t.id)), playlist: new Set(selected.map((t) => t.id)) },
 }

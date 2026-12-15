@@ -67,7 +67,7 @@ export function Cleanup({
       ),
     [data.report.duplicates],
   )
-  const libraryComplete = !data.skips[1] && !data.degraded
+  const libraryComplete = !data.skips[1] && !data.libraryDegraded
   const summary = useMemo(() => {
     if (!editionPreview || !all) return null
     return cleanupImpact(

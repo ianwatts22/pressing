@@ -12,6 +12,7 @@ try {
   const unexpected = []
   let limited = true
   let cooldown = false
+  let pending = false
   let validatedEvents = 0
   let syncs = 0
   const videoId = 'abcdefghij2'
@@ -232,7 +233,9 @@ try {
               enabled: true,
               checkedAt: Date.now(),
               size: 109,
-              outcome: 'verified',
+              pending,
+              recoveryAt: cooldown ? Date.now() + 140000 : undefined,
+              outcome: cooldown ? 'cooldown' : 'verified',
               retryAt: cooldown ? Date.now() + 80000 : 0,
               budgetResetAt: limited ? Date.now() + 100000 : 0,
               coverage: {
@@ -241,7 +244,7 @@ try {
                 matched: 20,
                 appleSeconds: 38465,
                 spotifySeconds: 6493,
-                planned: 0,
+                planned: cooldown ? 45 : 0,
                 reasons: [],
                 at: Date.now(),
               },
@@ -277,7 +280,7 @@ try {
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.goto(base + '/?home=1')
   if (process.env.EXPECT_MONITORING === '1') await expect.poll(() => validatedEvents).toBeGreaterThan(0)
-  await expect(page.getByText(/20 of 109 recording codes/)).toBeVisible()
+  await expect(page.getByText(/20 of 109 recordings matched/)).toBeVisible()
   await expect(button('Sync now')).toBeDisabled()
   await expect(page.getByText(/App request limit/)).toBeVisible()
   expect(calls).toEqual([])
@@ -290,10 +293,19 @@ try {
   limited = false
   cooldown = true
   await page.reload()
-  await expect(page.getByText(/Earliest retry/)).toBeVisible()
+  await expect(page.getByText(/Retry scheduled for/)).toBeVisible()
   await expect(button('Sync now')).toBeDisabled()
   await expect(button('Connect Spotify')).toBeDisabled()
+  await expect(page.locator('.coverageGaps')).toHaveText('89 unmatched · 45 queued · 44 for review')
+  if (process.env.SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'recovery.png'), fullPage: true })
   cooldown = false
+  pending = true
+  await page.reload()
+  await expect(page.getByText(/Spotify did not confirm/)).toBeVisible()
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
+  await expect(button('Sync now')).toHaveCount(0)
+  pending = false
   await page.reload()
   await button('Sync now').click()
   await expect.poll(() => syncs).toBe(1)
