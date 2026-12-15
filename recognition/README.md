@@ -47,6 +47,26 @@ The CLI reuses the app’s cue parser. Each cue lasts until the next cue or the 
 
 Run `node --test test/adaptive.test.mjs` for the offline benchmark. The synthetic hour contains 24 sections at 120 BPM, 16-second crossfades and an eight-second insert. The fixed plan put 65 of 80 windows inside clean sections. Adaptive put 48 of 48 there, and a 24-request cap still covered every main section. The insert was too short for a clean window. These numbers measure sampling coverage only. Similar-sounding tracks, longer blends or abrupt changes within a song can fool the detector.
 
+## Verify a saved set plan
+
+Pair the local recording with its matching Convex verification plan. Preview the exact offsets and maximum request count offline.
+
+```sh
+node verify.mjs ./private/set.wav ./private/plan.json
+```
+
+The JSON needs an 11-character YouTube `videoId`, a 64-digit hexadecimal `revision`, and a `checks` array. Each check has `start` and `end` in seconds and a `reason` string. The runner rejects overlapping checks and times outside the recording. Confirm that the audio has the same timeline as the video. The runner cannot check this from the filename.
+
+Each check lasting at least 30 seconds gets at most one audible ten-second window, with five seconds clear on both sides. The preview lists short or silent checks under `skipped`. For an authorized scan, configure the private Worker described below. Supply a budget covering every planned window. A smaller budget stops the run before any upload.
+
+```sh
+node verify.mjs ./private/set.wav ./private/plan.json --send --budget 4 > ./private/observations.json
+```
+
+Only the audio windows go to the Worker. The resulting JSON keeps `videoId` and `revision` alongside `observations` for separate review. Each observation has the check’s `start`, the clip’s `offset` in seconds from the start of the recording, `artist`, `title`, the best `score` from 0 to 100, and its `margin` over the runner-up. A single candidate gets its score as the margin. A miss returns blank names and zero scores. Skipped checks produce no observation. The CLI makes no Convex writes.
+
+Run `node --test test/verify.test.mjs` with FFmpeg to exercise preview and mocked Worker responses offline.
+
 ## Private setup for a real scan
 
 This project is **not deployed**. Public workers.dev and preview endpoints are disabled. Before a real scan, use a dedicated private Worker and R2 bucket for one trusted operator. A shared token does not isolate subscribers. Do not expose it in web bundles. The CLI budget limits its own requests only. Configure a provider-side spending limit and suitable request controls before granting other callers access.

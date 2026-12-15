@@ -15,6 +15,8 @@ import type * as crons from '../crons.js'
 import type * as daily from '../daily.js'
 import type * as dialData from '../dialData.js'
 import type * as dialRunner from '../dialRunner.js'
+import type * as dj from '../dj.js'
+import type * as djData from '../djData.js'
 import type * as http from '../http.js'
 import type * as mcp from '../mcp.js'
 import type * as mcpTools from '../mcpTools.js'
@@ -35,6 +37,8 @@ declare const fullApi: ApiFromModules<{
   daily: typeof daily
   dialData: typeof dialData
   dialRunner: typeof dialRunner
+  dj: typeof dj
+  djData: typeof djData
   http: typeof http
   mcp: typeof mcp
   mcpTools: typeof mcpTools

@@ -6,6 +6,13 @@ import { v } from 'convex/values'
 export const mode = v.union(v.literal('snapshot'), v.literal('sync'))
 
 export default defineSchema({
+  djSets: defineTable({
+    videoId: v.string(),
+    expires: v.number(),
+    revision: v.string(),
+    requests: v.number(),
+    sheet: v.string(),
+  }).index('by_video', ['videoId']),
   searchBudget: defineTable({ hits: v.array(v.number()), providerUntil: v.number() }),
   browserWrite: defineTable({ until: v.number() }),
   dailySync: defineTable({

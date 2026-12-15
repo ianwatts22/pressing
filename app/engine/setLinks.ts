@@ -77,6 +77,53 @@ function tracklistSearch(title: string) {
   )
 }
 
+const evidenceSchema = z.object({
+  videoId: z.string(),
+  revision: z.string().min(1),
+  discovery: z.enum(['available', 'unavailable', 'disabled']),
+  links: z.array(z.object({ url: z.string(), title: z.string() })),
+  checks: z.array(
+    z
+      .object({ start: z.number().nonnegative(), end: z.number(), reason: z.string() })
+      .refine((check) => check.end > check.start),
+  ),
+  verdicts: z.array(
+    z.object({
+      start: z.number().nonnegative(),
+      state: z.string(),
+      suggestion: z.string().optional(),
+      audioLead: z.string().optional(),
+      url: z.string().optional(),
+    }),
+  ),
+  cached: z.boolean(),
+})
+
+function readEvidence(raw: unknown, videoId: string) {
+  const parsed = evidenceSchema.safeParse(raw)
+  if (!parsed.success || parsed.data.videoId !== videoId) return
+  const links = parsed.data.links.flatMap(({ url, title }, index) => {
+    const source = URL.parse(url)
+    if (!source || source.protocol !== 'https:' || source.port || source.username || source.password)
+      return []
+    return [{ url: source.href, title: title.trim() || source.hostname, host: source.hostname, index }]
+  })
+  const allowed = new Set(links.map((source) => source.url))
+  const verdicts = parsed.data.verdicts.map(({ start, state, audioLead, suggestion, url }) => {
+    const href = url && URL.parse(url)?.href
+    return {
+      start,
+      state,
+      audioLead: audioLead?.trim(),
+      lead:
+        suggestion?.trim() && href && allowed.has(href) ? { title: suggestion.trim(), url: href } : undefined,
+    }
+  })
+  return { ...parsed.data, links, verdicts }
+}
+
+export type SetEvidence = NonNullable<ReturnType<typeof readEvidence>>
+
 export async function findCredits(input: string, signal: AbortSignal) {
   const link = setLink(input)
   if (!link) throw Error('Not a supported public set')
@@ -97,10 +144,19 @@ export async function findCredits(input: string, signal: AbortSignal) {
     if (video.status === 'unavailable' || !video.title)
       return { result: null, notice: 'Couldn’t verify a public video. Paste credits or try again later.' }
     label = video.title
-    if (video.text && (video.status === 'description' || video.status === 'comment')) {
-      const byline = video.commentId ? link + '&lc=' + encodeURIComponent(video.commentId) : link
+    if (
+      video.text &&
+      (video.status === 'description' || video.status === 'comment' || video.status === 'discovery')
+    ) {
+      const evidence = readEvidence(video.evidence, videoId)
+      const byline =
+        video.status === 'discovery'
+          ? evidence?.links.find((source) => source.index === 0)?.url
+          : video.commentId
+            ? link + '&lc=' + encodeURIComponent(video.commentId)
+            : link
       return {
-        result: { ...previewDjSet(video.text), title: label, byline, source: video.status },
+        result: { ...previewDjSet(video.text), title: label, byline, source: video.status, evidence },
         notice: '',
         search: tracklistSearch(label),
       }
@@ -117,7 +173,11 @@ export async function findCredits(input: string, signal: AbortSignal) {
       search,
       notice: notice + (match === undefined ? 'Directory unavailable.' : 'No tracklist found.'),
     }
-  return { result: { ...match, title: match.title || label, source: 'directory' as const }, notice, search }
+  return {
+    result: { ...match, title: match.title || label, source: 'directory' as const, evidence: undefined },
+    notice,
+    search,
+  }
 }
 
 // The scanner needs timing and gaps only. Leave source credits in this tab.
