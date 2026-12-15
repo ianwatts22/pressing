@@ -520,7 +520,17 @@ async function recoveryFixture() {
     await t.finishInProgressScheduledFunctions()
   }
   const searches = () => fixture.calls.filter((x) => x === '/v1/search').length
-  return { t, fixture, request, status, start, searches, expected: select([...present, ...positions]) }
+  return {
+    t,
+    fixture,
+    request,
+    status,
+    start,
+    searches,
+    recovery,
+    exclude,
+    expected: select([...present, ...positions]),
+  }
 }
 
 it('recovers 45 scattered approved positions and confirms all 65 entries in order', async () => {
@@ -602,4 +612,102 @@ it('does not attribute Apple throttling to Spotify searches', async () => {
   fixture.limited = true
   expect(await run()).toMatchObject({ outcome: 'cooldown' })
   expect(await t.mutation(internal.searchBudget.claim, {})).toEqual({ ok: true })
+})
+
+it.each(['timeout', 'gateway'])(
+  'verifies a committed append after a lost %s response without replaying',
+  async (mode) => {
+    const { fixture, run } = await setup()
+    fixture.source.push('12')
+    let posts = 0
+    fixture.fault = (path, method) => {
+      if (path.endsWith('/items') && method === 'POST') {
+        posts++
+        fixture.dest.push('12')
+        if (mode === 'timeout') throw Error('lost response')
+        return new Response(null, { status: 502 })
+      }
+    }
+    expect(await run()).toMatchObject({
+      pending: false,
+      added: 1,
+      enabled: true,
+      outcome: 'verified',
+      coverage: { matched: 2, planned: 0 },
+    })
+    expect(await run()).toMatchObject({ added: 0, outcome: 'unchanged' })
+    expect(posts).toBe(1)
+  },
+)
+
+it.each(['partial', 'reordered'])('pauses after a %s read-back and never resubmits a batch', async (mode) => {
+  const { fixture, run, request } = await setup()
+  fixture.source.push('12', '13')
+  fixture.bulk = true
+  let posts = 0
+  fixture.fault = (path, method) => {
+    if (path.endsWith('/items') && method === 'POST') {
+      posts++
+      fixture.dest.push(...(mode === 'partial' ? ['12'] : ['13', '12']))
+      return Response.json({})
+    }
+  }
+  const state = await run()
+  expect(state).toMatchObject({
+    outcome: 'unconfirmed',
+    pending: true,
+    enabled: false,
+    added: 0,
+    size: 1,
+    coverage: { matched: mode === 'partial' ? 2 : 3, apple: 3, planned: 0 },
+  })
+  expect(await request()).toBe('paused')
+  expect(posts).toBe(1)
+})
+
+it('carries review reasons forward only for unchanged source positions', async () => {
+  const { t, fixture, run, status } = await setup()
+  fixture.source.push('13')
+  const first = await run()
+  expect(first?.coverage?.reasons[0]?.positions).toEqual([2])
+  expect((await run())?.coverage?.reasons).toEqual(first?.coverage?.reasons)
+  fixture.source.reverse()
+  fixture.calls = []
+  vi.advanceTimersByTime(86400000)
+  expect(await t.mutation(daily.request, { manual: false })).toBe('queued')
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  expect((await status())?.coverage).toBeUndefined()
+  expect(fixture.calls).toEqual(['/v1/catalog/us/playlists/pl.u-test/tracks'])
+})
+
+it('reschedules an approved recovery before making requests if the shared window moved', async () => {
+  const { t, fixture, status, searches, expected, recovery, exclude } = await recoveryFixture()
+  await t.mutation(internal.searchBudget.block, { delayMs: 120000 })
+  expect(
+    await t.mutation(daily.request, {
+      manual: true,
+      recovery,
+      repair: { target, expectedSize: 109, apply: true, exclude },
+    }),
+  ).toBe('cooldown')
+  expect((await status())!.recoveryAt).toBeGreaterThanOrEqual(Date.now() + 120000)
+  expect(fixture.calls).toHaveLength(0)
+  await vi.advanceTimersByTimeAsync(245000)
+  await t.finishInProgressScheduledFunctions()
+  expect(searches()).toBe(45)
+  expect(fixture.writes).toBe(1)
+  expect(fixture.dest).toEqual(expected)
+})
+
+it('blocks a second generation after a worker dies between sending and finishing', async () => {
+  const { t, request, status } = await setup()
+  const ticket = await t.run(async (ctx) => {
+    const row = (await ctx.db.query('dailySync').unique())!
+    await ctx.db.patch(row._id, { runningUntil: Date.now() + 100 })
+    return { id: row._id, generation: row.generation }
+  })
+  expect(await t.mutation(daily.checkpoint, { ...ticket, pending: true })).toBe(true)
+  vi.advanceTimersByTime(1000)
+  expect(await request()).toBe('unconfirmed')
+  expect(await status()).toMatchObject({ pending: true, running: false, outcome: 'interrupted' })
 })

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { callTool, listTools } from './mcpTools'
+import { callTool, listTools, type ReadStatus } from './mcpTools'
 
 const modern = '2026-07-28'
 const legacy = ['2025-11-25', '2025-06-18']
@@ -52,7 +52,7 @@ function authenticated(value: string | null, expected: string) {
   return diff === 0
 }
 
-export async function handleMcp(request: Request): Promise<Response> {
+export async function handleMcp(request: Request, readStatus: ReadStatus): Promise<Response> {
   const h = request.headers
   const origin = h.get('origin')
   if (origin !== null && origin !== new URL(request.url).origin) return empty(403)
@@ -110,7 +110,7 @@ export async function handleMcp(request: Request): Promise<Response> {
   if (method === 'tools/call') {
     if (typeof params.name !== 'string') return failure(-32602, 'Missing tool name')
     try {
-      const result = callTool(params.name, params.arguments)
+      const result = await callTool(params.name, params.arguments, readStatus)
       return result ? reply({ id, result }) : failure(-32602, 'Unknown tool')
     } catch {
       return failure(-32603, 'Could not compare the supplied tracks')

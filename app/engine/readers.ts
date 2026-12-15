@@ -8,7 +8,7 @@ import type { Track } from './types'
 
 const spotify = 'https://api.spotify.com/v1/'
 const apple = 'https://api.music.apple.com/v1/'
-type Playlist = { id: string; name: string; artwork?: string }
+type Playlist = { id: string; name: string; artwork?: string; count?: number }
 type ReadResult = {
   skipReason?: string
   tracks: Track[]
@@ -277,7 +277,14 @@ async function playlists(
       const key = id(entry.id)
       if (key && typeof name === 'string' && name.trim()) {
         const url = object(object(entry.attributes).artwork).url
-        result.push(strict && typeof url === 'string' ? { id: key, name, artwork: url } : { id: key, name })
+        const count =
+          object(entry.items).total ??
+          object(entry.tracks).total ??
+          object(object(object(entry.relationships).tracks).meta).total
+        const item: Playlist = { id: key, name }
+        if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) item.count = count
+        if (strict && typeof url === 'string') item.artwork = url
+        result.push(item)
       } else if (strict) throw Error('Could not verify every playlist in this account.')
     }
   }
@@ -285,7 +292,7 @@ async function playlists(
 }
 
 export function spotifyPlaylists(token: string, session = createReadSession()) {
-  return playlists(spotify + 'me/playlists?limit=50', auth(token), session)
+  return playlists(spotify + 'me/playlists?limit=50', auth(token), session, true)
 }
 
 export function applePlaylists(

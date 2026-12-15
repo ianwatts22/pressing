@@ -70,3 +70,11 @@ it('recognizes Deluxe Version without hiding the real album name or permitting r
   expect(render([album, remaster], [], true)).toBe('')
   expect(render([clean, remaster], [], true)).toBe('')
 })
+
+it('keeps unrelated deluxe albums out of preferred cleanup suggestions', () => {
+  const wrong = { ...deluxe, album: 'Different Album (Deluxe)' }
+  const preview = render([album, wrong], [album, wrong], true)
+  expect(preview).toContain('These album titles differ')
+  expect(preview).not.toContain(' · Preferred')
+  expect(preview).not.toContain('Would replace')
+})

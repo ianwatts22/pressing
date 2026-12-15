@@ -1,3 +1,6 @@
+import { suggestPairs } from '../engine/pairing'
+import { planConsolidation } from '../engine/consolidate'
+import { syncSummary } from '../engine/syncHealth'
 import { z } from 'zod'
 import { audit, type AuditRow } from '../engine/audit'
 import { coveredPositions } from '../engine/coverage'
@@ -29,6 +32,25 @@ const coverage = z.strictObject({
   source: z.array(track).min(1).max(200),
   destination: z.array(track).max(200),
 })
+const directoryItem = z.strictObject({
+  id: label.max(96),
+  name: label,
+  count: z.number().int().nonnegative().optional(),
+  tracks: z.array(track).max(200).optional(),
+})
+const directory = z
+  .array(directoryItem)
+  .max(50)
+  .refine((lists) => new Set(lists.map((p) => p.id)).size === lists.length)
+const pairing = z.strictObject({ apple: directory, spotify: directory })
+const cleanup = z.strictObject({
+  copies: list.min(2),
+  keepId: label.max(96),
+  complete: z.boolean(),
+  playlists: z.array(z.strictObject({ id: label.max(96), tracks: z.array(track).max(200) })).max(50),
+})
+const statusArgs = z.strictObject({})
+export type ReadStatus = () => Promise<Parameters<typeof syncSummary>[0]>
 const djSet = z.strictObject({
   text: z
     .string()
@@ -63,7 +85,22 @@ const tools = [
     collection,
   ),
 ]
+const statusTool = definition(
+  'get_sync_status',
+  'Last recorded personal sync counts, job state and retry times in Unix milliseconds. No provider requests. Recording coverage does not verify release choice or order.',
+  statusArgs,
+)
 const previews = [
+  definition(
+    'suggest_playlist_pairs',
+    'Suggest possible Apple Music and Spotify pairs using supplied names and optional complete track lists. For review only. No account access.',
+    pairing,
+  ),
+  definition(
+    'preview_library_cleanup',
+    'Preview one duplicate group and return affected one-based playlist positions. Set complete only if every playlist and entry was checked. No writes.',
+    cleanup,
+  ),
   definition(
     'check_sync_coverage',
     'Check recording coverage in two supplied snapshots, up to 200 tracks each. Include ISRC, seconds and explicit rating. Returns 1-based unverified source positions. Does not check album, order or live state.',
@@ -77,7 +114,8 @@ const previews = [
 ]
 
 export function listTools() {
-  return process.env.PASS_THE_SET_MCP_PREVIEW === 'true' ? [...tools, ...previews] : tools
+  const available = process.env.PASS_THE_SET_MCP_PREVIEW === 'true' ? [...tools, ...previews] : tools
+  return process.env.PASS_THE_SET_MCP_SYNC_STATUS === 'true' ? [...available, statusTool] : available
 }
 
 function normalize(input: z.infer<typeof list>, role: 'source' | 'library' | 'playlist') {
@@ -113,8 +151,51 @@ function invalid(error: z.ZodError) {
   }
 }
 
-export function callTool(name: string, args: unknown) {
+export async function callTool(name: string, args: unknown, readStatus: ReadStatus) {
   if (!listTools().some((tool) => tool.name === name)) return null
+  if (name === 'get_sync_status') {
+    const parsed = statusArgs.safeParse(args ?? {})
+    if (!parsed.success) return invalid(parsed.error)
+    return result(syncSummary(await readStatus()))
+  }
+  if (name === 'suggest_playlist_pairs') {
+    const parsed = pairing.safeParse(args)
+    if (!parsed.success) return invalid(parsed.error)
+    const lists = (items: z.infer<typeof directory>) =>
+      items.map((item) => ({ ...item, tracks: item.tracks && normalize(item.tracks, 'playlist') }))
+    const pairs = suggestPairs(lists(parsed.data.apple), lists(parsed.data.spotify))
+    return result({
+      pairs: pairs.map((p) => ({
+        appleId: p.apple.id,
+        spotifyId: p.spotify.id,
+        evidence: p.evidence ?? (p.exact ? 'name' : 'transfer'),
+        matched: p.matched ?? null,
+      })),
+    })
+  }
+  if (name === 'preview_library_cleanup') {
+    const parsed = cleanup.safeParse(args)
+    if (!parsed.success) return invalid(parsed.error)
+    const { copies, keepId, playlists, complete } = parsed.data
+    const plan = planConsolidation(
+      normalize(copies, 'library'),
+      keepId,
+      playlists.map((p, i) => ({
+        id: p.id,
+        name: 'playlist ' + (i + 1),
+        skipped: 0,
+        tracks: normalize(p.tracks, 'playlist'),
+      })),
+      complete,
+      false,
+      true,
+    )
+    return result({
+      blockers: plan.blockers,
+      replaceIds: plan.replaceIds,
+      changes: plan.blockers.length ? [] : plan.changes.map(({ id, positions }) => ({ id, positions })),
+    })
+  }
   if (name === 'check_sync_coverage') {
     const parsed = coverage.safeParse(args)
     if (!parsed.success) return invalid(parsed.error)

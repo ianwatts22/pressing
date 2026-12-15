@@ -252,6 +252,14 @@ export const request = internalMutation({
       return 'conflict'
     if (row.runningUntil > now) return 'busy'
     if (row.pending) return 'unconfirmed'
+    // Other checks can consume quota after a recovery was scheduled.
+    if (recovery && repair && row.preview) {
+      const readyAt = await searchBatchReadyAt(ctx, row.preview.positions.length)
+      if (readyAt !== null && Math.max(row.retryAt, readyAt) > now) {
+        await deferRepair(ctx, row, row.retryAt, recovery.attempt, repair)
+        return 'cooldown'
+      }
+    }
     if (row.retryAt > now) return 'cooldown'
     if ((row.budgetResetAt ?? 0) > now && !repair?.apply) return 'budget'
     if (!manual && now - row.checkedAt < 30 * 60 * 1000) return 'recent'
@@ -329,11 +337,11 @@ export const finish = internalMutation({
   handler: async (ctx, { id, generation, retryRepair, attempt, run, ...result }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.runningUntil) return null
+    // Commit the read-back and clear the write marker together. A crash before
+    // this transaction must never leave a supposedly safe write to repeat.
+    const pending = row.pending && !(result.outcome === 'verified' && result.added > 0 && result.coverage)
     const enabled =
-      !row.pending &&
-      result.outcome !== 'reconnect' &&
-      result.outcome !== 'changed' &&
-      result.outcome !== 'batch'
+      !pending && result.outcome !== 'reconnect' && result.outcome !== 'changed' && result.outcome !== 'batch'
     if (
       enabled &&
       (result.outcome === 'cooldown' || result.outcome === 'budget') &&
@@ -348,26 +356,31 @@ export const finish = internalMutation({
         id,
         expires: result.staged.expires,
       })
+    const changedSource =
+      result.seen &&
+      (result.seen.length !== row.seen.length || result.seen.some((id, i) => id !== row.seen[i]))
     await ctx.db.patch(id, {
       ...result,
+      pending,
+      coverage: result.coverage ?? (changedSource ? undefined : row.coverage),
       staged: result.staged,
       budgetResetAt: result.budgetResetAt,
       ...(run
         ? {
             recentRuns: [
-              { ...run, outcome: row.pending ? 'unconfirmed' : result.outcome },
+              { ...run, outcome: pending ? 'unconfirmed' : result.outcome },
               ...(row.recentRuns ?? []),
             ].slice(0, 10),
           }
         : {}),
-      preview: row.pending
+      preview: pending
         ? undefined
         : (result.preview ??
           (result.outcome === 'cooldown' || result.outcome === 'budget' ? row.preview : undefined)),
       checkedAt: Date.now(),
       runningUntil: 0,
       enabled,
-      outcome: row.pending ? 'unconfirmed' : result.outcome,
+      outcome: pending ? 'unconfirmed' : result.outcome,
     })
     return null
   },

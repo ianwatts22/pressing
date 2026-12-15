@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { planConsolidation, previewRatingChange, ratingEdits } from './consolidate'
+import { cleanupImpact, planConsolidation, previewRatingChange, ratingEdits } from './consolidate'
 import { demo } from './sample'
 import type { Track } from './types'
 
@@ -191,4 +191,81 @@ it('keeps independent edit pairs with the same title and different lengths', () 
     { ...clean, id: 'cleanlive', album: 'Live', seconds: 333 },
   ]
   expect(ratingEdits([album, clean, ...live])).toEqual([[album, clean], live])
+})
+
+const second = { ...demo().destination[2]!, id: 'second', albumArtist: 'KAYTRANADA' }
+const third = { ...second, id: 'third', album: second.album + ' (Deluxe)' }
+const choices = [
+  { group: [album, party, deluxe], keepId: deluxe.id, repeated: false },
+  { group: [second, third], keepId: third.id, repeated: false },
+]
+
+it('counts each affected playlist once and every repeated slot across groups', () => {
+  const lists = [
+    set('shared', [album, party, album, second, third]),
+    set('solo', [second]),
+    set('unchanged', [deluxe, third]),
+  ]
+  const before = structuredClone(lists)
+  expect(cleanupImpact(choices, lists, true)).toEqual({ copies: 3, slots: 5, playlists: 2, held: new Set() })
+  expect(cleanupImpact([{ ...choices[0]!, keepId: album.id }, choices[1]!], lists, true)).toEqual({
+    copies: 3,
+    slots: 4,
+    playlists: 3,
+    held: new Set(),
+  })
+  expect(lists).toEqual(before)
+})
+
+it('excludes whole stale groups, leaving independently verified groups intact', () => {
+  for (const stale of [
+    { title: 'Changed' },
+    { compilation: false },
+    { albumArtist: 'Changed' },
+    { version: 'Remix' },
+    { explicit: false },
+  ]) {
+    const lists = [set('shared', [party, album, second]), set('stale', [{ ...party, ...stale }])]
+    expect(cleanupImpact(choices, lists, true)).toEqual({
+      copies: 1,
+      slots: 1,
+      playlists: 1,
+      held: new Set([0]),
+    })
+    expect(planConsolidation(choices[0]!.group, deluxe.id, lists, true, false, true).replaceIds).toEqual([])
+  }
+})
+
+it('holds overlapping identities, repeated saved IDs, and unresolved library references', () => {
+  const alias = { ...party, libraryId: 'i.1' }
+  const first = { ...choices[0]!, group: [album, alias, deluxe] }
+  expect(cleanupImpact([first, choices[1]!], [set('a', [{ ...party, id: 'i.1' }])], true)?.held).toEqual(
+    new Set([0]),
+  )
+  expect(cleanupImpact([{ ...first, repeated: true }, choices[1]!], [], true)?.held).toEqual(new Set([0]))
+  const overlap = { ...choices[1]!, group: [{ ...second, libraryId: 'i.1' }, third] }
+  expect(cleanupImpact([first, overlap], [], true)).toEqual({
+    copies: 0,
+    slots: 0,
+    playlists: 0,
+    held: new Set([0, 1]),
+  })
+})
+
+it('withholds totals when any playlist or library coverage is incomplete', () => {
+  const list = set('a', [album, second])
+  expect(cleanupImpact(choices, [list], false)).toBeNull()
+  for (const error of [{ degradedCatalog: 1 }, { skipped: 1 }, { skippedPositions: [1] }, { id: '' }])
+    expect(cleanupImpact(choices, [{ ...list, ...error }], true)).toBeNull()
+  expect(cleanupImpact(choices, [list, list], true)).toBeNull()
+  expect(
+    planConsolidation([album, deluxe], album.id, [{ ...list, degradedCatalog: 1 }], true).replaceIds,
+  ).toEqual([])
+})
+
+it('never treats unrelated deluxe albums or compilation keepers as verified cleanup', () => {
+  const wrong = { ...deluxe, album: 'Different Record (Deluxe Version)' }
+  expect(planConsolidation([wrong, album], wrong.id, [], true, false, true).replaceIds).toEqual([])
+  expect(planConsolidation([album, party], party.id, [], true, false, true).replaceIds).toEqual([])
+  expect(planConsolidation([album, party], album.id, [], true, false, true).replaceIds).toEqual([party.id])
 })

@@ -393,3 +393,26 @@ it('distinguishes playlist item flags from wrappers and checks track URIs when t
   expect(result.tracks.map((t) => t.id)).toEqual([id, id])
   expect(result.skipped).toBe(2)
 })
+
+it('keeps optional directory counts without fetching playlists or treating unknown sizes as zero', async () => {
+  const get = responses(
+    {
+      total: 3,
+      offset: 0,
+      items: [
+        { id: 'a', name: 'A', items: { total: 0 } },
+        { id: 'b', name: 'B', tracks: { total: 5 } },
+        { id: 'c', name: 'C', items: { total: -1 } },
+      ],
+    },
+    { data: [{ id: 'p.x', attributes: { name: 'X' }, relationships: { tracks: { meta: { total: 4 } } } }] },
+  )
+  expect((await spotifyPlaylists('token')).map((l) => l.count)).toEqual([0, 5, undefined])
+  expect((await applePlaylists('dev', 'user'))[0]?.count).toBe(4)
+  expect(get).toHaveBeenCalledTimes(2)
+})
+
+it('rejects a partial Spotify playlist directory', async () => {
+  responses({ total: 1, offset: 0, items: [null] })
+  await expect(spotifyPlaylists('token')).rejects.toThrow('every playlist')
+})

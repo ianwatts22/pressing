@@ -1,0 +1,31 @@
+.cleanupImpact {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px 10px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.cleanupImpact div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: end;
+}
+.cleanupImpact dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.cleanupImpact dd {
+  margin: 0;
+  color: var(--green);
+  font-weight: 620;
+  font-size: 24px;
+  letter-spacing: -0.04em;
+}
+.cleanupReleases {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .cleanupImpact {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
