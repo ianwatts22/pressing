@@ -37,3 +37,39 @@ it('keeps deferrals distinct from transport or validation failures', async () =>
   await expect(runTrial(-1, false, opts)).rejects.toThrow()
   expect(opts.fetch).toHaveBeenCalledTimes(trials.length)
 })
+
+it('fails an incomplete run and preserves a reviewable partial result', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = await import('node:fs')
+  const { spawnSync } = await import('node:child_process')
+  const { tmpdir } = await import('node:os')
+  const { resolve } = await import('node:path')
+  const cwd = mkdtempSync(resolve(tmpdir(), 'trial-test-'))
+  try {
+    mkdirSync(resolve(cwd, 'node_modules/.bin'), { recursive: true })
+    const data = {
+      fixtures: JSON.stringify(trials.slice(0, 5)),
+      rows: [
+        {
+          index: 0,
+          reverse: false,
+          baseline: null,
+          result: { kind: 'review', reason: 'provider_unavailable' },
+        },
+      ],
+    }
+    writeFileSync(
+      resolve(cwd, 'node_modules/.bin/convex'),
+      '#!/usr/bin/env node\nconsole.log(' + JSON.stringify(JSON.stringify(data)) + ')',
+      { mode: 0o700 },
+    )
+    const result = spawnSync(process.execPath, [resolve('decisions/runTrials.mjs'), '--run', 'trial.json'], {
+      cwd,
+      encoding: 'utf8',
+    })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('provider_unavailable')
+    expect(readFileSync(resolve(cwd, 'trial.json.html'), 'utf8')).toContain('provider_unavailable')
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

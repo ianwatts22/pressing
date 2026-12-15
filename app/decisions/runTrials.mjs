@@ -13,18 +13,30 @@ if (mode === '--run') {
   writeFileSync(file, JSON.stringify(run), { flag: 'wx', mode: 0o600 })
   for (let start = 0; start < trials.length; start += batch) {
     const count = Math.min(batch, trials.length - start)
-    const raw = execFileSync(
-      'node_modules/.bin/convex',
-      ['run', '--prod', 'adjudicate:creditTrial', JSON.stringify({ start, count })],
-      { encoding: 'utf8', timeout: 120000 },
-    )
+    let raw
+    try {
+      raw = execFileSync(
+        'node_modules/.bin/convex',
+        ['run', '--prod', 'adjudicate:creditTrial', JSON.stringify({ start, count })],
+        { encoding: 'utf8', timeout: 120000 },
+      )
+    } catch {
+      console.error('Convex call failed. Check the last completed batch before running again.')
+      process.exitCode = 1
+      break
+    }
     const { rows, fixtures } = JSON.parse(raw)
     if (fixtures !== JSON.stringify(trials.slice(start, start + count)))
       throw Error('Deployed examples differ from local revision')
     run.rows.push(...rows)
     writeFileSync(file, JSON.stringify(run))
     console.log(run.rows.length, 'responses')
-    if (rows.length !== count * 2 || rows.some((r) => r.result.kind === 'review')) break
+    const failure = rows.find((r) => r.result.kind === 'review')
+    if (failure || rows.length !== count * 2) {
+      console.error('Incomplete trial', failure?.result.reason ?? 'missing responses')
+      process.exitCode = 1
+      break
+    }
   }
 }
 const run = JSON.parse(readFileSync(file, 'utf8'))
