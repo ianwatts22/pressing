@@ -1,0 +1,97 @@
+.setPreview {
+  max-width: 770px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.setPreview .tag {
+  margin-top: 42px;
+}
+.setPreview h1 {
+  font-size: clamp(42px, 7vw, 76px);
+  margin: 10px 0 32px;
+}
+.setPreview form,
+.setPreview details {
+  padding: 20px;
+  background: #fffef8;
+  border: 1px solid #d8d9cd;
+  border-radius: 14px;
+  margin-bottom: 12px;
+}
+.setPreview label,
+.setPreview summary {
+  font-size: 17px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.setPreview form p,
+.setPreview small {
+  display: block;
+  color: #585b53;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 6px 0 0;
+}
+.setInput,
+.cueFilters {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+.setPreview textarea,
+.setPreview input {
+  min-width: 0;
+  width: 100%;
+  flex: 1 1 190px;
+  background: #f7f7ee;
+  color: inherit;
+  font: inherit;
+  border-radius: 8px;
+  padding: 13px;
+  border: 1px solid #c9c9bc;
+}
+.setPreview textarea {
+  margin-top: 15px;
+}
+.setPreview h2 {
+  margin: 32px 0 8px;
+  font-size: 26px;
+  letter-spacing: -0.04em;
+}
+.setPreview ol {
+  list-style: none;
+  padding: 0;
+}
+.setPreview li {
+  display: grid;
+  grid-template-columns: 70px 1fr auto;
+  gap: 9px;
+  align-items: center;
+  border-top: 1px solid #c9c9bc;
+  padding: 14px 0;
+}
+.setPreview li > a {
+  font: 600 14px monospace;
+}
+.setPreview button {
+  padding: 11px 14px;
+  font-size: 15px;
+  justify-content: center;
+}
+.setPreview button[aria-pressed='false'] {
+  background: transparent;
+  color: inherit;
+}
+@media (max-width: 520px) {
+  .setPreview li {
+    grid-template-columns: 64px 1fr;
+  }
+  .setPreview li button {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .setInput button {
+    flex: auto;
+  }
+}

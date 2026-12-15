@@ -1,4 +1,6 @@
 import { Corrected } from './Corrected'
+import { PlaylistComparison } from './PlaylistComparison'
+import { EditionSettings } from './EditionSettings'
 import { Cleanup } from './Cleanup'
 import { reviewSample } from '../../engine/sampling'
 import { Download } from 'lucide-react'
@@ -178,6 +180,8 @@ export function Results({
       {preview && data.likedSongs && (
         <Corrected onSaving={onSaving} sources={data.likedSongs} developer={developer} user={user} />
       )}
+      {preview && data.playlist && <PlaylistComparison data={data} />}
+      {preview && <EditionSettings />}
       <Cleanup editionPreview={preview} data={data} user={user} developer={developer} />
       <div className="reviewInfo">
         <button className="light" onClick={() => downloadSample(data)}>

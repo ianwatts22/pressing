@@ -1,3 +1,4 @@
+import { governSearch } from './searchGate'
 import { afterEach, expect, it, vi } from 'vitest'
 import { parseTracks } from './import'
 import { appendPlaylistSync, spotifySnapshot, spotifyMatches } from './spotifySync'
@@ -84,7 +85,7 @@ it.each([
   expect(posts()).toHaveLength(0)
 })
 
-it('backs off on GET 429 and finds a normalized available ISRC match and checks for a deluxe release', async () => {
+it('budgets every 429 retry and stops at a verified album match', async () => {
   const { calls } = mock(
     new Response(null, { status: 429, headers: { 'Retry-After': '0' } }),
     {
@@ -92,13 +93,13 @@ it('backs off on GET 429 and finds a normalized available ISRC match and checks 
     },
     { tracks: { items: [] } },
   )
-  const result = await spotifyMatches('fixture', song(1), signal())
+  const attempt = signal()
+  const claim = vi.fn(async () => ({ ok: true as const }))
+  governSearch(attempt, { claim, block: async () => {} })
+  const result = await spotifyMatches('fixture', song(1), attempt)
+  expect(claim).toHaveBeenCalledTimes(2)
   expect(result).toEqual([{ ...song(1), isSingle: false }])
-  expect(calls.map((c) => c.params.get('q'))).toEqual([
-    'isrc:USAAA0000001',
-    'isrc:USAAA0000001',
-    'track:song 1 artist:artist',
-  ])
+  expect(calls.map((c) => c.params.get('q'))).toEqual(['isrc:USAAA0000001', 'isrc:USAAA0000001'])
   expect(calls[0]!.params.get('limit')).toBe('10')
 })
 
@@ -389,3 +390,27 @@ it.each(['null', ' NULL ', 'undefined'])(
     expect(calls.every((c) => c.method === 'GET')).toBe(true)
   },
 )
+
+it('cannot spend a title fallback after exhausting the budget', async () => {
+  const attempt = signal()
+  const { calls } = mock({ tracks: { items: [] } })
+  let permits = 1
+  governSearch(attempt, {
+    claim: async () => (permits-- ? { ok: true } : { ok: false, reason: 'budget', waitMs: 2000 }),
+    block: async () => {},
+  })
+  await expect(spotifyMatches('fixture', song(1), attempt)).rejects.toMatchObject({ reason: 'budget' })
+  expect(calls).toHaveLength(1)
+})
+it('never issues a GET when coordination fails', async () => {
+  const attempt = signal()
+  const { calls } = mock()
+  governSearch(attempt, {
+    claim: async () => {
+      throw new TypeError('offline')
+    },
+    block: async () => {},
+  })
+  await expect(spotifyMatches('fixture', song(1), attempt)).rejects.toThrow()
+  expect(calls).toHaveLength(0)
+})

@@ -7,7 +7,9 @@ import {
 } from '../../engine/consolidate'
 import { applePlaylists, appleTracks, createReadSession } from '../../engine/readers'
 import { isCompilation } from '../../engine/matcher'
-import { preferredCopy, editionName } from '../../engine/editions'
+import { editionName } from '../../engine/editions'
+import { playlistImpact, playlistUsage, suggestedKeeper } from '../../engine/consolidatePreferences'
+import { useEditionSettings } from './EditionSettings'
 import type { Track } from '../../engine/types'
 import type { Summary } from './main'
 
@@ -36,10 +38,12 @@ export function Cleanup({
             .map((g) => g.tracks),
     [data.report.duplicates, data.savedSongs, editionPreview],
   )
-  const edits = useMemo(
+  const settings = useEditionSettings()
+  const comparisons = useMemo(
     () => (editionPreview && data.savedSongs ? ratingEdits(data.savedSongs) : []),
     [data.savedSongs, editionPreview],
   )
+  const edits = settings.compareExplicit ? comparisons : []
   const [reviewEdits, setReviewEdits] = useState(!duplicates.length)
   const ratingReview = !!edits.length && (reviewEdits || !duplicates.length)
   const groups = ratingReview ? edits : duplicates
@@ -50,24 +54,30 @@ export function Cleanup({
   const [error, fail] = useState('')
   const active = useRef<AbortController | null>(null)
   useEffect(() => () => active.current?.abort(), [])
-  const tracks = groups[selected]
+  const lists = useMemo(() => all ?? (data.playlist ? [data.playlist] : []), [all, data.playlist])
+  const counts = useMemo(() => playlistUsage(lists), [lists])
+  const index = groups[selected] ? selected : 0
+  const tracks = groups[index]
   if (!tracks) return null
   const options = ratingReview ? tracks.filter((t) => t.explicit) : tracks
   const suggested = editionPreview
-    ? preferredCopy(options)
+    ? suggestedKeeper(options, settings.priority, counts)
     : (tracks.find((t) => !isCompilation(t)) ?? tracks[0]!)
-  const keep = preferred || suggested.id
-  const lists = all ?? (data.playlist ? [data.playlist] : [])
+  const keep = options.find((t) => t.id === preferred) ?? suggested
   const repeated = data.report.duplicates.some(
     (g) => g.scope === 'library' && g.kind === 'sameId' && tracks.some((t) => t.id === g.tracks[0]?.id),
   )
   const plan = ratingReview
-    ? previewRatingChange(tracks, keep, lists, !!all, repeated)
-    : planConsolidation(tracks, keep, lists, !!all, repeated, editionPreview)
+    ? previewRatingChange(tracks, keep.id, lists, !!all, repeated)
+    : planConsolidation(tracks, keep.id, lists, !!all, repeated, editionPreview)
   if (data.skips[1]) {
     plan.blockers.push('Some saved songs could not be verified.')
     plan.replaceIds = []
   }
+  const impact =
+    editionPreview && !repeated
+      ? playlistImpact(plan, keep.id, lists)
+      : plan.changes.map((change) => ({ ...change, kept: 0 }))
   async function inspect() {
     const controller = new AbortController()
     active.current = controller
@@ -136,7 +146,7 @@ export function Cleanup({
       <label>
         Recording
         <select
-          value={selected}
+          value={index}
           onChange={(e) => {
             select(Number(e.target.value))
             choose('')
@@ -159,7 +169,7 @@ export function Cleanup({
           ))}
       <label>
         {ratingReview ? 'Explicit release to compare' : 'Release to keep'}
-        <select value={keep} onChange={(e) => choose(e.target.value)}>
+        <select value={keep.id} onChange={(e) => choose(e.target.value)}>
           {options.map((t) => (
             <option key={t.id} value={t.id}>
               {t.album || 'Unknown album'} · {editionPreview && rating(t) + ' · ' + editionName(t) + ' · '}
@@ -177,10 +187,26 @@ export function Cleanup({
             : 'No playlist checked yet.'}{' '}
         Replacements keep the same positions, including repeats.
       </p>
-      {plan.changes.map((c) => (
+      {editionPreview && (
+        <p>
+          <b>
+            {ratingReview ? 'Compare' : 'Keep'} “{keep.album || 'Unknown album'}”
+          </b>
+          {' · '}
+          {rating(keep)} · {editionName(keep)}. Play counts and dates added may stay with the old copy.
+          Nothing changes in this preview.
+        </p>
+      )}
+      {impact.map((c) => (
         <p key={c.id}>
-          <b>{c.name}</b> · {ratingReview ? 'Would become explicit at' : 'Would replace'}{' '}
-          {c.positions.length === 1 ? 'entry' : 'entries'} {c.positions.join(', ')}.
+          <b>{c.name}</b> ·{' '}
+          {c.positions.length > 0 && (
+            <>
+              {ratingReview ? 'Would become explicit at' : 'Would replace'}{' '}
+              {c.positions.length === 1 ? 'entry' : 'entries'} {c.positions.join(', ')}.{' '}
+            </>
+          )}
+          {c.kept > 0 && <>Already uses this release {c.kept === 1 ? 'once' : c.kept + ' times'}.</>}
         </p>
       ))}
       {plan.blockers.map((reason, i) => (

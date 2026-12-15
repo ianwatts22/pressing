@@ -78,6 +78,7 @@ try {
     if (url.origin === base) {
       if (url.pathname === '/daily') {
         const { command } = req.postDataJSON()
+        if (command === 'search') return ok({ result: { ok: true } })
         if (command === 'reserve') return ok({ result: 'reservation' })
         if (command === 'release') return ok({ result: null })
         if (command === 'sync') {

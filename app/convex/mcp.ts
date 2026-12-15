@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { callTool, tools } from './mcpTools'
+import { callTool, listTools } from './mcpTools'
 
 const modern = '2026-07-28'
 const legacy = ['2025-11-25', '2025-06-18']
@@ -106,7 +106,7 @@ export async function handleMcp(request: Request): Promise<Response> {
     return reply({ id, result: { protocolVersion, capabilities, serverInfo: info } })
   }
   if (method === 'ping') return reply({ id, result: {} })
-  if (method === 'tools/list') return reply({ id, result: { tools } })
+  if (method === 'tools/list') return reply({ id, result: { tools: listTools() } })
   if (method === 'tools/call') {
     if (typeof params.name !== 'string') return failure(-32602, 'Missing tool name')
     try {

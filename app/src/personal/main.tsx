@@ -1,8 +1,10 @@
+import { SetPreview } from './SetPreview'
 import { Diagnostics, startMonitoring } from './Diagnostics'
 import { report } from '../../engine/operations'
 import { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { siSpotify, siApplemusic } from 'simple-icons'
+import { Dashboard } from './Dashboard'
 import { DailySync } from './DailySync'
 import { dailyCallback } from './auth'
 import { PlaylistSync } from './PlaylistSync'
@@ -24,7 +26,25 @@ startMonitoring()
 const callback = location.pathname === '/auth/spotify/callback' ? new URLSearchParams(location.search) : null
 const sync = callback ? isPlaylistSyncCallback() : new URLSearchParams(location.search).get('sync') === '1'
 const daily = callback ? dailyCallback() : new URLSearchParams(location.search).get('daily') === '1'
-if (callback) history.replaceState(null, '', daily ? '/?daily=1' : sync ? '/?sync=1' : '/')
+function returningHome() {
+  try {
+    const pending = sessionStorage.getItem('pts.discovery')
+    sessionStorage.removeItem('pts.discovery')
+    return pending === '1'
+  } catch {
+    return false
+  }
+}
+const home =
+  !daily && !sync && (callback ? returningHome() : new URLSearchParams(location.search).get('home') === '1')
+if (callback)
+  history.replaceState(null, '', daily ? '/?daily=1' : sync ? '/?sync=1' : home ? '/?home=1' : '/')
+if (home) document.title = 'Your music · Pass the Set'
+async function signIn(client: string) {
+  if (home) sessionStorage.setItem('pts.discovery', '1')
+  else sessionStorage.removeItem('pts.discovery')
+  await authorizeSpotify(client)
+}
 type Playlist = { name: string; id: string }
 type Kit = Awaited<ReturnType<typeof musicKit>>
 
@@ -57,6 +77,7 @@ function App() {
   const [targets, setTargets] = useState<Playlist[]>([])
   const [source, setSource] = useState('')
   const [target, setTarget] = useState('')
+  const [scheduled, setScheduled] = useState<{ target: string; retryAt: number } | null>(null)
   const [saving, setSaving] = useState(false)
   const [busy, status] = useState('Preparing connections…')
   const [error, fail] = useState('')
@@ -101,11 +122,11 @@ function App() {
     try {
       const [kit, lists] = await Promise.all([
         musicKit(jwt),
-        sync ? null : spotifyPlaylists(token).catch(() => null),
+        sync || home ? null : spotifyPlaylists(token).catch(() => null),
       ])
       setPlayer(kit)
       if (lists) setSources(lists)
-      else if (!sync) note('Spotify playlist names were unavailable. Using Liked Songs.')
+      else if (!sync && !home) note('Spotify playlist names were unavailable. Using Liked Songs.')
     } catch {
       report('Apple Music', 'authorize', 'invalid')
       fail('Apple Music could not start. Check your connection and retry.')
@@ -125,6 +146,25 @@ function App() {
       setApple(user)
       if (sync) {
         status('')
+        return
+      }
+      if (home) {
+        status('Comparing playlist names…')
+        const controller = new AbortController()
+        const session = createReadSession(controller.signal)
+        try {
+          const [s, a] = await Promise.all([
+            spotifyPlaylists(spotify, session),
+            applePlaylists(developer, user, session, true),
+          ])
+          setSources(s)
+          setTargets(a)
+        } catch {
+          controller.abort()
+          fail('Couldn’t load both accounts’ playlists. Try again later.')
+        } finally {
+          status('')
+        }
         return
       }
       status('Finding your transfer playlist…')
@@ -169,7 +209,10 @@ function App() {
       if (controller.signal.aborted) return
       setScan(
         (prev) =>
-          prev && { ...prev, rows: prev.rows.map((row, i) => (i === index ? { ...row, ...changes } : row)) },
+          prev && {
+            ...prev,
+            rows: prev.rows.map((row, i) => (i === index ? { ...row, ...changes } : row)),
+          },
       )
     }
     const progress = (index: number) => (n: number, total?: number, phase?: 'tracks' | 'catalog') =>
@@ -178,7 +221,10 @@ function App() {
       if (!snapshot.tracks.length && snapshot.skipped)
         throw Error(names[index] + ' had no readable music tracks.')
       if (!index && !snapshot.tracks.length) throw Error('This Spotify collection is empty.')
-      update(index, { done: true, tracks: snapshot.tracks.length + snapshot.skipped })
+      update(index, {
+        done: true,
+        tracks: snapshot.tracks.length + snapshot.skipped,
+      })
       return snapshot
     }
     try {
@@ -240,9 +286,10 @@ function App() {
     fail('')
     note('')
   }
-  if (daily)
-    return (
+  if (daily || home) {
+    const dailyPanel = (
       <DailySync
+        compact={home ? setScheduled : undefined}
         client={client}
         developer={developer}
         spotify={!!spotify}
@@ -253,6 +300,29 @@ function App() {
         ready={!!player}
       />
     )
+    if (daily) return dailyPanel
+    return (
+      <Dashboard
+        spotify={spotify}
+        apple={apple}
+        developer={developer}
+        sources={sources}
+        activeTarget={scheduled?.target}
+        paused={(scheduled?.retryAt ?? 0) > Date.now()}
+        targets={targets}
+        ready={!!client}
+        busy={busy}
+        error={error}
+        connect={() => {
+          if (!spotify) void signIn(client).catch(() => fail('Please allow tab storage and reconnect.'))
+          else if (!player) void prepare(spotify, developer)
+          else void connect()
+        }}
+      >
+        {dailyPanel}
+      </Dashboard>
+    )
+  }
   if (sync)
     return (
       <PlaylistSync
@@ -344,9 +414,7 @@ function App() {
               ) : (
                 <button
                   disabled={!client || !!busy}
-                  onClick={() =>
-                    authorizeSpotify(client).catch(() => fail('Please allow tab storage and reconnect.'))
-                  }
+                  onClick={() => signIn(client).catch(() => fail('Please allow tab storage and reconnect.'))}
                 >
                   Connect Spotify
                   <ArrowRight size={16} />
@@ -405,7 +473,12 @@ function App() {
 }
 createRoot(document.getElementById('audit')!).render(
   <>
-    <App />
+    {!callback && new URLSearchParams(location.search).get('set') === '1' ? <SetPreview /> : <App />}
+    {!home && (
+      <a className="backHome" href="/?home=1">
+        <Disc3 size={16} /> Your music
+      </a>
+    )}
     <Diagnostics />
   </>,
 )

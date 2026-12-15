@@ -1,0 +1,74 @@
+import { DAY, SECOND, RateLimiter } from '@convex-dev/rate-limiter'
+import { v } from 'convex/values'
+import { components } from './_generated/api'
+import { internalMutation, internalQuery, type QueryCtx } from './_generated/server'
+
+const pace = new RateLimiter(components.rateLimiter, {
+  spotifySearch: { kind: 'token bucket', rate: 1, period: SECOND, capacity: 1 },
+})
+// Our own conservative ceiling. Spotify does not publish this number.
+const limit = 50
+const ledger = (ctx: QueryCtx) => ctx.db.query('searchBudget').unique()
+const recent = (times: number[]) => times.filter((time) => time > Date.now() - DAY)
+
+export const status = internalQuery({
+  args: {},
+  returns: v.object({ remaining: v.number(), resetAt: v.number(), providerUntil: v.number() }),
+  handler: async (ctx) => {
+    const row = await ledger(ctx)
+    const hits = recent(row?.hits ?? [])
+    return {
+      remaining: limit - hits.length,
+      resetAt: hits.length ? hits[0]! + DAY : 0,
+      providerUntil: Math.max(0, row?.providerUntil ?? 0),
+    }
+  },
+})
+
+export const block = internalMutation({
+  args: { delayMs: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { delayMs }) => {
+    if (!Number.isSafeInteger(delayMs) || delayMs < 0) throw Error('Invalid Spotify delay')
+    const row = await ledger(ctx)
+    const providerUntil = Math.max(row?.providerUntil ?? 0, Date.now() + delayMs)
+    if (row) await ctx.db.patch(row._id, { providerUntil })
+    else await ctx.db.insert('searchBudget', { hits: [], providerUntil })
+    return null
+  },
+})
+
+export const claim = internalMutation({
+  args: { worker: v.optional(v.boolean()) },
+  returns: v.union(
+    v.object({ ok: v.literal(true) }),
+    v.object({
+      ok: v.literal(false),
+      reason: v.union(v.literal('pace'), v.literal('budget'), v.literal('provider')),
+      waitMs: v.number(),
+    }),
+  ),
+  handler: async (ctx, { worker }) => {
+    const row = await ledger(ctx)
+    const pair = await ctx.db.query('dailySync').unique()
+    const now = Date.now()
+    const until = Math.max(row?.providerUntil ?? 0, pair?.retryAt ?? 0)
+    if (until > now) return { ok: false, reason: 'provider', waitMs: until - now } as const
+    const hits = recent(row?.hits ?? [])
+    // Leave the full window available for an already approved repair.
+    if (!worker && (pair?.recoveryAt || (pair && pair.runningUntil > now)))
+      return {
+        ok: false,
+        reason: 'budget',
+        waitMs: Math.max(SECOND, (pair.recoveryAt ?? pair.runningUntil) - now),
+      } as const
+    if (hits.length >= limit) return { ok: false, reason: 'budget', waitMs: hits[0]! + DAY - now } as const
+    const permit = await pace.limit(ctx, 'spotifySearch')
+    if (!permit.ok)
+      return { ok: false, reason: 'pace', waitMs: Math.max(1, Math.ceil(permit.retryAfter)) } as const
+    hits.push(now)
+    if (row) await ctx.db.patch(row._id, { hits })
+    else await ctx.db.insert('searchBudget', { hits, providerUntil: 0 })
+    return { ok: true } as const
+  },
+})

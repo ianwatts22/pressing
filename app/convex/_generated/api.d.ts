@@ -20,6 +20,7 @@ import type * as mcp from '../mcp.js'
 import type * as mcpTools from '../mcpTools.js'
 import type * as musicKit from '../musicKit.js'
 import type * as preferences from '../preferences.js'
+import type * as searchBudget from '../searchBudget.js'
 import type * as shares from '../shares.js'
 
 import type { ApiFromModules, FilterApi, FunctionReference } from 'convex/server'
@@ -37,6 +38,7 @@ declare const fullApi: ApiFromModules<{
   mcpTools: typeof mcpTools
   musicKit: typeof musicKit
   preferences: typeof preferences
+  searchBudget: typeof searchBudget
   shares: typeof shares
 }>
 
@@ -60,4 +62,6 @@ export declare const api: FilterApi<typeof fullApi, FunctionReference<any, 'publ
  */
 export declare const internal: FilterApi<typeof fullApi, FunctionReference<any, 'internal'>>
 
-export declare const components: {}
+export declare const components: {
+  rateLimiter: import('@convex-dev/rate-limiter/_generated/component.js').ComponentApi<'rateLimiter'>
+}

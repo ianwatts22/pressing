@@ -115,3 +115,123 @@ test('bounds bodies and arrays, rejects unknown tools and arguments', async () =
     (await call('compare_tracks', { source: track, candidate: party, private: true })).result.isError,
   ).toBe(true)
 })
+
+test('requires the preview flag for discovery and direct calls', async () => {
+  const args = { text: '00:00 ID' }
+  vi.stubEnv('PASS_THE_SET_MCP_PREVIEW', 'false')
+  expect((await call('preview_dj_set', args)).error.code).toBe(-32602)
+  vi.stubEnv('PASS_THE_SET_MCP_PREVIEW', 'true')
+  const list = await (await post(message('tools/list'))).json()
+  expect(list.result.tools.at(-1)).toMatchObject({
+    name: 'preview_dj_set',
+    inputSchema: { required: ['text'] },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  })
+  vi.stubEnv('PASS_THE_SET_MCP_PREVIEW', undefined)
+  expect((await call('preview_dj_set', args)).error.code).toBe(-32602)
+})
+
+test('keeps unresolved IDs, overlay credits and repeated tracks in DJ set order', async () => {
+  vi.stubEnv('PASS_THE_SET_MCP_PREVIEW', 'true')
+  const text = `01. [00:00] Synthetic Band - Home
+04:25 ID
+06:30 Synthetic Band - ID (unreleased) w/ Clock - Signal
+w/ ID - Chorus
+[1:01:01] Sample — Awake [Forthcoming]
+65:10 Synthetic Band – Home`
+  const response = await call('preview_dj_set', { text })
+  const data = response.result.structuredContent
+  expect(JSON.parse(response.result.content[0].text)).toEqual(data)
+  expect(data).toMatchObject({
+    counts: { total: 5, lookup: 2, review: 3, unknown: 2, unreleased: 2 },
+    cues: [
+      { line: 1, startSeconds: 0, layers: [{ artist: 'Synthetic Band', title: 'Home' }], issues: [] },
+      { line: 2, startSeconds: 265, layers: [{ artist: null, title: null }], issues: ['unknown'] },
+      {
+        startSeconds: 390,
+        issues: ['layered', 'unknown', 'unreleased'],
+        layers: [
+          { artist: 'Synthetic Band', unknown: true, unreleased: true },
+          { artist: 'Clock', title: 'Signal', unknown: false },
+          { title: 'Chorus', unknown: true },
+        ],
+      },
+      { line: 5, startSeconds: 3661, issues: ['unreleased'] },
+      { line: 6, startSeconds: 3910, layers: [{ artist: 'Synthetic Band', title: 'Home' }], issues: [] },
+    ],
+  })
+})
+
+test('holds invalid DJ cues, orphan layers, links and out-of-order timestamps for review', async () => {
+  vi.stubEnv('PASS_THE_SET_MCP_PREVIEW', 'true')
+  const { result } = await call('preview_dj_set', {
+    text: `w/ Test - Sample
+10:00 Test - Sample
+09:00 Test - Wrong order
+09:60 Test - Invalid seconds
+[1:60:03] Test - Invalid minutes
+https://example.invalid/private
+ID - ID
+w/ Test - Sample`,
+  })
+  expect(result.structuredContent).toMatchObject({
+    counts: { total: 7, lookup: 1, review: 6 },
+    cues: [
+      { issues: ['orphan_layer'] },
+      { issues: [] },
+      { issues: ['check_order'] },
+      { startSeconds: null, issues: ['invalid_timestamp'] },
+      { startSeconds: null, issues: ['invalid_timestamp'] },
+      { layers: [], issues: ['link'] },
+      { startSeconds: null, issues: ['layered', 'unknown'] },
+    ],
+  })
+  expect(JSON.stringify(result)).not.toContain('example.invalid')
+})
+
+test('rejects oversized or empty credits and extra arguments', async () => {
+  vi.stubEnv('PASS_THE_SET_MCP_PREVIEW', 'true')
+  for (const text of ['   ', 'ID\n'.repeat(201), 'x'.repeat(513), ('x'.repeat(200) + '\n').repeat(100)]) {
+    expect((await call('preview_dj_set', { text })).result.isError).toBe(true)
+  }
+  expect((await call('preview_dj_set', { text: 'ID', upload: true })).result.isError).toBe(true)
+})
+
+test('counts each supplied occurrence once without echoing snapshot metadata', async () => {
+  const song = { ...track, seconds: 225 }
+  const snapshots = { source: Array(109).fill(song), destination: Array(20).fill(song) }
+  expect((await call('check_sync_coverage', snapshots)).error.code).toBe(-32602)
+  vi.stubEnv('PASS_THE_SET_MCP_PREVIEW', 'true')
+  const response = await call('check_sync_coverage', snapshots)
+  expect(response.result.structuredContent).toEqual({
+    source: 109,
+    destination: 20,
+    covered: 20,
+    unverifiedPositions: Array.from({ length: 89 }, (_, index) => index + 21),
+  })
+  expect(JSON.stringify(response)).not.toContain(track.title)
+})
+
+test('keeps original source positions for missing evidence and conflicting cuts', async () => {
+  vi.stubEnv('PASS_THE_SET_MCP_PREVIEW', 'true')
+  const song = { ...track, seconds: 225 }
+  const response = await call('check_sync_coverage', {
+    source: [
+      { ...song, available: false },
+      { ...song, explicit: null },
+      { ...song, explicit: true },
+      song,
+      { ...song, seconds: 229 },
+      { ...song, isrc: undefined },
+      { ...song, seconds: undefined },
+      song,
+    ],
+    destination: [song, { ...song, available: false }],
+  })
+  expect(response.result.structuredContent).toEqual({
+    source: 8,
+    destination: 2,
+    covered: 1,
+    unverifiedPositions: [1, 2, 3, 5, 6, 7, 8],
+  })
+})

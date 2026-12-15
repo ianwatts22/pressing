@@ -1,3 +1,4 @@
+import { governSearch } from '../../engine/searchGate'
 import { dailyCommand } from './dailyClient'
 import { coverIdentity } from '../../engine/playlistCover'
 import { report } from '../../engine/operations'
@@ -42,6 +43,10 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
     const task = new AbortController()
     controller.current = task
     const signal = task.signal
+    governSearch(signal, {
+      claim: () => dailyCommand('search'),
+      block: (ms) => dailyCommand('searchPause', { delay: String(ms) }),
+    })
     let lease: string | undefined
     setActive(true)
     fail('')
@@ -78,7 +83,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       if (!result) return
       if (mode === 'preview') {
         show(result)
-        note('Preview ready. No changes made.')
+        note(result.budgetResetAt ? 'Partial preview. No changes made.' : 'Preview ready. No changes made.')
         return
       }
       const adds = result.changes.filter((c) => c.pick).length
@@ -115,11 +120,15 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       const next = await applyPlaylistSync(access, result, deadline, { description, cover })
       signal.throwIfAborted()
       report('Spotify', mode === 'poll' ? 'background' : 'verify', 'complete')
-      bind({
-        ...next,
-        description: next.description ?? anchor?.description,
-        artwork: next.artwork ?? anchor?.artwork,
-      })
+      bind(
+        result.budgetResetAt
+          ? undefined
+          : {
+              ...next,
+              description: next.description ?? anchor?.description,
+              artwork: next.artwork ?? anchor?.artwork,
+            },
+      )
       show(undefined)
       note(
         'Verified ' +
@@ -127,6 +136,9 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
           ' additions · ' +
           review +
           ' held for review · ' +
+          (result.budgetResetAt
+            ? 'Preview the remaining tracks after ' + new Date(result.budgetResetAt).toLocaleString() + ' · '
+            : '') +
           (description ? 'Description verified · ' : '') +
           (cover ? 'Cover accepted by Spotify · ' : '') +
           reviewNote +
@@ -287,6 +299,12 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
       )}
       {plan && (
         <section className="cleanup">
+          {plan.budgetResetAt && (
+            <p>
+              Search budget reached or reserved. Preview the rest after{' '}
+              {new Date(plan.budgetResetAt).toLocaleString()}. Automatic additions stay off.
+            </p>
+          )}
           <b>
             {plan.apple.tracks.length} on Apple Music ·{' '}
             {plan.spotify.id ? plan.spotify.tracks.length + ' on Spotify' : 'New Spotify playlist'}

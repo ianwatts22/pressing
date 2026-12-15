@@ -6,6 +6,7 @@ import { v } from 'convex/values'
 export const mode = v.union(v.literal('snapshot'), v.literal('sync'))
 
 export default defineSchema({
+  searchBudget: defineTable({ hits: v.array(v.number()), providerUntil: v.number() }),
   browserWrite: defineTable({ until: v.number() }),
   dailySync: defineTable({
     name: v.string(),
@@ -22,6 +23,8 @@ export default defineSchema({
     generation: v.number(),
     runningUntil: v.number(),
     retryAt: v.number(),
+    budgetResetAt: v.optional(v.number()),
+    staged: v.optional(v.object({ expires: v.number(), box: v.string() })),
     recoveryAt: v.optional(v.number()),
     recoveryJob: v.optional(v.id('_scheduled_functions')),
     pending: v.boolean(),

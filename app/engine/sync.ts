@@ -1,3 +1,4 @@
+import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
 import { code, identity, words, isCompilation, compareCatalogRelease } from './matcher'
 import { appleDetails, applePlaylists, appleTracks, createReadSession } from './readers'
@@ -10,6 +11,7 @@ type Origin = { description?: string; artwork?: string; id: string; tracks: Trac
 type Change = { reason?: string; source: Track; pick?: Track; status: 'present' | 'review' | 'add' }
 export type Plan = {
   jpeg?: string
+  budgetResetAt?: number
   coverNotice?: string
   apple: Origin
   spotify: SpotifySnapshot
@@ -114,8 +116,15 @@ export async function previewPlaylistSync(
     (apple.id !== anchor.appleId || spotify.id !== anchor.spotifyId || spotify.ownerId !== anchor.ownerId)
   )
     throw Error('The connected playlists changed. Preview again.')
-  const changes = await matchNewTracks(apple.tracks, spotify, access.token, signal, progress, anchor?.seen)
-  const plan: Plan = { apple, spotify, changes }
+  let budgetResetAt: number | undefined
+  const changes = await matchNewTracks(apple.tracks, spotify, access.token, signal, progress, anchor?.seen, {
+    pausePreview: anchor
+      ? undefined
+      : (until) => {
+          budgetResetAt = until
+        },
+  })
+  const plan: Plan = { apple, spotify, changes, budgetResetAt }
   if (!anchor && access.publicId && apple.artwork) {
     try {
       plan.jpeg = await coverJPEG(apple.artwork, signal)
@@ -141,6 +150,7 @@ export async function matchNewTracks(
   signal: AbortSignal,
   progress: (n: number, total: number) => void = () => {},
   previous?: Set<string>,
+  options?: { pausePreview?: (until: number) => void; conserve?: boolean },
 ) {
   const seen = new Map(spotify.tracks.map((t) => [code(t), t]))
   const titles = new Set(spotify.tracks.map(titleKey))
@@ -172,7 +182,16 @@ export async function matchNewTracks(
       changes.push({ source, status: 'review', reason })
       continue
     }
-    const candidates = await spotifyMatches(token, source, signal)
+    let candidates: Track[]
+    try {
+      candidates = await spotifyMatches(token, source, signal, options?.conserve)
+    } catch (error) {
+      if (!(error instanceof SearchPaused && error.reason === 'budget' && options?.pausePreview)) throw error
+      options.pausePreview(error.until)
+      for (const remaining of pending.slice(changes.length))
+        changes.push({ source: remaining, status: 'review', reason: 'Not checked · search budget reached' })
+      break
+    }
     const pick = choosePlaylistSync(source, candidates)
     if (!pick) {
       const exact = candidates.filter((t) => code(t) === key)
