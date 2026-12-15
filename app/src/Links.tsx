@@ -69,7 +69,13 @@ function CopyLink({ link }: { link: SavedLink }) {
   )
 }
 
-export function Share({ batch, omitted, links, update, close }: Common & { batch: Batch; omitted: Set<number> }) {
+export function Share({
+  batch,
+  omitted,
+  links,
+  update,
+  close,
+}: Common & { batch: Batch; omitted: Set<number> }) {
   const [mode, choose] = useState<Mode | 'update'>('snapshot')
   const [created, setCreated] = useState<SavedLink>()
   const [error, setError] = useState('')
@@ -96,7 +102,9 @@ export function Share({ batch, omitted, links, update, close }: Common & { batch
       try {
         ciphertext = await seal(shareData({ ...batch, name }, omitted), key)
       } catch {
-        setError('Use a name up to 90 characters and a smaller tracklist with up to 1,000 tracks and short metadata.')
+        setError(
+          'Use a name up to 90 characters and a smaller tracklist with up to 1,000 tracks and short metadata.',
+        )
         capture('share_failed', {
           mode,
           kind: batch.scope[1] === 'DJ set' ? 'set' : 'playlist',
@@ -157,7 +165,12 @@ export function Share({ batch, omitted, links, update, close }: Common & { batch
             <strong>{created.name}</strong> · {count} tracks ·{' '}
             {created.mode === 'sync' ? 'Live revision ' + created.revision : 'Snapshot'}
           </p>
-          <input aria-label="Share URL" readOnly value={shareUrl(created)} onFocus={(e) => e.target.select()} />
+          <input
+            aria-label="Share URL"
+            readOnly
+            value={shareUrl(created)}
+            onFocus={(e) => e.target.select()}
+          />
           <div className="buttonRow">
             <CopyLink link={created} />
             <a target="_blank" rel="noreferrer" href={hashOf(created)}>
@@ -165,8 +178,8 @@ export function Share({ batch, omitted, links, update, close }: Common & { batch
             </a>
           </div>
           <p>
-            Expires {date(created.expiresAt)}. Manage or revoke it from Links on this browser. Keep this browser’s site
-            data to retain edit access.
+            Expires {date(created.expiresAt)}. Manage it under Links. Clearing site data removes your edit
+            access.
           </p>
         </>
       ) : (
@@ -176,22 +189,22 @@ export function Share({ batch, omitted, links, update, close }: Common & { batch
             <input maxLength={90} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <p>
-            {count} tracks in source order
-            {omitted.size ? ' · ' + omitted.size + ' skipped' : ''}. Includes track metadata and timestamps. Your
-            destination library and match choices stay private.
+            {count} tracks
+            {omitted.size ? ' · ' + omitted.size + ' skipped' : ''}. Only track details and timestamps are
+            shared.
           </p>
           <button className="option" aria-pressed={mode === 'snapshot'} onClick={() => choose('snapshot')}>
             <Camera />
             <span>
               <b>Snapshot</b>
-              <small>A fixed tracklist, even if you change your set later.</small>
+              <small>Share this version only.</small>
             </span>
           </button>
           <button className="option" aria-pressed={mode === 'sync'} onClick={() => choose('sync')}>
             <RefreshCw />
             <span>
               <b>Sync link</b>
-              <small>Publish changes to the same link. Open listeners see revisions live.</small>
+              <small>Publish updates to the same link.</small>
             </span>
           </button>
           {syncs.length > 0 && (
@@ -217,10 +230,7 @@ export function Share({ batch, omitted, links, update, close }: Common & { batch
               )}
             </>
           )}
-          <p>
-            Anyone with the link can read and copy it for 30 days from creation. Only share playlists you have
-            permission to share. No music accounts change.
-          </p>
+          <p>Anyone with the link can copy the list for 30 days. Only share with permission.</p>
           {error && <p role="alert">{error}</p>}
           <button disabled={!count || !name.trim() || pending} className="primary" onClick={send}>
             {pending ? 'Saving…' : mode === 'update' ? 'Publish revision' : 'Create link'}
@@ -260,13 +270,14 @@ export function Links({ links, update, close }: Common) {
   }
   return (
     <Modal title="Your links" close={close}>
-      <p>Saved in this browser. Open a sync link to see the latest shared version.</p>
+      {links.length > 0 && <p>Saved in this browser</p>}
       {!links.length && <p>Share a playlist or save a friend’s link to find it here.</p>}
       {links.map((l) => (
         <div className="linkItem" key={l.id}>
           <b>{l.name}</b>
           <small>
-            {l.editKey ? 'Created by you' : 'Following'} · {l.mode === 'sync' ? 'Sync · v' + l.revision : 'Snapshot'} ·{' '}
+            {l.editKey ? 'Created by you' : 'Following'} ·{' '}
+            {l.mode === 'sync' ? 'Sync · v' + l.revision : 'Snapshot'} ·{' '}
             {l.expiresAt > Date.now() ? 'Expires' : 'Expired'} {date(l.expiresAt)}
           </small>
           <div className="buttonRow">

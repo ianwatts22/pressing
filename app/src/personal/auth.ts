@@ -11,7 +11,7 @@ export function isPlaylistSyncCallback() {
     return false
   }
 }
-function base64url(input: Uint8Array) {
+export function base64url(input: Uint8Array) {
   return btoa(String.fromCharCode(...input))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
@@ -161,6 +161,9 @@ export async function syncAccess(client: string, signal: AbortSignal) {
 const encode = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
 export async function encryptedGrant(client: string, spki: string) {
   if (!refresh || !granted.includes('playlist-modify-public')) throw Error('Connect Spotify again.')
+  return encryptGrant(spki, { client, refresh })
+}
+export async function encryptGrant(spki: string, grant: object) {
   const key = await crypto.subtle.importKey(
     'spki',
     Uint8Array.from(atob(spki), (x) => x.charCodeAt(0)),
@@ -173,7 +176,7 @@ export async function encryptedGrant(client: string, spki: string) {
   const body = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv },
     secret,
-    new TextEncoder().encode(JSON.stringify({ client, refresh })),
+    new TextEncoder().encode(JSON.stringify(grant)),
   )
   const wrapped = await crypto.subtle.encrypt('RSA-OAEP', key, await crypto.subtle.exportKey('raw', secret))
   return [encode(wrapped), encode(iv.buffer), encode(body)].join('.')

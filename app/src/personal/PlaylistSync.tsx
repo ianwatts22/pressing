@@ -1,9 +1,10 @@
+import { Header, ServiceIcon } from './Header'
 import { governSearch } from '../../engine/searchGate'
 import { dailyCommand } from './dailyClient'
 import { coverIdentity } from '../../engine/playlistCover'
 import { report } from '../../engine/operations'
 import { useEffect, useRef, useState } from 'react'
-import { Disc3, Plus, RefreshCw } from 'lucide-react'
+import { Plus, RefreshCw } from 'lucide-react'
 import { syncAccess } from './auth'
 import {
   continuePreview,
@@ -190,12 +191,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
   const added = plan?.changes.filter((c) => c.pick).length ?? 0
   return (
     <>
-      <header>
-        <strong>
-          <Disc3 size={29} /> Pass the Set
-        </strong>
-        <span>{publicId ? 'Public destination' : 'Private sync'}</span>
-      </header>
+      <Header>{publicId ? 'Public destination' : 'Private sync'}</Header>
       <section className="intro">
         <div>
           <div className="tag">
@@ -203,15 +199,10 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
             Apple Music → Spotify
           </div>
           <h1>Sync a playlist</h1>
-          <p>
-            Append verified recordings to your Spotify playlist. Keep every existing entry in place. Skip
-            uncertain versions and never remove songs.
-          </p>
+          <p>Only verified tracks get added. Existing songs stay in order.</p>
         </div>
       </section>
-      <p>
-        <a href="/?daily=1">Daily sync and Sync now for dial →</a>
-      </p>
+
       <label className="playlistName">
         Apple playlist name
         <input
@@ -228,7 +219,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
             sessionStorage.setItem('pts.playlist', e.target.value)
           }}
         />
-        <small>Use the same name on both platforms. Leave the link blank to sync privately.</small>
+        <small>Use the same name on both services. Leave the link blank for private sync.</small>
       </label>
       <label className="playlistName">
         Public Spotify playlist link (optional)
@@ -242,23 +233,10 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
         {link && !publicId && <small>Paste the full link from open.spotify.com.</small>}
         {publicId && <small>Anyone can see additions. Only this existing playlist can receive them.</small>}
       </label>
-      <section className="connections">
+      <section className="connections syncConnect">
         <div className="deck">
-          <h2>Apple Music</h2>
-          <p>Source</p>
-          {apple ? (
-            <strong className="connected">Connected</strong>
-          ) : (
-            <button disabled={!spotify || !!busy} onClick={connect}>
-              {spotify && !ready ? 'Retry Apple Music' : 'Connect Apple Music'}
-            </button>
-          )}
-        </div>
-        <div className="deck">
-          <h2>Spotify</h2>
-          <p>Destination</p>
           {spotify ? (
-            <strong className="connected">Connected</strong>
+            <strong className="connected">Spotify connected</strong>
           ) : (
             <button
               disabled={!client || !!busy || (!!link && !publicId)}
@@ -268,16 +246,29 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
                 signIn(publicId)
               }}
             >
+              <ServiceIcon />
               Connect Spotify for sync
             </button>
           )}
         </div>
+        {spotify && (
+          <div className="deck">
+            {apple ? (
+              <strong className="connected">Apple Music connected</strong>
+            ) : (
+              <button disabled={!!busy} onClick={connect}>
+                <ServiceIcon apple />
+                {!ready ? 'Retry Apple Music' : 'Connect Apple Music'}
+              </button>
+            )}
+          </div>
+        )}
       </section>
       {!spotify && (
         <p className="hint">
           {publicId
             ? 'Allow Spotify playlist access, public and private edits, and cover uploads. You’ll preview changes first.'
-            : 'Start with Spotify. This connection requires permission to read and edit private playlists.'}
+            : 'Spotify needs permission to read and edit private playlists.'}
         </p>
       )}
       {(error || failure) && <p role="alert">{error || failure}</p>}
@@ -423,8 +414,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
             Open playlist in Spotify
           </a>
           <p>
-            This tab checks Apple Music once a day while automatic additions are enabled. Only verified new
-            tracks are added. Existing entries stay in order.
+            Keep this tab open for daily checks. Only verified tracks are added.
             {copyDescription &&
               ' Apple description edits also sync unless Spotify text changes independently.'}
             {copyCover && ' New covers wait for your review.'}
@@ -437,8 +427,9 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
           </button>
         </section>
       )}
-      <p>
-        <a href="/?releases=0">Return to read-only audit</a>
+      <p className="dailyLinks">
+        <a href="/?daily=1">Manage dial</a>
+        <a href="/?releases=0">Compare libraries</a>
       </p>
     </>
   )

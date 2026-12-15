@@ -57,16 +57,18 @@ export function PlaylistComparison({ data }: { data: Summary }) {
     [data, incomplete],
   )
   if (!comparison || !data.playlist) return null
+  const differences = comparison.apple.length + comparison.spotify.length
   return (
     <details className="cleanup">
       <summary>
-        Compare both sides · {comparison.matched.toLocaleString()} matched ·{' '}
-        {comparison.spotify.length.toLocaleString()} unmatched on Spotify ·{' '}
-        {comparison.apple.length.toLocaleString()} unmatched on Apple Music
+        Compare both sides · {differences.toLocaleString()} {differences === 1 ? 'difference' : 'differences'}
       </summary>
       <p>
-        We compare each entry once, including repeats. A difference could be a new song, a removal or another
-        release. This check never adds or removes songs.
+        {comparison.matched.toLocaleString()} matched · {comparison.spotify.length.toLocaleString()} unmatched
+        on Spotify · {comparison.apple.length.toLocaleString()} unmatched on Apple Music
+      </p>
+      <p>
+        Repeats count separately. Differences can be new tracks, removals or other editions. No changes made.
       </p>
       {incomplete && (
         <small role="alert">Some entries couldn’t be verified. All differences need review.</small>

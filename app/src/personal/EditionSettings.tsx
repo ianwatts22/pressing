@@ -51,10 +51,7 @@ export function EditionSettings() {
   const settings = useEditionSettings()
   return (
     <details className="cleanup">
-      <summary>
-        Release preferences · {priorities[settings.priority]}
-        {settings.compareExplicit && ' · Compare explicit edits'}
-      </summary>
+      <summary>Release preferences · {priorities[settings.priority]}</summary>
       <label>
         When you’ve saved multiple copies
         <select
@@ -78,10 +75,7 @@ export function EditionSettings() {
           <option value="false">Keep the same rating</option>
         </select>
       </label>
-      <p>
-        We suggest saved copies first. Among them, albums come before singles unless you prefer fewer playlist
-        changes. Different edits stay separate. Your choices affect this preview only.
-      </p>
+      <p>Preview only. Saved copies come first. Different edits stay separate.</p>
       <small>
         {settings.temporary ? 'Settings last until this tab reloads.' : 'Settings saved in this browser.'}
       </small>

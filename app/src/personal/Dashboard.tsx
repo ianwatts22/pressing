@@ -1,5 +1,7 @@
+import { SoundCloud } from './SoundCloud'
+import { Header, ServiceIcon } from './Header'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, Disc3, ScanSearch } from 'lucide-react'
+import { ArrowRight, AudioLines, Library, DiscAlbum, ListMusic, ChevronRight } from 'lucide-react'
 import { siApplemusic, siSpotify } from 'simple-icons'
 import { comparePair, suggestPairs, type Pair, type PlaylistName } from '../../engine/pairing'
 import { appleTracks, createReadSession, spotifyTracks } from '../../engine/readers'
@@ -136,48 +138,48 @@ export function Dashboard(props: Props) {
   const { children, spotify, apple, ready, connect, busy, error } = props
   return (
     <div className="syncHome">
-      <header>
-        <strong>
-          <Disc3 size={29} />
-          Pass the Set
-        </strong>
-        <span>Personal</span>
-      </header>
-      <section className="intro">
-        <div>
-          <div className="tag">
-            <span />
-            Playlist sync
-          </div>
-          <h1>Your music</h1>
-        </div>
-      </section>
+      <Header home />
+      <h1>Your music</h1>
       {children}
       <section className="suggestions">
-        <h2>Find matching playlists</h2>
+        <h2>Match playlists</h2>
         {apple && spotify && !busy && !error ? (
           <Comparisons {...props} />
         ) : (
           <div className="pairStart">
-            <p>
-              Compare names across Apple Music and Spotify. Only the playlists you choose get checked for
-              songs. Nothing changes.
-            </p>
+            <p>Compare names first. Choose a pair to check its tracks.</p>
             <button disabled={!ready || !!busy || props.paused} onClick={connect}>
-              <ScanSearch size={17} />
+              <ServiceIcon apple={!!spotify} />
               {spotify ? 'Connect Apple Music' : 'Connect Spotify'}
             </button>
           </div>
         )}
-        {props.paused && <p role="status">Playlist checks will be available after the retry time above.</p>}
+        {props.paused && <p role="status">Matching paused until the next retry.</p>}
         {busy && <p role="status">{busy}</p>}
         {error && <p role="alert">{error}</p>}
       </section>
+      <SoundCloud />
       <nav aria-label="More tools">
-        <a href="/?releases=0">Compare libraries</a>
-        <a href="/?releases=1">Compare playlists &amp; editions</a>
-        <a href="/?sync=1">Playlist preview</a>
-        <a href="/?set=1">Find tracks in a DJ set</a>
+        <a href="/?sync=1">
+          <ListMusic />
+          Playlist preview
+          <ChevronRight />
+        </a>
+        <a href="/?releases=0">
+          <Library />
+          Compare libraries
+          <ChevronRight />
+        </a>
+        <a href="/?releases=1">
+          <DiscAlbum />
+          Review editions
+          <ChevronRight />
+        </a>
+        <a href="/?set=1" aria-label="Find tracks in a DJ set">
+          <AudioLines />
+          Identify a DJ set
+          <ChevronRight />
+        </a>
       </nav>
     </div>
   )

@@ -72,8 +72,8 @@ export function Diagnostics() {
   const deliveryStatus = useSyncExternalStore(subscribe, () => delivery)
   if (!enabled && !events.length) return null
   return (
-    <section className="cleanup" aria-label="Connection diagnostics">
-      <b>Connection diagnostics</b>
+    <details className="diagnostics">
+      <summary>Connection diagnostics</summary>
       <p>{events[0] ?? 'No issues reported in this tab.'}</p>
       {events.length > 1 && (
         <details>
@@ -84,6 +84,6 @@ export function Diagnostics() {
         </details>
       )}
       <small>{enabled ? deliveryStatus : 'Visible only in this tab.'}</small>
-    </section>
+    </details>
   )
 }

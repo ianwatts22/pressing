@@ -1,5 +1,6 @@
 import { useRef, useEffect, type ReactNode } from 'react'
 import { X, Disc3, ArrowUpRight } from 'lucide-react'
+import { siSpotify, siApplemusic, siSoundcloud, siYoutubemusic } from 'simple-icons'
 import { services, searchUrl } from './library'
 import { capture } from './analytics'
 import type { Track } from '../engine'
@@ -74,17 +75,17 @@ export function Cover({ track, size = 42 }: { track: Track; size?: number }) {
 export function Sleeve({ set }: { set: boolean }) {
   return (
     <svg className="sleeve" viewBox="0 0 160 160" aria-hidden="true">
-      <rect width="160" height="160" fill={set ? '#8588f5' : '#ff654f'} />
-      <g fill="none" stroke="#211b22" strokeWidth="8" transform={set ? 'rotate(38 80 80)' : 'rotate(-29 80 80)'}>
-        {[40, 53, 66, 79, 92, 105].map((r) => (
-          <g key={r}>
-            <circle cx="80" cy="0" r={r} />
-            <path d={'M' + (80 - r) + ' 0v220'} />
-          </g>
-        ))}
-      </g>
-      <circle cx="118" cy="119" r="29" fill={set ? '#e4ff82' : '#fcecb9'} />
-      <circle cx="118" cy="119" r="6" fill="#211b22" />
+      <rect width="160" height="160" fill="#21221f" />
+      <circle cx="80" cy="73" r="49" fill={set ? '#aaa1ff' : '#ff592e'} />
+      {Array.from({ length: 15 }, (_, i) => (
+        <path
+          key={i}
+          d={`M-2 ${64 + i * 5} C 45 ${30 + i * 6}, 100 ${114 + i * 4}, 162 ${60 + i * 5} V162H-2Z`}
+          stroke="#f8f6ee"
+          strokeWidth="1.4"
+          fill="#21221f"
+        />
+      ))}
     </svg>
   )
 }
@@ -97,6 +98,27 @@ export function Brand() {
     </a>
   )
 }
+const icons = new Map([
+  ['Spotify', siSpotify],
+  ['Apple Music', siApplemusic],
+  ['SoundCloud', siSoundcloud],
+  ['YouTube Music', siYoutubemusic],
+])
+
+export function ServiceName({ name }: { name: string }) {
+  const icon = icons.get(name)
+  return (
+    <span className="serviceName">
+      {icon && (
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill={'#' + icon.hex}>
+          <path d={icon.path} />
+        </svg>
+      )}
+      {name}
+    </span>
+  )
+}
+
 export function Listen({ song }: { song: Track }) {
   return (
     <div className="listen">
@@ -109,7 +131,7 @@ export function Listen({ song }: { song: Track }) {
           href={searchUrl(s, song)}
           onClick={() => capture('service_search_opened', { service: s })}
         >
-          {s}
+          <ServiceName name={s} />
           <ArrowUpRight size={15} />
         </a>
       ))}

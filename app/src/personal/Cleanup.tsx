@@ -112,7 +112,8 @@ export function Cleanup({
   return (
     <details className="cleanup">
       <summary>
-        Preview cleanup · {duplicates.length.toLocaleString()} possible duplicate groups in saved songs
+        Preview cleanup · {duplicates.length.toLocaleString()} possible duplicate{' '}
+        {duplicates.length === 1 ? 'group' : 'groups'}
         {edits.length > 0 && ' · ' + edits.length.toLocaleString() + ' rating comparisons'}
       </summary>
       {edits.length > 0 && duplicates.length > 0 && (

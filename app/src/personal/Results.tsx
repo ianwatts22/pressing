@@ -161,16 +161,13 @@ export function Results({
               ['Spotify', 'Apple · all saved songs', 'Apple playlist · ' + target][i] +
               ' ' +
               n.toLocaleString() +
-              ' (' +
-              skips[i] +
-              ' skipped)',
+              (skips[i] ? ' (' + skips[i] + ' skipped)' : ''),
           )
           .join(' · ')}
       </p>
       <p>
-        {data.playlist &&
-          'The playlist and saved songs can overlap. We check both to find originals you already have. '}
-        Counts exclude skipped entries. Duplicate groups are counted separately for each Apple collection.
+        {data.playlist && 'Saved songs and playlist entries can overlap. '}
+        Each Apple collection is checked separately.
       </p>
       {data.degraded > 0 && (
         <p role="alert">
@@ -183,25 +180,21 @@ export function Results({
       {preview && data.playlist && <PlaylistComparison data={data} />}
       {preview && <EditionSettings />}
       <Cleanup editionPreview={preview} data={data} user={user} developer={developer} />
-      <div className="reviewInfo">
-        <button className="light" onClick={() => downloadSample(data)}>
-          <Download size={14} /> Save review sample
-        </button>
-        <small>Private JSON · up to 50 examples per outcome · no upload</small>
-      </div>
       <div className="actions">
-        {filters.map((k) => (
-          <button
-            key={k}
-            aria-pressed={k === filter}
-            onClick={() => {
-              choose(k)
-              more(40)
-            }}
-          >
-            {labels[k]} · {total[k]}
-          </button>
-        ))}
+        {filters
+          .filter((k) => k === filter || total[k] > 0)
+          .map((k) => (
+            <button
+              key={k}
+              aria-pressed={k === filter}
+              onClick={() => {
+                choose(k)
+                more(40)
+              }}
+            >
+              {labels[k]} · {total[k]}
+            </button>
+          ))}
       </div>
       <input
         type="search"
@@ -249,6 +242,12 @@ export function Results({
         </article>
       ))}
       {limit < entries.length && <button onClick={() => more(limit + 40)}>Show more</button>}
+      <div className="reviewInfo">
+        <button className="light" onClick={() => downloadSample(data)}>
+          <Download size={14} /> Save review sample
+        </button>
+        <small>Private JSON · up to 50 per outcome</small>
+      </div>
     </section>
   )
 }

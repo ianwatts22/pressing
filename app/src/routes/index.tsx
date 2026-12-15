@@ -3,9 +3,9 @@ import { Front, faq } from '../Front'
 import css from '../front.css?url'
 
 const url = 'https://passtheset.vercel.app/'
-const title = 'Pass the Set — Share DJ tracklists and check playlist matches'
+const title = 'Pass the Set — Compare Spotify and Apple Music playlists'
 const description =
-  'Share a DJ set or playlist in one link. Find tracks across Spotify, Apple Music, SoundCloud and YouTube Music. Compare releases with your library before adding songs.'
+  'Plan a playlist sync between Spotify and Apple Music. Compare exports, catch duplicates and check album versions. Share playlists and DJ tracklists in one link.'
 
 export const Route = createFileRoute('/')({
   head: () => ({
@@ -17,7 +17,10 @@ export const Route = createFileRoute('/')({
       { property: 'og:title', content: title },
       { property: 'og:description', content: description },
       { property: 'og:image', content: url + 'social.png' },
-      { property: 'og:image:alt', content: 'Pass the Set. Share the set. Keep the right versions.' },
+      {
+        property: 'og:image:alt',
+        content: 'Pass the Set. Your playlists, in sync. After hours playlist preview.',
+      },
       { name: 'twitter:card', content: 'summary_large_image' },
     ],
     links: [

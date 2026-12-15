@@ -1,15 +1,22 @@
+@font-face {
+  font-family: Archivo;
+  src: url('@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
 :root {
   font:
-    15px/1.45 -apple-system,
+    15px/1.45 Archivo,
+    -apple-system,
     BlinkMacSystemFont,
     'Helvetica Neue',
     Arial,
     sans-serif;
-  color: #211f24;
-  background: #faf9f6;
-  --line: #deddd8;
-  --ink: #211f24;
-  --gray: #68666c;
+  color: #1c1d1b;
+  background: #f8f6ee;
+  --line: #dad9cd;
+  --ink: #1c1d1b;
+  --gray: #64645c;
   --accent: #c23b29;
   --green: #146048;
   --amber: #955000;
@@ -34,7 +41,7 @@ p {
   margin: 0;
 }
 .wrap {
-  width: min(1100px, 92%);
+  width: min(1120px, 90%);
   margin: auto;
 }
 header {
@@ -55,12 +62,12 @@ button,
   align-items: center;
 }
 header .wrap {
-  height: 75px;
+  height: 76px;
   gap: 12px;
 }
 .brand {
   font-size: 24px;
-  font-weight: 740;
+  font-weight: 810;
   letter-spacing: -0.04em;
   gap: 9px;
   margin-right: auto;
@@ -77,11 +84,11 @@ button {
   cursor: pointer;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: white;
+  background: #fffef9;
   padding: 9px 15px;
   gap: 8px;
   font-size: 14px;
-  font-weight: 560;
+  font-weight: 610;
   justify-content: center;
   transition: background 0.15s;
 }
@@ -109,34 +116,107 @@ button .lucide,
   flex-shrink: 0;
 }
 .hero {
-  gap: 26px;
-  margin: 39px 0 35px;
+  gap: 24px;
+  margin: 40px 0;
 }
 .sleeve {
-  width: 142px;
+  width: 114px;
   flex: none;
-  border-radius: 9px;
-  box-shadow: 0 5px 13px #37201518;
+  border-radius: 5px;
 }
 .overview {
   min-width: 0;
 }
 h1 {
-  font-size: 46px;
+  font-size: clamp(32px, 3.4vw, 48px);
   line-height: 1.12;
   letter-spacing: -0.04em;
   overflow-wrap: anywhere;
 }
 .route {
   gap: 10px;
-  margin: 12px 0 5px;
+  margin: 9px 0 5px;
   color: var(--gray);
   flex-wrap: wrap;
 }
-.route strong {
+.serviceName {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 620;
   color: var(--ink);
-  font-weight: 550;
 }
+.overview p {
+  font-size: 14px;
+}
+.route {
+  font-size: 14px;
+}
+.track[aria-pressed='false'] > .lucide {
+  visibility: hidden;
+}
+.track[aria-pressed='false']:hover > .lucide {
+  visibility: visible;
+}
+.track[aria-pressed='true'] > .lucide {
+  color: var(--ink);
+}
+.queue {
+  min-width: 0;
+}
+button.export {
+  background: transparent;
+  border-color: #bdbbad;
+}
+button.export:hover {
+  background: #ebe9df;
+}
+aside .option {
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 10px;
+  margin: 2px 0;
+}
+aside .option:hover:not(:disabled) {
+  background: #f2f1e9;
+}
+aside .option[aria-pressed='true'] {
+  background: #eef6ee;
+  border-color: #bbd2be;
+}
+aside .option .ok {
+  display: none;
+}
+aside .source b {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+aside .source {
+  margin-top: 17px;
+}
+dialog .modal h2 {
+  font-size: 22px;
+}
+dialog summary {
+  padding: 5px 0;
+}
+input::file-selector-button {
+  background: #efeee5;
+  border: none;
+  font: inherit;
+  font-weight: 570;
+  border-radius: 4px;
+  padding: 5px 9px;
+  margin-right: 10px;
+  color: var(--ink);
+  cursor: pointer;
+}
+input:not([type='checkbox']):focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid #7e6756;
+}
+
 p,
 small,
 .actions span,
@@ -160,8 +240,8 @@ nav button {
   color: white;
   border: 0;
   font-size: 15px;
-  padding: 13px 21px;
-  gap: 16px;
+  padding: 11px 16px;
+  gap: 7px;
 }
 .primary:hover {
   background: #423e46;
@@ -190,7 +270,7 @@ nav button {
 }
 nav button[aria-pressed='true'] {
   color: var(--ink);
-  border-color: var(--ink);
+  border-color: #fb562d;
 }
 nav button:hover {
   background: transparent;
@@ -199,13 +279,13 @@ nav button:hover {
 nav span {
   font-size: 12px;
   border-radius: 6px;
-  background: #eae9e5;
+  background: transparent;
   padding: 1px 6px;
   font-variant-numeric: tabular-nums;
 }
 nav button:nth-child(2) span,
 .status.review {
-  background: #ffecca;
+  background: #ffe4cb;
   color: var(--amber);
 }
 .track {
@@ -214,13 +294,13 @@ nav button:nth-child(2) span,
   background: transparent;
   width: 100%;
   border: 0;
-  padding: 12px;
+  padding: 9px 12px;
   justify-content: start;
   text-align: left;
-  min-height: 70px;
+  min-height: 62px;
 }
 .track[aria-pressed='true'] {
-  background: #edece6;
+  background: #eae7da;
 }
 .track .lucide {
   color: #88878a;
@@ -246,7 +326,7 @@ nav button:nth-child(2) span,
 }
 b {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 650;
   display: block;
 }
 small {
@@ -266,7 +346,7 @@ small {
   gap: 6px;
   font-size: 12px;
   color: #595861;
-  background: #edecf0;
+  background: #ebeae2;
   padding: 4px 9px;
   border-radius: 6px;
   white-space: nowrap;
@@ -276,15 +356,15 @@ small {
   color: var(--green);
 }
 .add {
-  background: #e4e9fa;
-  color: #314987;
+  background: #e8e9df;
+  color: #46493f;
 }
 aside,
 dialog {
   border: 1px solid var(--line);
   border-radius: 15px;
   padding: 24px;
-  background: white;
+  background: #fffef9;
   color: inherit;
   overflow-wrap: anywhere;
 }
@@ -299,7 +379,7 @@ aside {
   gap: 10px;
 }
 h2 {
-  font-size: 21px;
+  font-size: 19px;
   letter-spacing: -0.025em;
 }
 .source {
@@ -311,7 +391,7 @@ h2 {
   margin: 15px 0 21px;
   padding-bottom: 19px;
   border-bottom: 1px solid var(--line);
-  color: #444147;
+  color: var(--gray);
 }
 h3 {
   font-size: 14px;
@@ -328,7 +408,7 @@ h3 {
 }
 .option[aria-pressed='true'] {
   border-color: #428069;
-  background: #f3faf6;
+  background: #eef6ee;
 }
 .option[aria-pressed='true'] .radio {
   border: 5px solid #237557;
@@ -399,7 +479,7 @@ select {
   display: block;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: white;
+  background: #fffef9;
   width: 100%;
   padding: 9px;
   font-weight: 420;
@@ -501,13 +581,13 @@ select {
     display: none;
   }
   .queue {
-    max-height: 44svh;
+    max-height: min(48svh, 445px);
     overflow: auto;
   }
   nav {
     position: sticky;
     top: 0;
-    background: #faf9f6;
+    background: #f8f6ee;
   }
   .actions span {
     font-size: 12px;
@@ -575,11 +655,9 @@ a {
   text-decoration: none;
 }
 .brand svg {
-  fill: #ff755e;
+  fill: #ff592e;
 }
-.route strong {
-  display: inline-block;
-}
+
 .text,
 .bare {
   border: 0;
@@ -597,6 +675,7 @@ a {
   background: none;
 }
 .actions .text {
+  text-decoration: none;
   padding-right: 0;
 }
 .buttonRow,
@@ -620,6 +699,7 @@ footer,
   margin-bottom: 6px;
 }
 .tools nav {
+  min-width: 0;
   border: 0;
   margin: 0;
 }
@@ -739,13 +819,15 @@ aside .source > div {
 @media (max-width: 900px) {
   .tools {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
   .tools nav {
     grid-column: 1/-1;
   }
   .tools label {
-    display: none;
+    max-width: none;
+    padding: 4px 0;
   }
 }
 @media (max-width: 800px) {
@@ -766,10 +848,13 @@ aside .source > div {
   .tools {
     position: sticky;
     top: 0;
-    background: #faf9f6;
+    background: #f8f6ee;
   }
   .tools nav {
     gap: 14px;
+  }
+  .tools:focus-within {
+    z-index: 1;
   }
   .track .cover {
     height: 36px;
@@ -796,6 +881,7 @@ aside .source > div {
   }
 }
 @media (max-width: 480px) {
+  header button.primary,
   header button,
   .actions button {
     font-size: 13px;
@@ -837,5 +923,58 @@ aside .source > div {
   }
   .hero {
     gap: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .wrap {
+    width: 92%;
+  }
+  .route {
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .route .serviceName {
+    gap: 4px;
+  }
+  .serviceName svg {
+    width: 15px;
+    height: 15px;
+  }
+  .overview p {
+    font-size: 12px;
+  }
+  .track b {
+    font-weight: 650;
+  }
+  .modal input:not([type='file']),
+  .modal textarea,
+  .modal select,
+  .search input[type='search'] {
+    font-size: 16px;
+  }
+  .tools nav {
+    gap: 12px;
+  }
+  .tools nav button {
+    gap: 4px;
+  }
+  .tools nav span {
+    padding: 0 3px;
+  }
+}
+@media (max-width: 360px) {
+  header .wrap button {
+    padding: 9px 6px;
+  }
+  .brand {
+    font-size: 16px;
+  }
+  .hero {
+    grid-template-columns: 56px 1fr;
+  }
+  .sleeve {
+    width: 56px;
   }
 }

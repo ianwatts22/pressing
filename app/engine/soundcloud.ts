@@ -1,0 +1,11 @@
+export const soundCloudRedirect = 'http://127.0.0.1:4357/auth/soundcloud/callback'
+export type SoundCloudConfig = { clientId: string; key: string }
+export type SoundCloudRow = { urn: string; title: string; artist?: string; count?: number }
+export type SoundCloudResult = {
+  grant?: string
+  rows?: SoundCloudRow[]
+  partial?: boolean
+  error?: string
+  retryAt?: number
+  reconnect?: boolean
+}

@@ -108,6 +108,31 @@ async function daily(req, res) {
   res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ result }))
 }
 
+const soundCloudApproved = process.env.PASS_THE_SET_SOUNDCLOUD_APPROVED === 'true'
+async function soundCloud(req, res) {
+  const end = (status) => res.writeHead(status).end()
+  if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
+    return end(403)
+  let body = ''
+  for await (const part of req) {
+    body += part
+    if (body.length > 24000) return end(413)
+  }
+  const { command, grant, urn } = JSON.parse(body)
+  if (command !== 'config') {
+    if (!['connect', 'read', 'disconnect'].includes(command)) return end(400)
+    if (typeof grant !== 'string' || !/^[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/.test(grant))
+      return end(400)
+    if (urn !== undefined && (typeof urn !== 'string' || !/^soundcloud:playlists:\d{1,25}$/.test(urn)))
+      return end(400)
+  }
+  const result =
+    command === 'config'
+      ? await runPrivate('soundcloud:config', {})
+      : await runPrivate('soundcloud:request', { command, grant, urn })
+  res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
+}
+
 async function issue() {
   const token = await runPrivate('musicKit:localDeveloperToken', {})
   if (typeof token !== 'string' || token.split('.').length !== 3) throw Error('MusicKit unavailable')
@@ -142,6 +167,25 @@ createServer(async (req, res) => {
   if (req.headers.host !== '127.0.0.1:4357' || !req.url?.startsWith('/')) return end(403)
   const path = req.url.split('?')[0]
   try {
+    if (soundCloudApproved && path === '/soundcloud') return await soundCloud(req, res)
+    if (soundCloudApproved && req.method === 'GET' && path === '/auth/soundcloud/callback') {
+      res.setHeader('Referrer-Policy', 'no-referrer')
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'none'",
+      )
+      return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html>
+<title>SoundCloud</title>Return to your playlist dashboard.
+<script>
+  const query = new URLSearchParams(location.search)
+  history.replaceState(null, '', location.pathname)
+  const state = query.get('state')
+  if (state && window.opener) {
+    window.opener.postMessage({ state, code: query.get('code') }, location.origin)
+    window.close()
+  }
+</script>`)
+    }
     if (path === '/daily') return await daily(req, res)
     if (path === '/catalog') {
       if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
@@ -168,7 +212,11 @@ createServer(async (req, res) => {
     const file = path === '/' || path === '/auth/spotify/callback' ? '/index.html' : path
     if (file !== '/index.html' && !/^\/assets\/[a-zA-Z0-9_.-]+\.(js|css|woff2)$/.test(file)) return end(404)
     const content = await readFile(new URL('./dist/personal' + file, import.meta.url))
-    res.writeHead(200, { 'Content-Type': types[file.split('.').pop()] }).end(content)
+    const payload =
+      soundCloudApproved && file === '/index.html'
+        ? content.toString().replace('<head>', '<head><meta name="soundcloud-preview" content="enabled">')
+        : content
+    res.writeHead(200, { 'Content-Type': types[file.split('.').pop()] }).end(payload)
   } catch {
     end(503)
   }

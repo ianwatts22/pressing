@@ -147,6 +147,12 @@ try {
   await expect(button('Sync now')).toBeDisabled()
   await expect(page.getByText(/App request limit/)).toBeVisible()
   expect(calls).toEqual([])
+  if (process.env.SCREEN_DIR) {
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'home-mobile.png'), fullPage: true })
+    await page.setViewportSize({ width: 1200, height: 840 })
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'home-desktop.png'), fullPage: true })
+    await page.setViewportSize({ width: 390, height: 844 })
+  }
   limited = false
   cooldown = true
   await page.reload()
@@ -169,6 +175,8 @@ try {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole('link', { name: 'Daily sync details' }).click()
   await expect(page.getByRole('heading', { name: 'dial' })).toBeVisible()
+  if (process.env.SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'daily.png'), fullPage: true })
   await page.getByRole('link', { name: 'Your music' }).click()
   await expect(page.getByRole('heading', { name: 'Your music' })).toBeVisible()
   expect(calls).toHaveLength(4)
@@ -187,6 +195,8 @@ try {
   await expect(button('Copy ID request')).toBeVisible()
   await expect(page.getByText('Track', { exact: true })).toHaveCount(0)
   expect(unexpected).toEqual([])
+  if (process.env.SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'set.png'), fullPage: true })
   console.log('Private dashboard verified with synthetic playlists')
 } finally {
   await browser.close()
