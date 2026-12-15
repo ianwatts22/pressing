@@ -90,18 +90,6 @@ it('preserves ambiguity, edition markers and co-lead order', () => {
   ).toBeUndefined()
 })
 
-it('recognizes the destination copy before spending a Spotify search', async () => {
-  const call = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected lookup'))
-  try {
-    const playlist = { id: 'list', ownerId: 'owner', name: 'test', skipped: 0, tracks: [destination] }
-    const result = await matchNewTracks([source], playlist, 'demo', new AbortController().signal)
-    expect(result[0]?.status).toBe('present')
-    expect(call).not.toHaveBeenCalled()
-  } finally {
-    call.mockRestore()
-  }
-})
-
 it('holds conflicting feature roles even if the combined artist sets agree', () => {
   const song = apple('Nova;Mira', 'Orbit (feat. Echo)')
   expect(choosePlaylistSync(song, [spotify(['Nova', 'Echo'], 'Orbit (feat. Mira)')])).toBeUndefined()
@@ -112,28 +100,35 @@ it('does not split a single structured guest artist into separate people', () =>
   expect(choosePlaylistSync(song, [spotify(['Nova', 'Echo & Mira'], 'Orbit')])).toBeUndefined()
 })
 
-it.each(['Orbit [ft. Mira]', 'Orbit (featuring Mira)'])(
-  'checks for older editions before searching for %s',
-  async (title) => {
-    const call = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected lookup'))
-    try {
-      const playlist = {
-        id: 'list',
-        ownerId: 'owner',
-        name: 'test',
-        skipped: 0,
-        tracks: [{ ...destination, isrc: 'USAAA2600002' }],
-      }
-      const result = await matchNewTracks(
-        [apple('Nova', title)],
-        playlist,
-        'demo',
-        new AbortController().signal,
-      )
-      expect(result[0]).toMatchObject({ status: 'review', reason: 'Possible existing edition' })
-      expect(call).not.toHaveBeenCalled()
-    } finally {
-      call.mockRestore()
-    }
-  },
-)
+it('keeps co-leads in order when both sides name a featured guest', () => {
+  const song = apple('Nova;Mira;Echo', 'Orbit (feat. Luna)')
+  expect(choosePlaylistSync(song, [spotify(['Nova', 'Echo', 'Mira'], 'Orbit (feat. Luna)')])).toBeUndefined()
+})
+
+it('accepts the full set of title guests repeated in structured credits', () => {
+  const song = apple('Nova', 'Orbit (feat. Mira & Echo)')
+  const match = spotify(['Nova', 'Mira', 'Echo'], 'Orbit (feat. Mira & Echo)')
+  expect(choosePlaylistSync(song, [match])).toBe(match)
+})
+
+it.each([
+  [source, destination, 'present'],
+  [apple('Nova', 'Orbit [ft. Mira]'), { ...destination, isrc: 'USAAA2600002' }, 'review'],
+  [apple('Nova', 'Orbit (featuring Mira)'), { ...destination, isrc: 'USAAA2600002' }, 'review'],
+  [
+    apple('Nova', 'Orbit [ft. Mira] [Extended Mix]'),
+    { ...destination, isrc: 'USAAA2600002', title: 'Orbit [Extended Mix]' },
+    'review',
+  ],
+] as const)('checks $0.title against the playlist before searching', async (song, existing, status) => {
+  const call = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected lookup'))
+  try {
+    const playlist = { id: 'list', ownerId: 'owner', name: 'test', skipped: 0, tracks: [existing] }
+    const [change] = await matchNewTracks([song], playlist, 'demo', new AbortController().signal)
+    expect(change?.status).toBe(status)
+    if (status === 'review') expect(change?.reason).toBe('Possible existing edition')
+    expect(call).not.toHaveBeenCalled()
+  } finally {
+    call.mockRestore()
+  }
+})

@@ -51,9 +51,7 @@ async function readSource({ developer, user, name, publicId }: Access, signal: A
 
 const featureMarker = /\s+(?:feat(?:uring)?|ft)\.?\s+/i
 const titleKey = (track: Track) =>
-  artistKey(track.artist.split(featureMarker)[0]!).split(';')[0]! +
-  '|' +
-  words(track.title.split(/[(\[](?:feat(?:uring)?|ft)\.?\s/i)[0]!)
+  artistKey(track.artist.split(featureMarker)[0]!).split(';')[0]! + '|' + songCredits(track).title
 const releaseTitle = (album: string) => words(album.replace(/\s+[-–—]\s+(single|ep)$/i, ''))
 const artistKey = (value: string) =>
   value
@@ -65,22 +63,28 @@ const artistKey = (value: string) =>
 // Only an explicit feature permits moving guests between fields. Preserve
 // the lead and the boundaries of structured artist names.
 function featureCredits(track: Track) {
-  const { artist, title, credits } = songCredits(track, !track.artist.includes(';'))
-  const [lead, ...featured] = track.artist.split(featureMarker)
-  const declared = songCredits(
-    { artist: [lead!.split(';')[0], ...featured].join(';'), title: track.title },
+  const [artists = '', ...featured] = track.artist.split(featureMarker)
+  const [lead = '', ...others] = artists.split(';')
+  const { artist, title, credits } = songCredits(
+    { artist: [lead, ...featured].join(';'), title: track.title },
     true,
   )
-  return { artist, title, credits, declared: declared.credits }
+  return { artist, title, declared: credits, others: others.map(words) }
 }
 
 function sameFeature(a: Track, b: Track) {
   const left = featureCredits(a)
   const right = featureCredits(b)
   if (!left.artist || left.artist !== right.artist || !left.title || left.title !== right.title) return false
-  if (!left.credits || left.credits !== right.credits) return false
-  if (!left.declared && !right.declared) return false
-  return !left.declared || !right.declared || left.declared === right.declared
+  if (left.declared && right.declared && left.declared !== right.declared) return false
+  const names = left.declared || right.declared
+  if (!names) return false
+  const guests = names.split(';')
+  for (const side of [left, right]) {
+    if (!side.declared && !guests.every((g) => side.others.includes(g))) return false
+  }
+  const coLeads = (names: string[]) => names.filter((n) => !guests.includes(n)).join(';')
+  return coLeads(left.others) === coLeads(right.others)
 }
 
 function issue(source: Track, t: Track) {
