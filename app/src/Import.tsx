@@ -59,7 +59,7 @@ export function Import({
             ? current.scope[0]
             : 'local/' + (str('profile') || 'Personal'),
           current?.scope[1] ?? str('from'),
-          str('to'),
+          str('to') || 'Apple Music',
           str('market').toUpperCase() || 'US',
         ],
       })
@@ -129,33 +129,35 @@ export function Import({
             accept=".json,.csv,.tsv,.txt"
           />
         </label>
-        <div hidden={!current && !hasDestination}>
-          <div className="pair">
-            <label>
-              Match to
-              <select name="to" defaultValue={current?.scope[2] ?? 'Apple Music'}>
-                {services.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
+        {(current || hasDestination) && (
+          <>
+            <div className="pair">
+              <label>
+                Match to
+                <select name="to" defaultValue={current?.scope[2] ?? 'Apple Music'}>
+                  {services.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Storefront
+                <input
+                  name="market"
+
+                  pattern="[a-zA-Z]{2}"
+                  defaultValue="US"
+                  maxLength={2}
+                  required
+                />
+              </label>
+            </div>
+            <label className="check">
+              <input type="checkbox" name="library" defaultChecked />
+              All tracks in this file are in my library
             </label>
-            <label>
-              Storefront
-              <input
-                name="market"
-                disabled={!current && !hasDestination}
-                pattern="[a-zA-Z]{2}"
-                defaultValue="US"
-                maxLength={2}
-                required
-              />
-            </label>
-          </div>
-          <label className="check">
-            <input type="checkbox" name="library" defaultChecked />
-            All tracks in this file are in my library
-          </label>
-        </div>
+          </>
+        )}
         <details>
           <summary>File format & preferences</summary>
           <p>

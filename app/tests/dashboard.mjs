@@ -182,7 +182,7 @@ try {
   expect(calls).toHaveLength(4)
   expect(unexpected).toEqual([])
   expect(syncs).toBe(1)
-  await page.getByRole('link', { name: 'Find tracks in a DJ set' }).click()
+  await page.getByRole('link', { name: 'Identify a DJ set' }).click()
   await page.getByText('Paste your own tracklist').click()
   await page.getByLabel('Tracklist', { exact: true }).fill('00:00 Artist - Track\n04:31 ID - ID')
   await page.locator('#setLink').fill('https://youtu.be/abcdefghijk?si=test')

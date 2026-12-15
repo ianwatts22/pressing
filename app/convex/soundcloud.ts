@@ -111,6 +111,7 @@ export const request = internalAction({
   },
   returns: v.object({
     grant: v.optional(v.string()),
+    expires: v.optional(v.number()),
     rows: v.optional(
       v.array(
         v.object({
@@ -150,12 +151,14 @@ export const request = internalAction({
         const data = z
           .object({ access_token: z.string(), expires_in: z.number().positive() })
           .parse(await res.json())
+        const expires = Date.now() + Math.min(3600, data.expires_in) * 1000
         return {
+          expires,
           grant: seal(
             session.parse({
               provider: 'soundcloud',
               token: data.access_token,
-              expires: Date.now() + Math.min(3600, data.expires_in) * 1000,
+              expires,
             }),
           ),
         }

@@ -61,7 +61,9 @@ export function PlaylistComparison({ data }: { data: Summary }) {
   return (
     <details className="cleanup">
       <summary>
-        Compare both sides · {differences.toLocaleString()} {differences === 1 ? 'difference' : 'differences'}
+        Compare both sides · {incomplete ? 'Partial read · ' : ''}
+        {differences.toLocaleString()} {differences === 1 ? 'difference' : 'differences'}
+        {incomplete ? ' in tracks checked' : ''}
       </summary>
       <p>
         {comparison.matched.toLocaleString()} matched · {comparison.spotify.length.toLocaleString()} unmatched

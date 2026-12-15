@@ -52,6 +52,7 @@ async function authorize({ clientId, key }: SoundCloudConfig) {
 export function SoundCloud() {
   const [config, configure] = useState<SoundCloudConfig>()
   const [grant, connect] = useState('')
+  const [expires, setExpires] = useState(0)
   const [directory, list] = useState<SoundCloudResult>()
   const [details, show] = useState<SoundCloudResult>()
   const [selected, select] = useState('')
@@ -70,9 +71,25 @@ export function SoundCloud() {
     return () => clearTimeout(id)
   }, [retryAt])
 
+  useEffect(() => {
+    if (!expires) return
+    const expire = () => {
+      if (Date.now() < expires) return
+      reset()
+      fail('SoundCloud session expired. Reconnect to continue.')
+    }
+    const id = setTimeout(expire, Math.max(0, expires - Date.now()))
+    document.addEventListener('visibilitychange', expire)
+    return () => {
+      clearTimeout(id)
+      document.removeEventListener('visibilitychange', expire)
+    }
+  }, [expires])
+
   if (!config) return null
   const disabled = !!busy || !!retryAt
   function reset() {
+    setExpires(0)
     connect('')
     list(undefined)
     show(undefined)
@@ -89,11 +106,15 @@ export function SoundCloud() {
     try {
       let data =
         command === 'connect' ? await authorize(config) : await send<SoundCloudResult>(command, grant, urn)
+      const deadline = data.expires ?? expires
       if (data.grant) {
+        if (!deadline || Date.now() >= deadline) throw Error()
+        setExpires(deadline)
         connect(data.grant)
         status('Reading playlist names…')
         data = await send<SoundCloudResult>('read', data.grant)
       }
+      if (deadline && Date.now() >= deadline) return
       if (data.error) {
         if (data.retryAt) pause(data.retryAt)
         if (data.reconnect) reset()

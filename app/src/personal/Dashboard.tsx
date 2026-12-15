@@ -175,7 +175,7 @@ export function Dashboard(props: Props) {
           Review editions
           <ChevronRight />
         </a>
-        <a href="/?set=1" aria-label="Find tracks in a DJ set">
+        <a href="/?set=1">
           <AudioLines />
           Identify a DJ set
           <ChevronRight />

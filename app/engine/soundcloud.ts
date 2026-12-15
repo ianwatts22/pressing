@@ -3,6 +3,7 @@ export type SoundCloudConfig = { clientId: string; key: string }
 export type SoundCloudRow = { urn: string; title: string; artist?: string; count?: number }
 export type SoundCloudResult = {
   grant?: string
+  expires?: number
   rows?: SoundCloudRow[]
   partial?: boolean
   error?: string

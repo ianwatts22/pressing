@@ -48,12 +48,14 @@ async function connect() {
     client_secret: 'synthetic-secret',
   })
   const grant = result.grant!
+  expect(result.expires).toBeGreaterThan(Date.now())
+  expect(result.expires).toBeLessThanOrEqual(Date.now() + 3600000)
   expect(grant).toBeTruthy()
   expect(grant).not.toContain('synthetic-access')
   expect(unseal(grant)).toEqual({
     provider: 'soundcloud',
     token: 'synthetic-access',
-    expires: expect.any(Number),
+    expires: result.expires,
   })
   return { t, grant }
 }
