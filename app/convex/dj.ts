@@ -15,7 +15,15 @@ export const lookup = internalAction({
   handler: async (ctx, { videoId }): Promise<string> => {
     if (!/^[\w-]{11}$/.test(videoId)) throw Error('Invalid video ID')
     const slot = await ctx.runMutation(internal.djData.reserve, { videoId })
-    if (slot.cached) return slot.cached
+    if (slot.cached) {
+      const cached: VideoCredits = JSON.parse(slot.cached)
+      if (cached.text) return slot.cached
+      // Empty results allow a third-party fallback. Recheck visibility before forwarding.
+      const fresh = await ctx.runAction(internal.youtube.credits, { videoId })
+      if (!fresh.title || fresh.status === 'notPublic' || fresh.status === 'unavailable' || fresh.text)
+        return JSON.stringify(fresh)
+      return slot.cached
+    }
     if (!slot.id) return JSON.stringify({ status: 'unavailable' })
     const video: VideoCredits = await ctx.runAction(internal.youtube.credits, { videoId })
     if (!video.title || video.status === 'notPublic' || video.status === 'unavailable')
@@ -40,7 +48,7 @@ export const lookup = internalAction({
       video.duration ?? 0,
     )
     const revision = createHash('sha256')
-      .update(JSON.stringify([videoId, video.duration, text, analysis]))
+      .update(JSON.stringify([slot.id, videoId, video.duration, text, analysis]))
       .digest('hex')
     const links = (best ? [best, ...sources.filter((s) => s !== best)] : sources).map(({ url, title }) => ({
       url,

@@ -80,11 +80,17 @@ function tracklistSearch(title: string) {
 const evidenceSchema = z.object({
   videoId: z.string(),
   revision: z.string().min(1),
+  expiresAt: z.number().int().nonnegative().max(8640000000000000).optional(),
   discovery: z.enum(['available', 'unavailable', 'disabled']),
   links: z.array(z.object({ url: z.string(), title: z.string() })),
   checks: z.array(
     z
-      .object({ start: z.number().nonnegative(), end: z.number(), reason: z.string() })
+      .object({
+        start: z.number().nonnegative(),
+        end: z.number(),
+        reason: z.string(),
+        exclude: z.array(z.number().nonnegative()).optional(),
+      })
       .refine((check) => check.end > check.start),
   ),
   verdicts: z.array(
@@ -128,6 +134,7 @@ export async function findCredits(input: string, signal: AbortSignal) {
   const link = setLink(input)
   if (!link) throw Error('Not a supported public set')
   const videoId = new URL(link).searchParams.get('v')
+  let reviewLinks: SetEvidence['links'] = []
   let label = link
   let notice = ''
   if (videoId) {
@@ -144,11 +151,11 @@ export async function findCredits(input: string, signal: AbortSignal) {
     if (video.status === 'unavailable' || !video.title)
       return { result: null, notice: 'Couldn’t verify a public video. Paste credits or try again later.' }
     label = video.title
+    const evidence = readEvidence(video.evidence, videoId)
     if (
-      video.text &&
+      video.text?.trim() &&
       (video.status === 'description' || video.status === 'comment' || video.status === 'discovery')
     ) {
-      const evidence = readEvidence(video.evidence, videoId)
       const byline =
         video.status === 'discovery'
           ? evidence?.links.find((source) => source.index === 0)?.url
@@ -161,6 +168,8 @@ export async function findCredits(input: string, signal: AbortSignal) {
         search: tracklistSearch(label),
       }
     }
+    // The directory can return a different cue sheet. Only carry over reference links.
+    reviewLinks = evidence?.links ?? []
     if (video.status === 'commentsUnavailable') notice = 'YouTube comments unavailable. '
   }
   signal.throwIfAborted()
@@ -170,11 +179,13 @@ export async function findCredits(input: string, signal: AbortSignal) {
   if (!match?.cues.length)
     return {
       result: null,
+      reviewLinks,
       search,
       notice: notice + (match === undefined ? 'Directory unavailable.' : 'No tracklist found.'),
     }
   return {
     result: { ...match, title: match.title || label, source: 'directory' as const, evidence: undefined },
+    reviewLinks,
     notice,
     search,
   }

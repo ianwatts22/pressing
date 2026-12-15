@@ -16,7 +16,10 @@ try {
   let syncs = 0
   const videoId = 'abcdefghij2'
   const revision = 'a'.repeat(64)
-  const checks = [{ start: 101, end: 342, reason: 'conflict' }]
+  const expiresAt = Date.now() + 3600000
+  const checks = [{ start: 101, end: 342, reason: 'conflict', exclude: [118, 140] }]
+  const manualUrl = 'https://example.org/set/echo?mix=1&rev=3#f'
+  let expiryLoads = 0
   const sourceUrl = 'https://setlist.id/tracklist/youtube/' + videoId
   const otherUrl = 'https://dancefloor.fm/en/set/' + videoId
   const reports = []
@@ -92,6 +95,16 @@ try {
       validatedEvents++
       return ok({ status: 1 })
     }
+    if (url.hostname === 'ryser.id' && path === '/api/public/tracklist') {
+      const link = url.searchParams.get('url')
+      if (link === 'https://www.youtube.com/watch?v=abcdefghij5') return ok({ found: false })
+      expect(link).toBe('https://www.youtube.com/watch?v=abcdefghij4')
+      return ok({
+        found: true,
+        run_id: '64a2e138-4520-43f4-91e7-198b5c216ee9',
+        tracks: [{ start: 0, artist: 'Rider', title: 'Early' }],
+      })
+    }
     if (url.origin === base) {
       if (path === '/set-report') {
         reports.push({
@@ -103,6 +116,26 @@ try {
         return ok({ ok: reports.length > 1 })
       }
       if (path === '/video-credits') {
+        const id = request.postData()
+        if (id === 'abcdefghij4' || id === 'abcdefghij5' || id === 'abcdefghij6') {
+          const timed = id === 'abcdefghij6'
+          if (timed) expiryLoads++
+          return ok({
+            status: timed ? 'description' : 'empty',
+            title: 'References',
+            ...(timed ? { text: '00:00 Name - Early' } : {}),
+            evidence: {
+              videoId: id,
+              revision,
+              checks,
+              cached: false,
+              discovery: 'available',
+              expiresAt: timed && expiryLoads === 1 ? Date.now() - 5000 : expiresAt,
+              links: [{ url: manualUrl, title: 'Publisher' }],
+              verdicts: [{ start: 0, state: 'supported' }],
+            },
+          })
+        }
         if (request.postData() === 'abcdefghij3')
           return ok({
             status: 'discovery',
@@ -130,6 +163,7 @@ try {
               videoId,
               revision,
               checks,
+              expiresAt,
               cached: true,
               discovery: 'available',
               links: [
@@ -306,11 +340,17 @@ try {
   await expect(page.locator('.setEvidence em')).toHaveCount(0)
   await expect(page.locator('.setEvidence details a').first()).toContainText('Tracklist <em>one</em>')
   await expect(page.locator('.setEvidence details a').first()).toHaveAttribute('rel', 'noreferrer')
+  await expect(page.getByText(/Plan expires/)).toBeVisible()
   const downloaded = page.waitForEvent('download')
   await page.locator('.scanPlan').click()
   const plan = await downloaded
   expect(plan.suggestedFilename()).toBe('scan-' + videoId + '.json')
-  expect(JSON.parse(await readFile(await plan.path(), 'utf8'))).toEqual({ videoId, revision, checks })
+  expect(JSON.parse(await readFile(await plan.path(), 'utf8'))).toEqual({
+    videoId,
+    revision,
+    checks,
+    expiresAt,
+  })
   expect(reports).toEqual([])
   const cue = page.locator('ol li').nth(1)
   if (process.env.SCREEN_DIR)
@@ -340,6 +380,27 @@ try {
   await expect(page.getByRole('link', { name: /External tracklist/ })).toHaveCount(0)
   await expect(page.locator('.scanPlan')).toHaveCount(0)
   await expect(page.locator('.cueVerdict')).toHaveCount(0)
+  for (const id of ['abcdefghij4', 'abcdefghij5']) {
+    await page.locator('#setLink').fill('https://youtu.be/' + id)
+    await button('Find tracks').click()
+    await page.getByText('Review 1 source manually').click()
+    const publisher = page.getByRole('link', { name: /Publisher/ })
+    await expect(publisher).toHaveAttribute('href', manualUrl)
+    await expect(publisher).toHaveAttribute('rel', 'noreferrer')
+    await expect(page.locator('ol li')).toHaveCount(id === 'abcdefghij4' ? 1 : 0)
+    await expect(page.locator('.cueVerdict, .scanPlan, .reportMismatch')).toHaveCount(0)
+  }
+  await page.clock.install({ time: new Date(expiresAt - 60000) })
+  await page.locator('#setLink').fill('https://youtu.be/abcdefghij6')
+  await button('Find tracks').click()
+  await expect(page.getByText(/Checks expired/)).toBeVisible()
+  await expect(page.locator('.scanPlan, .reportMismatch')).toHaveCount(0)
+  await button('Refresh checks').click()
+  await expect(page.locator('.scanPlan')).toBeVisible()
+  await page.clock.fastForward(61000)
+  await expect(button('Refresh checks')).toBeVisible()
+  await expect(page.locator('.scanPlan, .reportMismatch')).toHaveCount(0)
+  expect(expiryLoads).toBe(2)
   await page.locator('#setLink').fill('')
   await expect(page.locator('.setEvidence')).toHaveCount(0)
   expect(unexpected).toEqual([])

@@ -14,35 +14,90 @@ const verdictLabels = new Map([
   ['corroborated', 'Tracklists agree'],
 ])
 
+function SourceLinks({
+  links,
+  cached,
+  manual,
+}: {
+  links: SetEvidence['links']
+  cached?: boolean
+  manual?: boolean
+}) {
+  return (
+    <details>
+      <summary>
+        {manual && 'Review '}
+        {links.length} source{links.length === 1 ? '' : 's'}
+        {manual && ' manually'}
+        {cached && ' · Cached'}
+      </summary>
+      {links.map(({ title, url, host, index }) => (
+        <a key={index} href={url} target="_blank" rel="noreferrer">
+          {title} <ArrowUpRight size={13} />
+          <small>{host}</small>
+        </a>
+      ))}
+    </details>
+  )
+}
+
+function useExpired(expiresAt: number | undefined) {
+  const [, render] = useState(0)
+  useEffect(() => {
+    if (expiresAt === undefined) return
+    let timer: ReturnType<typeof setTimeout>
+    const update = () => {
+      clearTimeout(timer)
+      const delay = expiresAt - Date.now()
+      if (delay > 0) timer = setTimeout(update, Math.min(delay, 2147483647))
+      else render((n) => n + 1)
+    }
+    update()
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [expiresAt])
+  return expiresAt !== undefined && Date.now() >= expiresAt
+}
+
 function Evidence({
   evidence,
   refresh,
   busy,
+  expired,
 }: {
   evidence: SetEvidence
   refresh?: () => void
   busy: boolean
+  expired: boolean
 }) {
-  const { videoId, revision, checks, discovery, links, cached } = evidence
-  const plan = JSON.stringify({ videoId, revision, checks }, null, 2)
+  const { videoId, revision, checks, discovery, links, cached, expiresAt } = evidence
+  const plan = JSON.stringify({ videoId, revision, checks, expiresAt }, null, 2)
   return (
     <div className="setEvidence">
       <div>
         {links.length ? (
-          <details>
-            <summary>
-              {links.length} source{links.length === 1 ? '' : 's'}
-              {cached && ' · Cached'}
-            </summary>
-            {links.map(({ title, url, host, index }) => (
-              <a key={index} href={url} target="_blank" rel="noreferrer">
-                {title} <ArrowUpRight size={13} />
-                <small>{host}</small>
-              </a>
-            ))}
-          </details>
+          <SourceLinks links={links} cached={cached} />
         ) : (
           <span>No linked sources{cached && ' · Cached'}</span>
+        )}
+        {expired ? (
+          <small role="status">Checks expired. Refresh before scanning.</small>
+        ) : (
+          expiresAt !== undefined &&
+          checks.length > 0 && (
+            <small>
+              Plan expires{' '}
+              {new Date(expiresAt).toLocaleString(undefined, {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })}
+            </small>
+          )
         )}
         {discovery !== 'available' && (
           <small>{discovery === 'disabled' ? 'Source search off' : 'Source search unavailable'}</small>
@@ -56,6 +111,9 @@ function Evidence({
         checks.length > 0 && (
           <a
             className="scanPlan"
+            onClick={(event) => {
+              if (expiresAt !== undefined && Date.now() >= expiresAt) event.preventDefault()
+            }}
             aria-label="Download local scan plan (JSON)"
             download={'scan-' + videoId + '.json'}
             href={'data:application/json;charset=utf-8,' + encodeURIComponent(plan)}
@@ -75,6 +133,7 @@ export function SetPreview() {
   const [input, setInput] = useState('')
   const [paste, setPaste] = useState('')
   const [result, setResult] = useState<Awaited<ReturnType<typeof findCredits>>['result']>(null)
+  const [reviewLinks, setReviewLinks] = useState<SetEvidence['links']>([])
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -90,7 +149,8 @@ export function SetPreview() {
     () => new Map(evidence?.verdicts.map((verdict) => [verdict.start, verdict])),
     [evidence],
   )
-  const stale = [...reports.values()].includes('sent')
+  const expired = useExpired(evidence?.expiresAt)
+  const stale = expired || [...reports.values()].includes('sent')
   const sending = [...reports.values()].includes('sending')
   const hints = data && scanHints(data)
   const byline =
@@ -102,7 +162,7 @@ export function SetPreview() {
           ? 'External tracklist · Unverified'
           : 'ryser.id · Unverified'
   async function reportMismatch(start: number) {
-    if (busy || !evidence || !controller.current) return
+    if (busy || expired || !evidence || !controller.current) return
     const { signal } = controller.current
     const { videoId, revision } = evidence
     const mark = (status: ReportStatus) => setReports((prev) => new Map(prev).set(start, status))
@@ -133,6 +193,7 @@ export function SetPreview() {
       if (task.signal.aborted) return
       setReports(new Map())
       setResult(next.result)
+      setReviewLinks(next.reviewLinks ?? [])
       setNotice(next.notice)
       setSearch(next.search ?? '')
     } catch {
@@ -147,6 +208,7 @@ export function SetPreview() {
     setBusy(false)
     setNotice('')
     setResult(null)
+    setReviewLinks([])
     setSearch('')
     filter(false)
     copy(undefined)
@@ -189,6 +251,13 @@ export function SetPreview() {
         </p>
       </form>
       {notice && <p role="status">{notice}</p>}
+      {reviewLinks.length > 0 && (
+        <div className="setEvidence">
+          <div>
+            <SourceLinks links={reviewLinks} manual />
+          </div>
+        </div>
+      )}
       {search && (!data || data.counts.unknown > 0) && (
         <a href={search} target="_blank" rel="noreferrer">
           Search 1001Tracklists <ArrowUpRight size={14} />
@@ -220,7 +289,12 @@ export function SetPreview() {
               <span>{byline}</span>
             ))}
           {evidence && (
-            <Evidence evidence={evidence} busy={busy || sending} refresh={stale ? find : undefined} />
+            <Evidence
+              expired={expired}
+              evidence={evidence}
+              busy={busy || sending}
+              refresh={stale ? find : undefined}
+            />
           )}
           <div className="cueFilters">
             <button aria-pressed={!unknown} onClick={() => filter(false)}>
@@ -299,11 +373,11 @@ export function SetPreview() {
                           </a>
                         </small>
                       )}
-                      {evidence && start !== null && !reported && (
+                      {evidence && !expired && start !== null && !reported && (
                         <>
                           <button
                             className="reportMismatch"
-                            disabled={busy || report === 'sending'}
+                            disabled={busy || stale || sending}
                             onClick={() => void reportMismatch(start)}
                           >
                             {report === 'sending' ? 'Reporting…' : 'Report mismatch'}

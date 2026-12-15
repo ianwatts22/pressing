@@ -23,9 +23,12 @@ async function readPlan(path) {
       !Number.isFinite(item.end) ||
       item.end <= item.start ||
       typeof item.reason !== 'string' ||
-      !item.reason.trim()
+      !item.reason.trim() ||
+      (item.exclude !== undefined &&
+        (!Array.isArray(item.exclude) ||
+          item.exclude.some((x) => !Number.isFinite(x) || x < item.start || x + seconds > item.end)))
     )
-      throw Error('Every check needs a valid start, end and reason.')
+      throw Error('Invalid check bounds, reason or excluded offsets.')
   }
   const ordered = plan.checks.toSorted((a, b) => a.start - b.start)
   if (ordered.some((item, i) => i && item.start < ordered[i - 1].end))
@@ -36,16 +39,25 @@ async function readPlan(path) {
 function schedule(frames, checks) {
   const windows = []
   const skipped = []
-  for (const { start, end, reason } of checks) {
-    if (end > frames.length) throw Error('Verification plan exceeds the recording. No clips sent.')
+  for (const { start, end: requestedEnd, reason, exclude = [] } of checks) {
+    // YouTube rounds durations while the decoder counts complete seconds.
+    if (requestedEnd > frames.length + 1 || start >= frames.length)
+      throw Error('Verification plan exceeds the recording. No clips sent.')
+    const end = Math.min(requestedEnd, frames.length)
     if (end - start < 30) {
       skipped.push({ start, reason: 'too_short' })
       continue
     }
     const from = Math.ceil(start + 5)
     const segment = frames.slice(from, Math.floor(end - 5))
+    // Treat every second covered by a disputed clip as a gap, without altering the recording.
+    for (const offset of exclude) {
+      const left = Math.max(0, Math.floor(offset) - from)
+      segment.fill({ level: 0 }, left, Math.ceil(offset + seconds) - from)
+    }
     const [local] = adaptivePlan(segment, [[0, segment.length]], 1, seconds).offsets
-    if (local === undefined) skipped.push({ start, reason: 'no_audible_window' })
+    if (local === undefined)
+      skipped.push({ start, reason: exclude.length ? 'no_fresh_window' : 'no_audible_window' })
     else windows.push({ start, end, reason, offset: from + local })
   }
   return { windows, skipped }
@@ -67,6 +79,8 @@ function observation({ start, offset }, candidates) {
   }
   const [best, next] = candidates.toSorted((a, b) => b.score - a.score)
   const { artist, title, score } = best
+  if (artist.length > 2048 || title.length > 512)
+    return { start, offset, artist: '', title: '', score: 0, margin: 0 }
   return { start, offset, artist, title, score, margin: score - (next?.score ?? 0) }
 }
 
@@ -82,11 +96,17 @@ export async function run(args, env, request = fetch) {
     throw Error('Provide a positive integer --budget before sending clips.')
   const file = resolve(positionals[0])
   if (!(await stat(file)).isFile()) throw Error('Choose a regular local recording.')
-  const { videoId, revision, checks } = await readPlan(positionals[1])
+  const { videoId, revision, checks, expiresAt } = await readPlan(positionals[1])
+  function requireCurrentPlan() {
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())
+      throw Error('Verification plan expired or missing its expiry. Refresh it before sending more clips.')
+  }
+  if (values.send) requireCurrentPlan()
   const { windows, skipped } = schedule(await analyze(file, localOnly), checks)
   if (!values.send)
     return {
       mode: 'preview',
+      expiresAt,
       videoId,
       revision,
       windowSeconds: seconds,
@@ -97,7 +117,10 @@ export async function run(args, env, request = fetch) {
   if (!windows.length) throw Error('No eligible verification windows. No clips sent.')
   const offsets = windows.map((w) => w.offset)
   const observations = await Array.fromAsync(
-    identifyWindows(file, offsets, budget, env, request),
+    identifyWindows(file, offsets, budget, env, (url, options) => {
+      requireCurrentPlan()
+      return request(url, options)
+    }),
     ({ candidates }, i) => observation(windows[i], candidates),
   )
   return { videoId, revision, observations }

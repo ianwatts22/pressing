@@ -2,11 +2,23 @@ import { timestampedCredits } from './youtubeCredits'
 
 type Hit = { url: string; title: string; text: string }
 
-function sourceFor(videoId: string, raw: string) {
+function sourceFor(videoId: string, raw: string, excerpt: string) {
   const url = URL.parse(raw)
   if (!url || url.protocol !== 'https:' || url.port || url.username || url.password) return
   const host = url.hostname.replace(/^www\./, '')
   const path = url.pathname.replace(/\/$/, '')
+  if (host === '1001tracklists.com' && /^\/tracklist\/[\w-]+\/[\w-]+\.html$/i.test(path)) {
+    // Event slugs aren't recording IDs. Surface a review link only for a single matching video.
+    const videos = Array.from(
+      excerpt.matchAll(
+        /https:\/\/(?:www\.)?(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/))([\w-]+)(?=[\s?&#)]|$)/g,
+      ),
+      (m) => m[1],
+    )
+    if (videos.length && videos.every((id) => id === videoId))
+      return { host, url: 'https://www.' + host + path }
+    return
+  }
   const youtube = '/tracklist/youtube/' + videoId
   if (
     (host === 'setlist.id' && path === youtube) ||
@@ -65,12 +77,12 @@ export function parseExa(videoId: string, hits: Hit[]): Hit[] {
   if (!/^[\w-]{11}$/.test(videoId)) return []
   const results = new Map<string, Hit>()
   for (const hit of hits) {
-    const source = sourceFor(videoId, hit.url)
+    const source = sourceFor(videoId, hit.url, hit.text)
     if (!source) continue
     const { host, url } = source
     const previous = results.get(host)
     if (previous?.text) continue
-    const text = credits(host, hit.text)
+    const text = host === '1001tracklists.com' ? '' : credits(host, hit.text)
     if (previous && !text) continue
     const label = hit.title.replace(/\s+/g, ' ').trim().slice(0, 180)
     const title = !label || link.test(label) ? host : label

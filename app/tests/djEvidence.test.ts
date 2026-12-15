@@ -29,11 +29,11 @@ function setup() {
   const lookup = async () => JSON.parse(await t.action(internal.dj.lookup, { videoId })) as VideoCredits
   return { t, lookup }
 }
-const video = (privacyStatus = 'public') =>
+const video = (privacyStatus = 'public', description = original) =>
   Response.json({
     items: [
       {
-        snippet: { title: 'Example', description: original },
+        snippet: { title: 'Example', description },
         contentDetails: { duration: 'PT3M' },
         status: { privacyStatus },
       },
@@ -77,7 +77,27 @@ it('uses the real action flow, reports a mismatch and consumes only a current ve
   await expect(send(70)).rejects.toThrow()
   expect((await lookup()).evidence?.verdicts[1]?.state).toBe('supported')
   expect(await t.mutation(internal.djData.report, { ...key, start: 60 })).toEqual({ ok: true })
-  expect((await lookup()).evidence?.checks[0]?.reason).toBe('reported')
+  const reported = (await lookup()).evidence!
+  expect(reported.expiresAt).toBeGreaterThan(Date.now())
+  expect(reported.checks[0]).toMatchObject({ reason: 'reported', exclude: [70] })
+  await expect(send(85)).rejects.toThrow()
+  key.revision = reported.revision
+  await expect(send(79)).rejects.toThrow()
+  await t.mutation(internal.djData.observe, { ...key, observations: [{ ...scan, offset: 85, score: 70 }] })
+  expect((await lookup()).evidence!.checks[0]).toMatchObject({ reason: 'reported', exclude: [70, 85] })
+  await send(97)
+  expect((await lookup()).evidence?.verdicts[1]?.state).toBe('supported')
+})
+it('rechecks cached empty sets before allowing external fallback', async () => {
+  const { lookup } = setup()
+  stub
+    .mockResolvedValueOnce(video('public', ''))
+    .mockResolvedValueOnce(Response.json({ items: [] }))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(video('unlisted'))
+  expect((await lookup()).status).toBe('empty')
+  expect((await lookup()).status).toBe('notPublic')
+  expect(stub).toHaveBeenCalledTimes(4)
 })
 it('never sends an unlisted video to search', async () => {
   const { lookup } = setup()

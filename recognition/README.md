@@ -55,7 +55,9 @@ Pair the local recording with its matching Convex verification plan. Preview the
 node verify.mjs ./private/set.wav ./private/plan.json
 ```
 
-The JSON needs an 11-character YouTube `videoId`, a 64-digit hexadecimal `revision`, and a `checks` array. Each check has `start` and `end` in seconds and a `reason` string. The runner rejects overlapping checks and times outside the recording. Confirm that the audio has the same timeline as the video. The runner cannot check this from the filename.
+The JSON needs an 11-character YouTube `videoId`, a 64-digit hexadecimal `revision`, an `expiresAt` timestamp in milliseconds since the Unix epoch, and a `checks` array. Preview still works after expiry. Sending requires a current plan, checked before analysis and immediately before each upload.
+
+Each check has `start` and `end` in seconds and a `reason` string. Optional `exclude` lists earlier clip offsets in seconds from the start of the recording. Each new clip must start at least ten seconds away from every listed offset. The runner skips checks with no fresh window. Overlapping checks and out-of-range times are rejected, allowing up to one second of rounding at the recording’s end. Confirm that the audio has the same timeline as the video. The runner cannot check this from the filename.
 
 Each check lasting at least 30 seconds gets at most one audible ten-second window, with five seconds clear on both sides. The preview lists short or silent checks under `skipped`. For an authorized scan, configure the private Worker described below. Supply a budget covering every planned window. A smaller budget stops the run before any upload.
 

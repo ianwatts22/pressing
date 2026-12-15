@@ -8,7 +8,13 @@ import type { Doc } from './_generated/dataModel'
 const video = { videoId: v.string() }
 const key = { ...video, revision: v.string() }
 const day = 86400000
-export type Sheet = { base: VideoCredits; analysis: Analysis; observations: Observation[]; reports: number[] }
+export type Sheet = {
+  base: VideoCredits
+  analysis: Analysis
+  observations: Observation[]
+  reports: number[]
+  excluded?: Pick<Observation, 'start' | 'offset'>[]
+}
 async function get(ctx: MutationCtx, id: string) {
   return ctx.db
     .query('djSets')
@@ -18,9 +24,14 @@ async function get(ctx: MutationCtx, id: string) {
 function read(row: Doc<'djSets'>, cached: boolean) {
   const sheet: Sheet = JSON.parse(row.sheet)
   const evidence = sheet.base.evidence!
-  Object.assign(evidence, planChecks(sheet.analysis, row.requests, sheet.reports, sheet.observations), {
-    cached,
-  })
+  Object.assign(
+    evidence,
+    planChecks(sheet.analysis, row.requests, sheet.reports, sheet.observations, sheet.excluded),
+    {
+      cached,
+      expiresAt: row.expires,
+    },
+  )
   return JSON.stringify(sheet.base)
 }
 export const expire = internalMutation({
@@ -77,8 +88,14 @@ export const report = internalMutation({
     const sheet: Sheet = JSON.parse(row.sheet)
     if (!sheet.analysis.sections.some((c) => c.start === start)) return { ok: false }
     sheet.reports = [...new Set([...sheet.reports, start])]
+    const prior = sheet.observations.find((o) => o.start === start)
+    if (prior) (sheet.excluded ??= []).push({ start, offset: prior.offset })
     sheet.observations = sheet.observations.filter((o) => o.start !== start)
-    await ctx.db.patch(row._id, { sheet: JSON.stringify(sheet) })
+    const nextRevision = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(
+      '',
+    )
+    sheet.base.evidence!.revision = nextRevision
+    await ctx.db.patch(row._id, { revision: nextRevision, sheet: JSON.stringify(sheet) })
     return { ok: true }
   },
 })
@@ -102,7 +119,13 @@ export const observe = internalMutation({
     if (!row?.sheet || row.revision !== revision || row.expires <= Date.now())
       throw Error('Refresh this set before verifying')
     const sheet: Sheet = JSON.parse(row.sheet)
-    const { checks } = planChecks(sheet.analysis, row.requests, sheet.reports, sheet.observations)
+    const { checks } = planChecks(
+      sheet.analysis,
+      row.requests,
+      sheet.reports,
+      sheet.observations,
+      sheet.excluded,
+    )
     if (!observations.length || observations.length > checks.length) throw Error('Invalid observation count')
     const starts = new Set<number>()
     for (const o of observations) {
@@ -112,6 +135,7 @@ export const observe = internalMutation({
         starts.has(o.start) ||
         !Number.isInteger(o.offset) ||
         o.offset < c.start + 5 ||
+        c.exclude?.some((offset) => Math.abs(offset - o.offset) < 10) ||
         o.offset + 15 > c.end ||
         !Number.isFinite(o.score) ||
         !Number.isFinite(o.margin) ||
@@ -119,14 +143,22 @@ export const observe = internalMutation({
         o.score > 100 ||
         o.margin < 0 ||
         o.margin > o.score ||
-        o.artist.length > 400 ||
-        o.title.length > 400
+        o.artist.length > 2048 ||
+        o.title.length > 512
       )
         throw Error('Invalid observation')
       starts.add(o.start)
     }
-    sheet.observations.push(...observations)
-    sheet.reports = sheet.reports.filter((s) => !starts.has(s))
+    const { verdicts } = planChecks(sheet.analysis, row.requests, [], observations)
+    const supported = new Set(verdicts.filter((v) => v.state === 'supported').map((v) => v.start))
+    for (const { start, offset, ...result } of observations) {
+      if (sheet.reports.includes(start) && !supported.has(start)) {
+        ;(sheet.excluded ??= []).push({ start, offset })
+        continue
+      }
+      sheet.observations.push({ start, offset, ...result })
+    }
+    sheet.reports = sheet.reports.filter((s) => !supported.has(s))
     await ctx.db.patch(row._id, { sheet: JSON.stringify(sheet) })
     return { accepted: observations.length }
   },

@@ -141,3 +141,12 @@ w/ ID
     hit(traklista, '0:05 A – First\n2:30 ID - ID\n6:00 B – Last'),
   ])
 })
+
+it('only surfaces a 1001Tracklists event for manual review when one video is referenced', () => {
+  const url = 'https://www.1001tracklists.com/tracklist/xyz/warehouse-festival.html'
+  const snippet = numbered + 'https://youtu.be/' + id
+  expect(parseExa(id, [hit(url, snippet)])).toEqual([hit(url, '')])
+  expect(
+    parseExa(id, [hit(url), hit(url, snippet + '1'), hit(url, snippet + ' https://youtu.be/22222222222')]),
+  ).toEqual([])
+})

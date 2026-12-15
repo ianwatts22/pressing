@@ -2,7 +2,7 @@ import { previewDjSet } from './djTracklist'
 
 export type State = 'candidate' | 'conflict' | 'supported' | 'reported' | 'unresolved' | 'corroborated'
 type Verdict = { start: number; state: State; audioLead?: string; suggestion?: string; url?: string }
-type Check = { start: number; end: number; reason: string }
+type Check = { start: number; end: number; reason: string; exclude?: number[] }
 export type Evidence = {
   videoId: string
   revision: string
@@ -10,6 +10,7 @@ export type Evidence = {
   links: { url: string; title: string }[]
   checks: Check[]
   verdicts: Verdict[]
+  expiresAt?: number
   cached: boolean
   distinctLists?: number
   recovery?: { tested: number; exact: number; different: number; abstained: number }
@@ -117,6 +118,7 @@ export function planChecks(
   requests: number,
   reports: number[],
   observations: Observation[],
+  excluded: Pick<Observation, 'start' | 'offset'>[] = [],
 ) {
   const checks: Check[] = [],
     verdicts: Verdict[] = []
@@ -169,7 +171,14 @@ export function planChecks(
           : requests >= 10
             ? 'popular'
             : null
-    if (reason) checks.push({ start, end, reason })
+    if (!reason) continue
+    const exclude = excluded
+      .filter((o) => o.start === start)
+      .map((o) => o.offset)
+      .sort((a, b) => a - b)
+    let next = start + 5
+    for (const offset of exclude) if (Math.abs(next - offset) < 10) next = offset + 10
+    if (next + 15 <= end) checks.push({ start, end, reason, ...(exclude.length ? { exclude } : {}) })
   }
   return { checks, verdicts }
 }

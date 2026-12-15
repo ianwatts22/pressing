@@ -57,7 +57,7 @@ export async function discover(videoId: string) {
           query:
             '"' +
             videoId +
-            '" DJ set full timestamped tracklist site:traklista.com OR site:dancefloor.fm OR site:trackid.ninja OR site:setlist.id',
+            '" DJ set full timestamped tracklist site:traklista.com OR site:dancefloor.fm OR site:trackid.ninja OR site:setlist.id OR site:1001tracklists.com/tracklist/',
           objective:
             'Return timestamped tracklists for this exact YouTube video ID. Include credits, cue times, remixes and unknown IDs in the highlights. Exclude other performances.',
           numResults: 8,

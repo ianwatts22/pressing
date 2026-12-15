@@ -7,6 +7,7 @@ import { run } from '../verify.mjs'
 import { wav, run as scan } from '../scan.mjs'
 
 const identity = { videoId: 'aBc-123_Xyz', revision: 'ab'.repeat(32) }
+const planIdentity = { ...identity, expiresAt: Date.now() + 60000 }
 const check = (start, end) => ({ start, end, reason: 'missing_id' })
 const checks = [check(0, 30), check(30, 59), check(60, 90), check(90, 120), check(120, 150)]
 const env = { PRESSING_SCAN_URL: 'https://worker.invalid/identify', PRESSING_SCAN_TOKEN: 'test' }
@@ -26,7 +27,7 @@ async function fixture(t) {
   data.writeUInt32LE(data.length - 8, 4)
   data.writeUInt32LE(data.length - 44, 40)
   await writeFile(audio, data)
-  await writeFile(path, JSON.stringify({ ...identity, checks }))
+  await writeFile(path, JSON.stringify({ ...planIdentity, checks }))
   return [audio, path]
 }
 
@@ -83,11 +84,15 @@ test('invalid plans, mismatched durations and budget errors send nothing', async
     { checks: [check(90, 80)] },
     { checks: [check(-1, 60)] },
     { checks: [check(0, 30), check(25, 60)] },
-    { checks: [check(0, 30), check(90, 151)] },
+    { checks: [check(0, 30), check(90, 151.01)] },
+    { checks: [{ ...check(0, 30), exclude: '5' }] },
+    { checks: [{ ...check(0, 30), exclude: [100] }] },
+    { checks: [{ ...check(0, 30), exclude: [-1] }] },
+    { checks: [{ ...check(0, 30), exclude: [null] }] },
     { checks: [check(60, 90)] },
     { checks: [check(0, 20)] },
   ]) {
-    await writeFile(args[1], JSON.stringify({ ...identity, checks, ...patch }))
+    await writeFile(args[1], JSON.stringify({ ...planIdentity, checks, ...patch }))
     await assert.rejects(run([...send, '--budget', '10'], env, noRequest), /Invalid|check|exceeds|eligible/)
   }
 })
@@ -113,4 +118,57 @@ test('the fixed-stride scanner retains its output with the shared Worker client'
   )
   assert.deepEqual(result.windows, [{ offsetSeconds: 0, cached: true, candidates: [candidate] }])
   assert.deepEqual(result.tracks, [{ ...candidate, time: '00:00:00', hits: 1 }])
+})
+
+test('preview stays local when the expiry is stale or missing, while uploads require a current plan', async (t) => {
+  const args = await fixture(t)
+  for (const expiresAt of [undefined, 1, 'tomorrow']) {
+    await writeFile(args[1], JSON.stringify({ ...identity, expiresAt, checks }))
+    assert.equal((await run(args, {}, noRequest)).mode, 'preview')
+    await assert.rejects(run([...args, '--send', '--budget', '3'], env, noRequest), /expired/)
+  }
+})
+
+test('expiry stops the next upload even after verification started', async (t) => {
+  const args = await fixture(t)
+  let clock = planIdentity.expiresAt - 1
+  t.mock.method(Date, 'now', () => clock)
+  let calls = 0
+  await assert.rejects(
+    run([...args, '--send', '--budget', '3'], env, async () => {
+      calls++
+      clock++
+      return Response.json({ candidates: [] })
+    }),
+    /expired/,
+  )
+  assert.equal(calls, 1)
+})
+
+test('a disputed window requires a fresh nonoverlapping sample or is skipped', async (t) => {
+  const args = await fixture(t)
+  const checks = [
+    { ...check(0, 30), exclude: [5] },
+    { ...check(30, 60), exclude: [40] },
+    { ...check(90, 120), exclude: [95, 105] },
+    check(120, 151),
+  ]
+  await writeFile(args[1], JSON.stringify({ ...planIdentity, checks }))
+  const preview = await run(args, {}, noRequest)
+  assert.deepEqual(preview.skipped, [
+    { start: 30, reason: 'no_fresh_window' },
+    { start: 90, reason: 'no_fresh_window' },
+  ])
+  assert.deepEqual(
+    preview.windows.map((w) => w.offset),
+    [15, 130],
+  )
+  assert.equal(preview.windows.at(-1).end, 150)
+  const sent = await run([...args, '--send', '--budget', '2'], env, async () =>
+    Response.json({ candidates: [] }),
+  )
+  assert.deepEqual(
+    sent.observations.map((o) => o.offset),
+    [15, 130],
+  )
 })
