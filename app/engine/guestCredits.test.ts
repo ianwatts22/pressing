@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { eligibleForSuggestion, plan } from './matcher'
 import { parseTracks } from './import'
 import { choosePlaylistSync, matchNewTracks } from './sync'
 
@@ -165,4 +166,104 @@ it('keeps the provider album type for title tracks', () => {
   const original = { ...album, id: '1' }
   const wrong = { ...album, id: '2', album: 'Summer Selection (Deluxe)' }
   expect(choosePlaylistSync(album, [original, wrong])?.id).toBe(original.id)
+})
+
+it.each(['Orbit - feat. Mira', 'Orbit – ft. Mira', 'Orbit — featuring Mira'])(
+  'aligns explicit trailing guest credits on %s without relaxing the edition checks',
+  (title) => {
+    for (const explicit of [null, false]) {
+      const song = { ...apple('Nova', title), explicit }
+      expect(choosePlaylistSync(song, [destination])?.id).toBe(destination.id)
+      for (const wrong of [
+        spotify(['Mira', 'Nova'], 'Orbit'),
+        spotify(['Nova', 'Echo'], 'Orbit'),
+        { ...destination, compilation: true },
+        { ...destination, title: 'Orbit (Extended Mix)' },
+        { ...destination, isrc: 'USAAA2600002' },
+      ]) {
+        expect(choosePlaylistSync(song, [wrong])).toBeUndefined()
+      }
+    }
+  },
+)
+it.each([
+  'Orbit - feat. Mira (Radio Edit)',
+  'Orbit - feat. Mira - Dub',
+  'Orbit - feat. Mira Remix',
+  'Orbit - with Mira',
+  'Orbit - Mira',
+  'Orbit - feat. Mira [VIP]',
+])('preserves qualifiers or ambiguous role in %s', (title) => {
+  expect(choosePlaylistSync(apple('Nova', title), [destination])).toBeUndefined()
+})
+it.each([
+  [['Nova', 'Luna'], 'Orbit (feat. Mira)', 'Collaborator credits differ'],
+  [['Echo', 'Mira'], 'Orbit', 'Lead artist differs'],
+  [['Nova', 'Echo'], 'Orbit', 'Featured artist credits differ'],
+  [['Nova', 'Mira'], 'Another', 'Title and track credits differ'],
+] as const)('names the credit conflict without storing artist names for %j', async (names, title, reason) => {
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json({
+      tracks: {
+        items: [
+          {
+            id: 'candidate',
+            type: 'track',
+            name: title,
+            artists: names.map((name) => ({ name })),
+            duration_ms: 204000,
+            external_ids: { isrc },
+            explicit: false,
+            album: { name: 'Low Light', artists: [{ name: 'Nova' }], album_type: 'album' },
+          },
+        ],
+      },
+    }),
+  )
+  try {
+    const [change] = await matchNewTracks(
+      [source],
+      { id: 'test', name: 'test', tracks: [], skipped: 0 },
+      'demo',
+      new AbortController().signal,
+    )
+    expect(change).toMatchObject({ status: 'review', reason })
+  } finally {
+    request.mockRestore()
+  }
+})
+
+it.each(['Orbit - feat. Mira', 'Orbit (feat. Mira)'])(
+  'never auto-suggests a missing guest on %s',
+  (title) => {
+    const song = { ...apple('Nova', title), explicit: false }
+    const missing = spotify(['Nova'], 'Orbit')
+    for (const [a, b] of [
+      [song, missing],
+      [missing, song],
+    ] as const) {
+      expect(eligibleForSuggestion(a, b)).toBe(false)
+      expect(
+        plan({
+          scope: ['demo', 'Apple Music', 'Spotify', 'US'],
+          name: 'night',
+          source: [a],
+          destination: [b],
+        })[0]?.state,
+      ).toBe('review')
+    }
+    expect(eligibleForSuggestion(song, destination)).toBe(true)
+  },
+)
+
+it('explains a different mix with the same guest as a version conflict', () => {
+  const a = { ...source, explicit: false }
+  const b = { ...a, id: 'live', title: 'Orbit (feat. Mira) [Live]' }
+  const row = plan({
+    scope: ['demo', 'Apple Music', 'Spotify', 'US'],
+    name: 'night',
+    source: [a],
+    destination: [b],
+  })[0]
+  expect(row).toMatchObject({ state: 'review', reason: 'Title or version differs' })
 })

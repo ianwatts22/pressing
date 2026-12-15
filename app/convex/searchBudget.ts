@@ -9,6 +9,10 @@ const pace = new RateLimiter(components.rateLimiter, {
 // Our own conservative ceiling. Spotify does not publish this number.
 const limit = 50
 const ledger = (ctx: QueryCtx) => ctx.db.query('searchBudget').unique()
+export async function spotifyCooldown(ctx: QueryCtx) {
+  const until = (await ledger(ctx))?.providerUntil ?? 0
+  return until > Date.now() ? until : 0
+}
 const recent = (times: number[]) => times.filter((time) => time > Date.now() - DAY)
 
 // An interrupted repair starts over. Wait for at least one lookup per approved

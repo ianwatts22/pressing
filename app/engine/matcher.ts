@@ -49,11 +49,19 @@ export function isCompilation(track: Track, artist = albumCredit(track), album =
 export function songCredits(track: Pick<Track, 'artist' | 'title'>, splitGroups = false) {
   const [primary = '', ...guests] = track.artist.split(creditSeparator)
   const artist = words(primary)
+  const addGuest = (_: string, guest: string) => {
+    guests.push(...guest.split(creditSeparator))
+    return ''
+  }
+  // Keep edition suffixes in the title, even if they follow a guest's name.
   const title = words(
-    track.title.replace(/\s*[(\[](?:feat(?:uring)?|ft)\.?\s+([^\])]+)[\])]/gi, (_, guest: string) => {
-      guests.push(...guest.split(creditSeparator))
-      return ''
-    }),
+    track.title
+      .replace(/\s+[-–—]\s+(?:feat\.|ft\.|featuring)\s+([^()[\]]+)$/i, (match, guest: string) =>
+        words(guest).match(editions) || /\s[-–—]\s/.test(guest) || !words(guest)
+          ? match
+          : addGuest(match, guest),
+      )
+      .replace(/\s*[(\[](?:feat(?:uring)?|ft)\.?\s+([^\])]+)[\])]/gi, addGuest),
   )
   const names = splitGroups ? guests.flatMap((guest) => guest.split(/\s+&\s+|,\s+/)) : guests
   const credits = [...new Set(names.map(words).filter((name) => name && name !== artist))].sort().join(';')
@@ -62,7 +70,7 @@ export function songCredits(track: Pick<Track, 'artist' | 'title'>, splitGroups 
 
 // Only an explicit feature permits moving guests between fields. Preserve
 // the lead and the boundaries of structured artist names.
-function featureCredits(track: Track, splitGroups: boolean) {
+export function featureCredits(track: Track, splitGroups: boolean) {
   const [artists = '', ...featured] = track.artist.split(featureMarker)
   const [lead = '', ...others] = artists.split(';')
   const { artist, title, credits } = songCredits(
@@ -129,7 +137,12 @@ function conflicts(a: Facts, b: Facts): string[] {
   const reasons: string[] = []
   if (!track.available) reasons.push('Unavailable in this storefront')
   if (!a.artist || a.artist !== b.artist) reasons.push('Artist differs')
-  if (a.credits && b.credits && a.credits !== b.credits) reasons.push('Featured artists differ')
+  const feature =
+    a.artist === b.artist && a.title === b.title && (a.credits || b.credits)
+      ? sameFeature(source, track)
+      : undefined
+  if (feature === false || (feature === undefined && a.credits && b.credits && a.credits !== b.credits))
+    reasons.push('Featured artists differ')
   const differentMasters = /\b(?:remaster|remastered)\b/.test(a.qualifiers) && a.album !== b.album
   if (
     !a.title ||
@@ -194,7 +207,7 @@ export function compareCatalogRelease(source: Track, track: Track) {
       source.artist.split(';').slice(1).map(words).join(';') ===
         track.artist.split(';').slice(1).map(words).join(';'))
   return {
-    ...compare(a, aligned ? { ...b, credits: a.credits } : b, false),
+    ...compare(a, b, false),
     creditsAgree,
     recording: a.isrc && a.recordingKey === b.recordingKey ? b.recordingKey : null,
   }

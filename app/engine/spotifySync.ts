@@ -1,4 +1,5 @@
-import { checkWrite, writeResult, report } from './operations'
+import { pauseSearch } from './searchGate'
+import { checkWrite, writeResult, report, retryDelay } from './operations'
 import { z } from 'zod'
 import { rankReleases } from './releases'
 import { parseTracks } from './import'
@@ -202,23 +203,32 @@ export async function spotifyMatches(
   source: Track,
   signal: AbortSignal,
   conserve = false,
+  searches = new Map<string, Track[]>(),
 ): Promise<Track[]> {
   const { get } = reads(token, signal)
   const candidates = new Map<string, Track>()
   const isrc = code(source)
-  async function search(q: string) {
+  async function lookup(q: string) {
+    const cached = searches.get(q)
+    if (cached) return cached
+    const found: Track[] = []
     const params = new URLSearchParams({ q, type: 'track', limit: '10' })
     const result = await get('search?' + params)
     const tracks = searchResults.safeParse(result.tracks)
     if (!tracks.success) throw Error('Spotify returned incomplete search results.')
     for (const raw of tracks.data.items) {
       const parsed = searchTrack.safeParse(raw)
-      if (!parsed.success || candidates.has(parsed.data.id)) continue
+      if (!parsed.success) continue
       const [track] = parseTracks(JSON.stringify([parsed.data]))
-      if (
-        !track ||
-        (!track.available && !(source.explicit === null && track.explicit === true && code(track) === isrc))
-      )
+      if (track) found.push(track)
+    }
+    searches.set(q, found)
+    return found
+  }
+  async function search(q: string) {
+    for (const track of await lookup(q)) {
+      if (candidates.has(track.id)) continue
+      if (!track.available && !(source.explicit === null && track.explicit === true && code(track) === isrc))
         continue
       candidates.set(track.id, track)
     }
@@ -239,6 +249,17 @@ export async function spotifyMatches(
   if (source.explicit !== null && !exact && title && artist)
     await search('track:' + title + ' artist:' + artist)
   return [...candidates.values()]
+}
+
+async function shareWritePause(signal: AbortSignal, response: Response) {
+  const delay = retryDelay(response, 30000)
+  if (delay <= 0) return
+  try {
+    await pauseSearch(signal, delay)
+  } catch {
+    // Keep the original write failure and the cooldown already recorded in this tab.
+    report('Local', 'write', 'invalid')
+  }
 }
 
 // POSTs cannot be safely retried. A timeout may leave an already-committed change.
@@ -275,8 +296,10 @@ async function post(
       throw Error('Spotify denied the playlist permission. Reconnect and preview again.')
     throw Error('Spotify refused this playlist write (403). Check account access and playlist permissions.')
   }
-  if (response.status === 429)
+  if (response.status === 429) {
+    await shareWritePause(signal, response)
     throw Error('Spotify limited writes. Wait and refresh the playlist before trying again.')
+  }
   if (!response.ok) throw Error(uncertain)
   return response
 }
@@ -334,6 +357,7 @@ async function publishDetails(
       throw Error(failure)
     })
     writeResult('Spotify', response)
+    if (response.status === 429) await shareWritePause(signal, response)
     if (!response.ok) throw Error(failure)
   }
   if (edits.description) {

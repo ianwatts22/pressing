@@ -7,6 +7,7 @@ import {
   isCompilation,
   compareCatalogRelease,
   featureMarker,
+  featureCredits,
   sameFeature,
   songCredits,
 } from './matcher'
@@ -68,6 +69,23 @@ const artistKey = (value: string) =>
     .filter(Boolean)
     .join(';')
 
+function creditIssue(source: Track, target: Track) {
+  const a = songCredits(source)
+  const b = songCredits(target)
+  const leads = [source, target].map((t) => artistKey(t.artist.split(featureMarker)[0]!).split(';')[0])
+  if (leads[0] !== leads[1]) return 'Lead artist differs'
+  if (a.title !== b.title) return 'Title and track credits differ'
+  const left = featureCredits(source, true)
+  const right = featureCredits(target, true)
+  if (left.declared !== right.declared) {
+    const guests = (left.declared || right.declared).split(';')
+    const other = left.declared ? right : left
+    if (other.declared || !guests.every((name) => other.others.includes(name)))
+      return 'Featured artist credits differ'
+  }
+  return 'Collaborator credits differ'
+}
+
 function issue(source: Track, t: Track) {
   if (!t.available || !source.available) return 'Unavailable recording'
   if (t.explicit !== (source.explicit ?? false)) return 'Rating mismatch'
@@ -76,7 +94,7 @@ function issue(source: Track, t: Track) {
   const sameArtists = !!artistKey(source.artist) && artistKey(source.artist) === artistKey(t.artist)
   const sameTitle = !!words(source.title) && words(source.title) === words(t.title)
   if ((!sameArtists || !sameTitle) && (isCompilation(source) || !sameFeature(source, t)))
-    return sameArtists ? 'Title or version differs' : 'Track credits differ'
+    return sameArtists ? 'Title or version differs' : creditIssue(source, t)
   if (words(source.version) !== words(t.version)) return 'Title or version differs'
   if (!releaseTitle(t.album) || !artistKey(t.albumArtist)) return 'Missing release metadata'
   if (isCompilation(source)) {
@@ -202,6 +220,8 @@ export async function matchNewTracks(
   const titles = new Set(spotify.tracks.map(titleKey))
   const pending = tracks.filter((t) => !previous?.has(t.id))
   const changes: Change[] = []
+  // One run, one account. Reuse search results, never another edition's decision.
+  const searches = new Map<string, Track[]>()
   for (const source of pending) {
     signal.throwIfAborted()
     const key = code(source)
@@ -235,7 +255,7 @@ export async function matchNewTracks(
     }
     let candidates: Track[]
     try {
-      candidates = await spotifyMatches(token, source, signal, options?.conserve)
+      candidates = await spotifyMatches(token, source, signal, options?.conserve, searches)
     } catch (error) {
       if (!(error instanceof SearchPaused && error.reason === 'budget' && options?.pausePreview)) throw error
       options.pausePreview(error.until)

@@ -36,6 +36,7 @@ type State = {
   added: number
   outcome: string
   retryAt: number
+  spotifyPauseUntil?: number
   budgetResetAt?: number
   recoveryAt?: number
   recentRuns?: SyncDiagnostics[]
@@ -123,13 +124,15 @@ export function DailySync({
     )?.[1]
   const blocked = !!(busy || working || state?.running)
   const budgetUntil = state?.budgetResetAt ?? 0
+  const retryAt = Math.max(state?.retryAt ?? 0, state?.spotifyPauseUntil ?? 0)
   const limited = budgetUntil > Date.now()
   useEffect(() => {
-    if (compact && state !== undefined)
-      compact(state ? { target: state.target, retryAt: state.retryAt } : null)
-  }, [compact, state])
+    if (compact && state !== undefined) compact(state ? { target: state.target, retryAt } : null)
+  }, [compact, state, retryAt])
   const last = state?.recentRuns?.[0]
-  const incident = last?.incidents.find((i) => !i.retry && i.at + i.delayMs === state?.retryAt)
+  const incident = last?.incidents.find(
+    (i) => !i.retry && i.delayMs > 0 && i.at + i.delayMs === state?.retryAt,
+  )
   const next = new Date()
   next.setUTCHours(16, 0, 0, 0)
   if (next.getTime() <= Date.now()) next.setUTCDate(next.getUTCDate() + 1)
@@ -143,11 +146,12 @@ export function DailySync({
         clearTimeout(timer)
         show(result)
         const now = Date.now()
+        const resets = [result?.retryAt, result?.budgetResetAt, result?.spotifyPauseUntil].filter(
+          (at) => at > now,
+        )
+        if (result?.recoveryAt) resets.push(Math.max(now + 4900, result.recoveryAt + 900))
         if (result?.running) timer = setTimeout(poll, 2500)
-        else if (result?.recoveryAt)
-          timer = setTimeout(poll, Math.max(5000, Math.min(86400000, result.recoveryAt - Date.now() + 1000)))
-        else if (result?.retryAt > now || result?.budgetResetAt > now) {
-          const resets = [result.retryAt, result.budgetResetAt].filter((at) => at > now)
+        else if (resets.length) {
           timer = setTimeout(poll, Math.min(86400000, Math.min(...resets) - now + 100))
         } else if (result?.enabled) {
           const nextRun = new Date()
@@ -251,7 +255,7 @@ export function DailySync({
   }
   const syncButton = state?.enabled && !state.pending && (
     <button
-      disabled={blocked || limited || state.retryAt > Date.now() || !!state.recoveryAt}
+      disabled={blocked || limited || retryAt > Date.now() || !!state.recoveryAt}
       onClick={() => void act('sync')}
     >
       <RefreshCw size={16} /> Sync now
@@ -266,7 +270,7 @@ export function DailySync({
       !state.pending &&
       !state.recoveryAt &&
       !limited &&
-      !(state.retryAt > Date.now())
+      !(retryAt > Date.now())
     return (
       <section className="dailyCard" aria-label="Daily sync">
         <div className="dailyCardTop">
@@ -306,7 +310,7 @@ export function DailySync({
             )}
             {nextCheck && <p>Next check {when(next.getTime())}</p>}
             {!state.recoveryAt && budgetMessage}
-            {!state.recoveryAt && state.retryAt > Date.now() && <p>Earliest retry {when(state.retryAt)}.</p>}
+            {!state.recoveryAt && retryAt > Date.now() && <p>Earliest retry {when(retryAt)}.</p>}
             {state.recoveryAt && <p>Retry scheduled for {when(state.recoveryAt)}.</p>}
             {!state.pending &&
               !state.running &&
@@ -426,8 +430,11 @@ export function DailySync({
               ) : (
                 'Provider details unavailable for this run. '
               )}
-              Earliest retry {when(state.retryAt)}
+              Run cooldown until {when(state.retryAt)}
             </p>
+          )}
+          {retryAt > Date.now() && retryAt > state.retryAt && (
+            <p>Shared Spotify pause · Earliest retry {when(retryAt)}</p>
           )}
           {last && (
             <details>

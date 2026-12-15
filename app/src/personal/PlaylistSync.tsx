@@ -52,10 +52,11 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
     const task = new AbortController()
     controller.current = task
     const signal = task.signal
-    governSearch(signal, {
+    const gate: Parameters<typeof governSearch>[1] = {
       claim: () => dailyCommand('search'),
       block: (ms) => dailyCommand('searchPause', { delay: String(ms) }),
-    })
+    }
+    governSearch(signal, gate)
     let lease: string | undefined
     setActive(true)
     fail('')
@@ -128,6 +129,7 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
           )
       }
       const deadline = lease ? AbortSignal.any([signal, AbortSignal.timeout(5 * 60 * 1000)]) : signal
+      if (lease) governSearch(deadline, gate)
       const next = await applyPlaylistSync(access, result, deadline, { description, cover })
       signal.throwIfAborted()
       report('Spotify', mode === 'poll' ? 'background' : 'verify', 'complete')

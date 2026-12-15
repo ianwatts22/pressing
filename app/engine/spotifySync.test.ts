@@ -1,3 +1,4 @@
+import { matchNewTracks } from './sync'
 import { governSearch } from './searchGate'
 import { afterEach, expect, it, vi } from 'vitest'
 import { parseTracks } from './import'
@@ -414,3 +415,82 @@ it('never issues a GET when coordination fails', async () => {
   await expect(spotifyMatches('fixture', song(1), attempt)).rejects.toThrow()
   expect(calls).toHaveLength(0)
 })
+
+it('shares a Spotify profile throttle with the search gate without using a search', async () => {
+  const { calls } = mock(new Response(null, { status: 429, headers: { 'Retry-After': '95' } }))
+  const attempt = signal()
+  const block = vi.fn(async (_ms: number) => {})
+  const claim = vi.fn(async () => ({ ok: true as const }))
+  governSearch(attempt, { block, claim })
+  await expect(spotifySnapshot('fixture', attempt, 'evening')).rejects.toThrow()
+  expect(calls.map((c) => c.path)).toEqual(['/v1/me'])
+  expect(block).toHaveBeenCalledWith(95000)
+  expect(claim).not.toHaveBeenCalled()
+})
+
+it('uses one request for repeated recording codes but rechecks the edition on every row and run', async () => {
+  const result = { tracks: { items: [{ ...raw(1), explicit: false }] } }
+  const { calls } = mock(result, result)
+  const songs = [
+    { ...song(1), id: 'single', explicit: null, album: 'Other' },
+    { ...song(1), id: 'album', explicit: null },
+  ]
+  const run = () => matchNewTracks(songs, existing, 'fixture', signal())
+  expect((await run()).map((c) => c.status)).toEqual(['review', 'add'])
+  expect(calls).toHaveLength(1)
+  await run()
+  expect(calls).toHaveLength(2)
+})
+it('reuses empty searches only within the same run and keeps distinct fallback queries', async () => {
+  const miss = { tracks: { items: [] } }
+  const { calls } = mock(miss, miss, miss)
+  const rows = await matchNewTracks(
+    [song(1), song(1), { ...song(1), title: 'Other' }],
+    existing,
+    'fixture',
+    signal(),
+  )
+  expect(rows.map((c) => c.status)).toEqual(['review', 'review', 'review'])
+  expect(calls.map((c) => c.params.get('q'))).toEqual([
+    'isrc:USAAA0000001',
+    'track:song 1 artist:artist',
+    'track:other artist:artist',
+  ])
+})
+
+it('shares a rejected write cooldown without attempting another append', async () => {
+  const { posts } = mock(
+    me,
+    listed,
+    page([]),
+    new Response(null, { status: 429, headers: { 'Retry-After': '72' } }),
+  )
+  const attempt = signal()
+  const block = vi.fn(async (_ms: number) => {})
+  governSearch(attempt, { claim: async () => ({ ok: true }), block })
+  await expect(appendPlaylistSync('fixture', existing, [song(2)], attempt)).rejects.toThrow(/limited writes/)
+  expect(posts()).toHaveLength(1)
+  expect(block).toHaveBeenCalledWith(72000)
+})
+
+it.each(['0', '90'])(
+  'keeps the Spotify failure when sharing a %s second pause is unnecessary or fails',
+  async (value) => {
+    const { posts } = mock(
+      me,
+      listed,
+      page([]),
+      new Response(null, { status: 429, headers: { 'Retry-After': value } }),
+    )
+    const attempt = signal()
+    const block = vi.fn(async () => {
+      throw Error('offline')
+    })
+    governSearch(attempt, { claim: async () => ({ ok: true }), block })
+    await expect(appendPlaylistSync('fixture', existing, [song(2)], attempt)).rejects.toThrow(
+      /limited writes/,
+    )
+    expect(posts()).toHaveLength(1)
+    expect(block).toHaveBeenCalledTimes(value === '0' ? 0 : 1)
+  },
+)

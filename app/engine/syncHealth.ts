@@ -3,6 +3,7 @@ type Status = {
   pending: boolean
   outcome: string
   enabled: boolean
+  spotifyPauseUntil?: number
   recoveryAt?: number
   coverage?: { apple: number; matched: number; planned: number; at: number; spotify: number }
 }
@@ -28,7 +29,7 @@ export function syncSummary(
     enabled: state.enabled,
     phase: state.running ? 'checking' : state.pending ? 'unconfirmed' : state.outcome,
     checkedAt: state.checkedAt,
-    retryAt: Math.max(state.retryAt, state.budgetResetAt ?? 0) || null,
+    retryAt: Math.max(state.retryAt, state.budgetResetAt ?? 0, state.spotifyPauseUntil ?? 0) || null,
     recoveryAt: state.recoveryAt ?? null,
     lastComparison:
       c && gaps ? { at: c.at, apple: c.apple, spotify: c.spotify, matched: c.matched, ...gaps } : null,

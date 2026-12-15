@@ -4,7 +4,7 @@ import { coverage, reconcile, plan, syncRun } from './dialData'
 import { v } from 'convex/values'
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from './_generated/server'
 import { internal } from './_generated/api'
-import { searchBatchReadyAt } from './searchBudget'
+import { searchBatchReadyAt, spotifyCooldown } from './searchBudget'
 
 // One private subscription for the personal launcher. No public functions.
 const current = (ctx: QueryCtx) => ctx.db.query('dailySync').unique()
@@ -27,6 +27,7 @@ export const status = internalQuery({
       running: v.boolean(),
       pending: v.boolean(),
       retryAt: v.number(),
+      spotifyPauseUntil: v.number(),
       budgetResetAt: v.optional(v.number()),
       recoveryAt: v.optional(v.number()),
       checkedAt: v.number(),
@@ -49,6 +50,7 @@ export const status = internalQuery({
       running,
       pending,
       retryAt,
+      spotifyPauseUntil: await spotifyCooldown(ctx),
       budgetResetAt: row.budgetResetAt,
       recoveryAt: row.recoveryAt,
       checkedAt,
@@ -260,7 +262,7 @@ export const request = internalMutation({
         return 'cooldown'
       }
     }
-    if (row.retryAt > now) return 'cooldown'
+    if (row.retryAt > now || (await spotifyCooldown(ctx)) > now) return 'cooldown'
     if ((row.budgetResetAt ?? 0) > now && !repair?.apply) return 'budget'
     if (!manual && now - row.checkedAt < 30 * 60 * 1000) return 'recent'
     const generation = row.generation + 1

@@ -131,8 +131,7 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
         cooldown(name, delay)
         incident?.(response, quota ? 'quota' : 'rate_limit', delay, !exhausted)
         report(name, phase, quota ? 'quota' : 'rate_limit', delay, !exhausted)
-        if (signal && name === 'Spotify' && endpoint === 'search' && delay > 0)
-          await pauseSearch(signal, delay)
+        if (signal && name === 'Spotify' && delay > 0) await pauseSearch(signal, delay)
       }
     } finally {
       const next = queue.shift()
