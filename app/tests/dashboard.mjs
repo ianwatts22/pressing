@@ -1,6 +1,7 @@
 // Run after building the private UI. All requests, including OAuth, are fulfilled in memory.
 import { chromium, expect } from '@playwright/test'
 import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
 
 const dir = process.argv[2] || 'dist/personal'
 const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH })
@@ -13,6 +14,16 @@ try {
   let cooldown = false
   let validatedEvents = 0
   let syncs = 0
+  const videoId = 'abcdefghij2'
+  const revision = 'a'.repeat(64)
+  const expiresAt = Date.now() + 3600000
+  const checks = [{ start: 101, end: 342, reason: 'conflict', exclude: [118, 140] }]
+  const manualUrl = 'https://example.org/set/echo?mix=1&rev=3#f'
+  let expiryLoads = 0
+  const sourceUrl = 'https://setlist.id/tracklist/youtube/' + videoId
+  const otherUrl = 'https://dancefloor.fm/en/set/' + videoId
+  const reports = []
+  const states = ['candidate', 'conflict', 'supported', 'reported', 'unresolved', 'corroborated']
   const scope = 'user-library-read playlist-read-private'
   const data = {
     '/v1/me/playlists': {
@@ -84,8 +95,93 @@ try {
       validatedEvents++
       return ok({ status: 1 })
     }
+    if (url.hostname === 'ryser.id' && path === '/api/public/tracklist') {
+      const link = url.searchParams.get('url')
+      if (link === 'https://www.youtube.com/watch?v=abcdefghij5') return ok({ found: false })
+      expect(link).toBe('https://www.youtube.com/watch?v=abcdefghij4')
+      return ok({
+        found: true,
+        run_id: '64a2e138-4520-43f4-91e7-198b5c216ee9',
+        tracks: [{ start: 0, artist: 'Rider', title: 'Early' }],
+      })
+    }
     if (url.origin === base) {
+      if (path === '/set-report') {
+        reports.push({
+          body: request.postData(),
+          method: request.method(),
+          type: request.headers()['content-type'],
+          mode: request.headers()['x-audit'],
+        })
+        return ok({ ok: reports.length > 1 })
+      }
       if (path === '/video-credits') {
+        const id = request.postData()
+        if (id === 'abcdefghij4' || id === 'abcdefghij5' || id === 'abcdefghij6') {
+          const timed = id === 'abcdefghij6'
+          if (timed) expiryLoads++
+          return ok({
+            status: timed ? 'description' : 'empty',
+            title: 'References',
+            ...(timed ? { text: '00:00 Name - Early' } : {}),
+            evidence: {
+              videoId: id,
+              revision,
+              checks,
+              cached: false,
+              discovery: 'available',
+              expiresAt: timed && expiryLoads === 1 ? Date.now() - 5000 : expiresAt,
+              links: [{ url: manualUrl, title: 'Publisher' }],
+              verdicts: [{ start: 0, state: 'supported' }],
+            },
+          })
+        }
+        if (request.postData() === 'abcdefghij3')
+          return ok({
+            status: 'discovery',
+            title: 'Unlinked set',
+            text: '00:00 Name - Song',
+            evidence: {
+              videoId: 'abcdefghij3',
+              revision,
+              checks: [],
+              cached: false,
+              discovery: 'unavailable',
+              links: [
+                { url: 'http://example.invalid/', title: 'Omitted source' },
+                { url: otherUrl, title: 'Separate source' },
+              ],
+              verdicts: [],
+            },
+          })
+        if (request.postData() === videoId)
+          return ok({
+            status: 'discovery',
+            title: 'Night radio',
+            text: '00:00 First - Track A\n01:41 Other - Track B\n05:42 Day - Track C\n09:00 Place - Track D\n11:00 ID - ID\n13:00 Third - Closing',
+            evidence: {
+              videoId,
+              revision,
+              checks,
+              expiresAt,
+              cached: true,
+              discovery: 'available',
+              links: [
+                { url: sourceUrl, title: 'Tracklist <em>one</em>' },
+                { url: otherUrl, title: 'Second source' },
+                { url: 'http://example.invalid/', title: 'Omitted source' },
+                { url: 'data:text/plain,hello', title: 'Omitted source' },
+                { url: 'https://user@example.invalid', title: 'Omitted source' },
+              ],
+              verdicts: [0, 101, 342, 540, 660, 780].map((start, i) => ({
+                start,
+                state: i === 1 && reports.length === 2 ? 'reported' : states[i],
+                ...(i === 4 ? { audioLead: 'Moonlight – Night <i>mix</i>' } : {}),
+                ...(i === 1 ? { suggestion: 'Alternate title', url: otherUrl } : {}),
+                ...(i === 2 ? { suggestion: 'No source', url: 'https://else.example/' } : {}),
+              })),
+            },
+          })
         expect(request.postData()).toBe('abcdefghijk')
         return ok({
           status: 'comment',
@@ -218,6 +314,96 @@ try {
   expect(hints).not.toContain('First')
   if (process.env.SCREEN_DIR)
     await page.screenshot({ path: join(process.env.SCREEN_DIR, 'credits.png'), fullPage: true })
+  await expect(page.locator('.setEvidence')).toHaveCount(0)
+  await page.locator('#setLink').fill('https://youtu.be/' + videoId)
+  await button('Find tracks').click()
+  await expect(page.getByRole('link', { name: /External tracklist · Unverified/ })).toHaveAttribute(
+    'href',
+    sourceUrl,
+  )
+  await expect(page.locator('ol li .cueVerdict')).toHaveText([
+    'Possible match',
+    'Sources disagree',
+    'Audio supports match',
+    'Mismatch reported',
+    'Unresolved',
+    'Tracklists agree',
+  ])
+  await expect(page.getByText('Audio lead · Moonlight – Night <i>mix</i>')).toBeVisible()
+  await expect(page.locator('ol li i')).toHaveCount(0)
+  const lead = page.getByRole('link', { name: 'Alternate title' })
+  await expect(lead).toHaveAttribute('href', otherUrl)
+  await expect(lead).toHaveAttribute('rel', 'noreferrer')
+  await expect(page.getByText('No source', { exact: true })).toHaveCount(0)
+  await page.getByText('2 sources · Cached').click()
+  await expect(page.locator('.setEvidence details a')).toHaveCount(2)
+  await expect(page.locator('.setEvidence em')).toHaveCount(0)
+  await expect(page.locator('.setEvidence details a').first()).toContainText('Tracklist <em>one</em>')
+  await expect(page.locator('.setEvidence details a').first()).toHaveAttribute('rel', 'noreferrer')
+  await expect(page.getByText(/Plan expires/)).toBeVisible()
+  const downloaded = page.waitForEvent('download')
+  await page.locator('.scanPlan').click()
+  const plan = await downloaded
+  expect(plan.suggestedFilename()).toBe('scan-' + videoId + '.json')
+  expect(JSON.parse(await readFile(await plan.path(), 'utf8'))).toEqual({
+    videoId,
+    revision,
+    checks,
+    expiresAt,
+  })
+  expect(reports).toEqual([])
+  const cue = page.locator('ol li').nth(1)
+  if (process.env.SCREEN_DIR)
+    await page.screenshot({ path: join(process.env.SCREEN_DIR, 'verification.png'), fullPage: true })
+  await cue.getByText('Report mismatch').click()
+  await expect(cue.getByRole('alert')).toContainText('Couldn’t save')
+  await cue.getByText('Report mismatch').click()
+  await expect(cue).toContainText('Mismatch reported')
+  await expect(cue.getByText('Report mismatch')).toHaveCount(0)
+  await expect(page.locator('.scanPlan')).toHaveCount(0)
+  await button('Refresh checks').click()
+  await expect(page.locator('.scanPlan')).toBeVisible()
+  await expect(cue).toContainText('Mismatch reported')
+  expect(reports).toEqual(
+    Array(2).fill({
+      body: JSON.stringify({ videoId, revision, start: 101 }),
+      method: 'POST',
+      type: 'text/plain',
+      mode: 'local',
+    }),
+  )
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.locator('#setLink').fill('https://youtu.be/abcdefghij3')
+  await button('Find tracks').click()
+  await expect(page.getByText('Source search unavailable')).toBeVisible()
+  await expect(page.getByText('External tracklist · Unverified')).toBeVisible()
+  await expect(page.getByRole('link', { name: /External tracklist/ })).toHaveCount(0)
+  await expect(page.locator('.scanPlan')).toHaveCount(0)
+  await expect(page.locator('.cueVerdict')).toHaveCount(0)
+  for (const id of ['abcdefghij4', 'abcdefghij5']) {
+    await page.locator('#setLink').fill('https://youtu.be/' + id)
+    await button('Find tracks').click()
+    await page.getByText('Review 1 source manually').click()
+    const publisher = page.getByRole('link', { name: /Publisher/ })
+    await expect(publisher).toHaveAttribute('href', manualUrl)
+    await expect(publisher).toHaveAttribute('rel', 'noreferrer')
+    await expect(page.locator('ol li')).toHaveCount(id === 'abcdefghij4' ? 1 : 0)
+    await expect(page.locator('.cueVerdict, .scanPlan, .reportMismatch')).toHaveCount(0)
+  }
+  await page.clock.install({ time: new Date(expiresAt - 60000) })
+  await page.locator('#setLink').fill('https://youtu.be/abcdefghij6')
+  await button('Find tracks').click()
+  await expect(page.getByText(/Checks expired/)).toBeVisible()
+  await expect(page.locator('.scanPlan, .reportMismatch')).toHaveCount(0)
+  await button('Refresh checks').click()
+  await expect(page.locator('.scanPlan')).toBeVisible()
+  await page.clock.fastForward(61000)
+  await expect(button('Refresh checks')).toBeVisible()
+  await expect(page.locator('.scanPlan, .reportMismatch')).toHaveCount(0)
+  expect(expiryLoads).toBe(2)
+  await page.locator('#setLink').fill('')
+  await expect(page.locator('.setEvidence')).toHaveCount(0)
+  expect(unexpected).toEqual([])
   console.log('Private dashboard verified with synthetic playlists')
 } finally {
   await browser.close()

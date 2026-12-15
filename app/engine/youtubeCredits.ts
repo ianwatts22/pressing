@@ -1,7 +1,10 @@
 import { normalizeLayer, previewDjSet } from './djTracklist'
 
 export type VideoCredits = {
-  status: 'description' | 'comment' | 'empty' | 'unavailable' | 'commentsUnavailable' | 'notPublic'
+  status:
+    'description' | 'comment' | 'empty' | 'discovery' | 'unavailable' | 'commentsUnavailable' | 'notPublic'
+  duration?: number
+  evidence?: import('./setEvidence').Evidence
   title?: string
   text?: string
   commentId?: string
@@ -46,5 +49,8 @@ export function timestampedCredits(raw: string) {
 
 // Publishers often append a store URL after each credit. Never return or follow it.
 function stripStoreLink(value: string) {
-  return value.trim().replace(/\s+(?:[-–—|]\s+)?https?:\/\/\S+$/i, '').trim()
+  return value
+    .trim()
+    .replace(/\s+(?:[-–—|]\s+)?https?:\/\/\S+$/i, '')
+    .trim()
 }

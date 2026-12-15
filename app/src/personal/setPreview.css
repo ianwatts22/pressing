@@ -93,3 +93,86 @@
     flex: auto;
   }
 }
+
+.setEvidence {
+  margin: 15px 0;
+  border-block: 1px solid var(--edge);
+  padding: 12px 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+.setEvidence > div {
+  min-width: 0;
+}
+.setEvidence details {
+  border: 0;
+  padding: 0;
+}
+.setEvidence summary {
+  font-size: 14px;
+}
+.setEvidence details a {
+  display: block;
+  margin: 12px 0 0;
+  text-decoration: none;
+}
+.setEvidence details a:hover {
+  text-decoration: underline;
+}
+.setEvidence .scanPlan {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.setEvidence small {
+  margin-top: 2px;
+}
+.setPreview .cueVerdict {
+  font-size: 12px;
+  font-weight: 560;
+}
+.setPreview .cueVerdict[data-state='conflict'] {
+  color: #963711;
+}
+.setPreview .cueVerdict[data-state='corroborated'] {
+  color: var(--green);
+}
+@media (max-width: 360px) {
+  .setEvidence {
+    flex-direction: column;
+  }
+}
+.setPreview li button.reportMismatch {
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 0;
+  font-size: 12px;
+  min-height: 32px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.setPreview li button.reportMismatch:hover {
+  color: #963711;
+}
+
+@media (max-width: 520px) {
+  .setPreview li:has(.copyLink) {
+    grid-template-columns: 55px minmax(0, 1fr) auto;
+  }
+  .setPreview li .copyLink {
+    grid-column: 3;
+    min-width: 44px;
+  }
+  .setPreview .copyLink span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+}

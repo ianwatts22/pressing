@@ -5,10 +5,10 @@ import { resolve } from 'node:path'
 import { parseArgs, promisify } from 'node:util'
 
 const exec = promisify(execFile)
-const seconds = 10
+export const seconds = 10
 const sampleRate = 16000
 const pcmBytes = seconds * sampleRate * 2
-const localOnly = [
+export const localOnly = [
   '-v',
   'error',
   '-protocol_whitelist',
@@ -176,12 +176,16 @@ export async function run(args, env, request = fetch) {
   }
   const summary = { duration, ...strategy, windowSeconds: seconds, maxRequests: offsets.length }
   if (!values.send) return { ...summary, mode: 'preview', offsets }
-  if (budget < offsets.length) {
+  const windows = await Array.fromAsync(identifyWindows(file, offsets, budget, env, request))
+  return { ...summary, mode: 'recognition', ...summarize(windows) }
+}
+
+export async function* identifyWindows(file, offsets, budget, env, request) {
+  if (!Number.isSafeInteger(budget) || budget < offsets.length) {
     throw Error(`This scan needs a budget of at least ${offsets.length}. No clips sent.`)
   }
   const url = endpoint(env.PRESSING_SCAN_URL)
   if (!env.PRESSING_SCAN_TOKEN) throw Error('Missing PRESSING_SCAN_TOKEN.')
-  const windows = []
   for (const offsetSeconds of offsets) {
     const body = await clipAt(file, offsetSeconds)
     const response = await request(url, {
@@ -197,9 +201,8 @@ export async function run(args, env, request = fetch) {
       )
     const { cached, candidates } = await response.json()
     if (!Array.isArray(candidates)) throw Error('Unexpected recognition response.')
-    windows.push({ offsetSeconds, cached, candidates })
+    yield { offsetSeconds, cached, candidates }
   }
-  return { ...summary, mode: 'recognition', ...summarize(windows) }
 }
 
 if (import.meta.main) {

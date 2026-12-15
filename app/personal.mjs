@@ -187,6 +187,35 @@ createServer(async (req, res) => {
 </script>`)
     }
     if (path === '/daily') return await daily(req, res)
+    if (path === '/set-report') {
+      if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
+        return end(403)
+      let body = ''
+      for await (const chunk of req) {
+        body += chunk
+        if (body.length > 320) return end(413)
+      }
+      let data
+      try {
+        data = JSON.parse(body)
+      } catch {
+        return end(400)
+      }
+      if (
+        typeof data?.videoId !== 'string' ||
+        !/^[\w-]{11}$/.test(data.videoId) ||
+        typeof data.revision !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(data.revision) ||
+        !Number.isSafeInteger(data.start)
+      )
+        return end(400)
+      const result = await runPrivate('djData:report', {
+        videoId: data.videoId,
+        revision: data.revision,
+        start: data.start,
+      })
+      return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
+    }
     if (path === '/video-credits') {
       if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-audit'] !== 'local')
         return end(403)
@@ -196,7 +225,7 @@ createServer(async (req, res) => {
         if (videoId.length > 11) return end(413)
       }
       if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return end(400)
-      const result = await runPrivate('youtube:credits', { videoId })
+      const result = JSON.parse(await runPrivate('dj:lookup', { videoId }))
       return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result))
     }
     if (path === '/catalog') {

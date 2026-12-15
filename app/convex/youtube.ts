@@ -2,11 +2,12 @@
 import { v } from 'convex/values'
 import { z } from 'zod'
 import { internalAction } from './_generated/server'
-import { timestampedCredits, type VideoCredits } from '../engine/youtubeCredits'
+import { timestampedCredits } from '../engine/youtubeCredits'
 
 const video = z.object({
   items: z.array(
     z.object({
+      contentDetails: z.object({ duration: z.string() }).optional(),
       status: z.object({ privacyStatus: z.string() }),
       snippet: z.object({ title: z.string(), description: z.string() }),
     }),
@@ -32,11 +33,21 @@ export const credits = internalAction({
       v.literal('commentsUnavailable'),
       v.literal('notPublic'),
     ),
+    duration: v.optional(v.number()),
     title: v.optional(v.string()),
     text: v.optional(v.string()),
     commentId: v.optional(v.string()),
   }),
-  handler: async (_, { videoId }): Promise<VideoCredits> => {
+  handler: async (
+    _,
+    { videoId },
+  ): Promise<{
+    status: 'comment' | 'description' | 'empty' | 'unavailable' | 'notPublic' | 'commentsUnavailable'
+    title?: string
+    text?: string
+    commentId?: string
+    duration?: number
+  }> => {
     const key = process.env.YOUTUBE_API_KEY
     if (!key || !/^[\w-]{11}$/.test(videoId)) return { status: 'unavailable' }
     async function read(endpoint: string, params: Record<string, string>) {
@@ -52,18 +63,21 @@ export const credits = internalAction({
       return response.json()
     }
     let title: string | undefined
+    let duration = 0
     try {
       const entry = video.parse(
         await read('videos', {
           id: videoId,
-          part: 'snippet,status',
-          fields: 'items(status/privacyStatus,snippet(title,description))',
+          part: 'snippet,status,contentDetails',
+          fields: 'items(status/privacyStatus,contentDetails/duration,snippet(title,description))',
         }),
       ).items[0]
       if (!entry || entry.status.privacyStatus !== 'public') return { status: 'notPublic' }
       title = entry.snippet.title
+      const d = entry.contentDetails?.duration.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/)
+      if (d) duration = Number(d[1] || 0) * 3600 + Number(d[2] || 0) * 60 + Number(d[3] || 0)
       const description = timestampedCredits(entry.snippet.description)
-      if (description) return { status: 'description', title, text: description.text }
+      if (description) return { status: 'description', title, duration, text: description.text }
       const page = z.object({ items: z.array(z.unknown()) }).parse(
         await read('commentThreads', {
           videoId,
@@ -82,10 +96,10 @@ export const credits = internalAction({
         if (list && (!best || list.known > best.known)) best = { ...list, id: row.id }
       }
       return best
-        ? { status: 'comment', title, text: best.text, commentId: best.id }
-        : { status: 'empty', title }
+        ? { status: 'comment', title, duration, text: best.text, commentId: best.id }
+        : { status: 'empty', title, duration }
     } catch {
-      return title ? { status: 'commentsUnavailable', title } : { status: 'unavailable' }
+      return title ? { status: 'commentsUnavailable', title, duration } : { status: 'unavailable' }
     }
   },
 })
