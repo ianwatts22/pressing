@@ -1,4 +1,5 @@
 import limiter from '@convex-dev/rate-limiter/test'
+import { searchBatchReadyAt } from '../convex/searchBudget'
 import { startingPlaylist } from '../engine/sync'
 import { it, expect, vi, afterEach } from 'vitest'
 import { convexTest } from 'convex-test'
@@ -44,6 +45,7 @@ async function setup(initial = ['11']) {
     explicit: true,
     rotations: 0,
   }
+  const recordingCode = (id: string) => 'USAAA2400' + id.padStart(3, '0')
   const apple = (id: string) => ({
     id,
     type: 'songs',
@@ -55,7 +57,7 @@ async function setup(initial = ['11']) {
       artistName: 'Joy',
       name: 'Hello ' + id,
       albumName: 'Seasons',
-      isrc: 'USAAA24000' + id,
+      isrc: recordingCode(id),
       durationInMillis: 200000,
       contentRating: 'explicit',
     },
@@ -66,7 +68,7 @@ async function setup(initial = ['11']) {
     type: 'track',
     name: 'Hello ' + id,
     artists: [{ name: 'Joy' }],
-    external_ids: { isrc: 'USAAA24000' + id },
+    external_ids: { isrc: recordingCode(id) },
     album: { name: 'Seasons', album_type: 'album', artists: [{ name: 'Joy' }] },
     explicit: fixture.explicit,
     duration_ms: 200000,
@@ -122,7 +124,9 @@ async function setup(initial = ['11']) {
         images: [],
       })
     if (p === '/v1/search')
-      return ok({ tracks: { items: [track(fixture.bulk ? u.searchParams.get('q')!.slice(-2) : '12')] } })
+      return ok({
+        tracks: { items: [track(fixture.bulk ? String(Number(u.searchParams.get('q')!.slice(-3))) : '12')] },
+      })
     if (p === '/v1/playlists/' + target + '/items') {
       if (init.method === 'POST') {
         fixture.writes++
@@ -473,13 +477,18 @@ it('reuses the sealed preview only for the same verified pair and clears it afte
   expect(await stage()).toBeNull()
 })
 
-it('recovers only the 45 approved positions and verifies readback on a 109-entry synthetic set', async () => {
+async function recoveryFixture() {
   const ids = Array.from({ length: 109 }, (_, i) => String(i + 10))
-  const { t, fixture, status } = await setup(ids)
-  fixture.dest = ids.slice(0, 20)
+  const { t, fixture, status, request } = await setup(ids)
+  // Scatter the same workload across the playlist, including three-digit IDs.
+  const order = ids.map((_, i) => ((i * 37) % 109) + 1)
+  const present = order.slice(0, 20).sort((a, b) => a - b)
+  const positions = order.slice(20, 65).sort((a, b) => a - b)
+  const select = (list: number[]) => list.map((n) => ids[n - 1]!)
+  fixture.dest = select(present)
   fixture.bulk = true
-  const positions = ids.map((_, i) => i + 1)
-  const exclude = positions.slice(65)
+  // Two flags concern tracks already present. They must not inflate the held count.
+  const exclude = [...present.slice(0, 2), ...order.slice(65)]
   const recovery = await t.run(async (ctx) => {
     const row = (await ctx.db.query('dailySync').unique())!
     const at = Date.now() - 1000
@@ -495,26 +504,96 @@ it('recovers only the 45 approved positions and verifies readback on a 109-entry
         spotifySeconds: 4000,
         reasons: [{ label: 'Review', positions: exclude }],
       },
-      preview: { at, present: positions.slice(0, 20), positions: positions.slice(20, 65) },
+      preview: { at, present, positions },
     })
     return { at, id: row._id, attempt: 1, generation: row.generation }
   })
-  expect(
-    await t.mutation(daily.request, {
-      manual: true,
-      recovery,
-      repair: { target, expectedSize: 109, apply: true, exclude },
-    }),
-  ).toBe('queued')
-  await vi.advanceTimersByTimeAsync(65000)
-  await t.finishInProgressScheduledFunctions()
-  expect(fixture.calls.filter((x) => x === '/v1/search')).toHaveLength(45)
+  const start = async () => {
+    expect(
+      await t.mutation(daily.request, {
+        manual: true,
+        recovery,
+        repair: { target, expectedSize: 109, apply: true, exclude },
+      }),
+    ).toBe('queued')
+    await vi.advanceTimersByTimeAsync(65000)
+    await t.finishInProgressScheduledFunctions()
+  }
+  const searches = () => fixture.calls.filter((x) => x === '/v1/search').length
+  return { t, fixture, request, status, start, searches, expected: select([...present, ...positions]) }
+}
+
+it('recovers 45 scattered approved positions and confirms all 65 entries in order', async () => {
+  const { fixture, status, start, searches, expected } = await recoveryFixture()
+  await start()
+  expect(searches()).toBe(45)
   expect(fixture.writes).toBe(1)
-  expect(fixture.dest).toEqual(ids.slice(0, 65))
+  expect(fixture.dest).toEqual(expected)
   expect(await status()).toMatchObject({
     added: 45,
     held: 44,
     coverage: { matched: 65, spotify: 65, apple: 109 },
+  })
+})
+
+it('waits for enough searches to finish a repair when Spotify throttles halfway through', async () => {
+  const { t, fixture, status, start, searches, expected, request } = await recoveryFixture()
+  fixture.fault = (path) =>
+    path === '/v1/search' && searches() === 22
+      ? new Response(null, { status: 429, headers: { 'Retry-After': '3600' } })
+      : undefined
+  const before = Date.now()
+  await start()
+  const stopped = (await status())!
+  expect(stopped).toMatchObject({ outcome: 'cooldown', added: 0, pending: false })
+  expect(searches()).toBe(22)
+  expect(fixture.writes).toBe(0)
+  expect(await request()).toBe('cooldown')
+  expect(stopped.recoveryAt).toBeGreaterThanOrEqual(before + 86400000)
+  await vi.advanceTimersByTimeAsync(3600000 + 60000)
+  expect(searches()).toBe(22)
+  expect(fixture.writes).toBe(0)
+  expect(await request()).toBe('cooldown')
+  await vi.advanceTimersByTimeAsync(stopped.recoveryAt! - Date.now() + 65000)
+  await t.finishInProgressScheduledFunctions()
+  expect(searches()).toBe(67)
+  expect(fixture.dest).toEqual(expected)
+  expect(fixture.writes).toBe(1)
+  expect(await status()).toMatchObject({ outcome: 'verified', added: 45 })
+})
+
+it('does not retry a throttled recovery after it is paused', async () => {
+  const { t, fixture, status, start, searches } = await recoveryFixture()
+  fixture.fault = (path) =>
+    path === '/v1/search'
+      ? new Response(null, { status: 429, headers: { 'Retry-After': '3600' } })
+      : undefined
+  await start()
+  const stopped = (await status())!
+  const { providerUntil } = await t.query(internal.searchBudget.status, {})
+  expect(stopped.recoveryAt).toBe(Math.max(stopped.retryAt, providerUntil) + 60000)
+  await t.mutation(daily.control, { command: 'pause' })
+  await vi.advanceTimersByTimeAsync(86400000)
+  await t.finishInProgressScheduledFunctions()
+  expect(searches()).toBe(1)
+  expect(fixture.writes).toBe(0)
+})
+
+it('waits for the last necessary slot or a longer provider pause and never spends a lookup to check', async () => {
+  const { t } = await setup()
+  const day = 86400000
+  const now = Date.now()
+  const hits = [now - day, now - 3000, now - 2000, now - 1000]
+  await t.run(async (ctx) => {
+    const id = await ctx.db.insert('searchBudget', { hits, providerUntil: 0 })
+    expect(await searchBatchReadyAt(ctx, 47)).toBe(0)
+    expect(await searchBatchReadyAt(ctx, 48)).toBe(now - 3000 + day)
+    expect(await searchBatchReadyAt(ctx, 49)).toBe(now - 2000 + day)
+    expect(await searchBatchReadyAt(ctx, 50)).toBe(now - 1000 + day)
+    expect(await searchBatchReadyAt(ctx, 51)).toBeNull()
+    await ctx.db.patch(id, { providerUntil: now + day + 10000 })
+    expect(await searchBatchReadyAt(ctx, 50)).toBe(now + day + 10000)
+    expect((await ctx.db.get(id))?.hits).toEqual(hits)
   })
 })
 

@@ -4,6 +4,7 @@ import { coverage, reconcile, plan, syncRun } from './dialData'
 import { v } from 'convex/values'
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from './_generated/server'
 import { internal } from './_generated/api'
+import { searchBatchReadyAt } from './searchBudget'
 
 // One private subscription for the personal launcher. No public functions.
 const current = (ctx: QueryCtx) => ctx.db.query('dailySync').unique()
@@ -160,7 +161,10 @@ async function deferRepair(
   attempt: number,
   repair: Infer<typeof reconcile>,
 ) {
-  const at = Math.max(Date.now(), retryAt) + 60000
+  const searches = row.preview?.positions.length ?? row.coverage?.planned ?? 0
+  const readyAt = await searchBatchReadyAt(ctx, searches)
+  if (readyAt === null) return null
+  const at = Math.max(Date.now(), retryAt, readyAt) + 60000
   const recoveryJob = await ctx.scheduler.runAt(at, internal.daily.request, {
     manual: true,
     repair,
