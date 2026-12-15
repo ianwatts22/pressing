@@ -69,6 +69,15 @@ try {
     const url = new URL(request.url())
     const path = url.pathname
     const ok = (json) => route.fulfill({ json })
+    if (url.href === 'https://us.i.posthog.com/i/v0/e/' && request.method() === 'POST') {
+      const { event, properties } = request.postDataJSON()
+      expect(event).toBe('monitoring_ready')
+      expect(properties).toMatchObject({ $process_person_profile: false, $geoip_disable: true })
+      expect(JSON.stringify(properties)).not.toMatch(
+        /Night|Dawn|Morning|Bearer|playlistId|callback|127\.0\.0\.1|youtu\.be|Artist - Track/i,
+      )
+      return ok({ status: 1 })
+    }
     if (url.origin === base) {
       if (path === '/daily') {
         const { command } = request.postDataJSON()
