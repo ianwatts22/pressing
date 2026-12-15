@@ -1,6 +1,6 @@
 import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
-import { code, identity, words, isCompilation, compareCatalogRelease } from './matcher'
+import { code, identity, words, isCompilation, compareCatalogRelease, songCredits } from './matcher'
 import { appleDetails, applePlaylists, appleTracks, createReadSession } from './readers'
 import { rankReleases } from './releases'
 import { spotifySnapshot, spotifyMatches, appendPlaylistSync, type SpotifySnapshot } from './spotifySync'
@@ -49,8 +49,9 @@ async function readSource({ developer, user, name, publicId }: Access, signal: A
   return { id, tracks: result.tracks, ...details, artwork: details?.artwork || sync[0]!.artwork }
 }
 
+const featureMarker = /\s+(?:feat(?:uring)?|ft)\.?\s+/i
 const titleKey = (track: Track) =>
-  artistKey(track.artist).split(';')[0]! + '|' + words(track.title.split(/[(\[]feat\.?\s/i)[0]!)
+  artistKey(track.artist.split(featureMarker)[0]!).split(';')[0]! + '|' + songCredits(track).title
 const releaseTitle = (album: string) => words(album.replace(/\s+[-–—]\s+(single|ep)$/i, ''))
 const artistKey = (value: string) =>
   value
@@ -58,21 +59,44 @@ const artistKey = (value: string) =>
     .map(words)
     .filter(Boolean)
     .join(';')
-const matchedCredits = (a: Track, b: Track) =>
-  !!artistKey(a.artist) && artistKey(a.artist) === artistKey(b.artist)
+
+// Only an explicit feature permits moving guests between fields. Preserve
+// the lead and the boundaries of structured artist names.
+function featureCredits(track: Track) {
+  const [artists = '', ...featured] = track.artist.split(featureMarker)
+  const [lead = '', ...others] = artists.split(';')
+  const { artist, title, credits } = songCredits(
+    { artist: [lead, ...featured].join(';'), title: track.title },
+    true,
+  )
+  return { artist, title, declared: credits, others: others.map(words) }
+}
+
+function sameFeature(a: Track, b: Track) {
+  const left = featureCredits(a)
+  const right = featureCredits(b)
+  if (!left.artist || left.artist !== right.artist || !left.title || left.title !== right.title) return false
+  if (left.declared && right.declared && left.declared !== right.declared) return false
+  const names = left.declared || right.declared
+  if (!names) return false
+  const guests = names.split(';')
+  for (const side of [left, right]) {
+    if (!side.declared && !guests.every((g) => side.others.includes(g))) return false
+  }
+  const coLeads = (names: string[]) => names.filter((n) => !guests.includes(n)).join(';')
+  return coLeads(left.others) === coLeads(right.others)
+}
 
 function issue(source: Track, t: Track) {
   if (!t.available || !source.available) return 'Unavailable recording'
   if (t.explicit !== (source.explicit ?? false)) return 'Rating mismatch'
   if (isCompilation(t)) return 'Spotify compilation'
   if (!source.seconds || !t.seconds || Math.abs(t.seconds - source.seconds) > 1) return 'Duration differs'
-  if (!matchedCredits(source, t)) return 'Track credits differ'
-  if (
-    !words(source.title) ||
-    words(source.title) !== words(t.title) ||
-    words(source.version) !== words(t.version)
-  )
-    return 'Title or version differs'
+  const sameArtists = !!artistKey(source.artist) && artistKey(source.artist) === artistKey(t.artist)
+  const sameTitle = !!words(source.title) && words(source.title) === words(t.title)
+  if ((!sameArtists || !sameTitle) && (isCompilation(source) || !sameFeature(source, t)))
+    return sameArtists ? 'Title or version differs' : 'Track credits differ'
+  if (words(source.version) !== words(t.version)) return 'Title or version differs'
   if (!releaseTitle(t.album) || !artistKey(t.albumArtist)) return 'Missing release metadata'
   if (isCompilation(source)) {
     if (compareCatalogRelease(source, t).reasons.includes('Title or version differs'))
