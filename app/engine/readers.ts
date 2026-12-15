@@ -114,8 +114,9 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
             (error instanceof Error && /failed to fetch|networkerror/i.test(error.message))
           ))
             throw error
-          incident?.(null, 'network', backoff, attempt < 2)
-          report(name, phase, 'network', backoff, attempt < 2)
+          const delay = attempt < 2 ? backoff : 0
+          incident?.(null, 'network', delay, attempt < 2)
+          report(name, phase, 'network', delay, attempt < 2)
           if (attempt >= 2) throw new TemporaryFailure(failure)
           await wait(backoff, signal)
           continue

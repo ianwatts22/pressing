@@ -51,3 +51,12 @@ it('holds writes across sessions until Retry-After without blocking the other pr
   expect(map.size).toBe(0)
   expect(retryDelay(new Response(null, { headers: { 'Retry-After': 'bad' } }), 1500)).toBe(1500)
 })
+
+it('accepts seconds and HTTP dates but never treats malformed delays as past dates', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-14T18:00:00Z'))
+  const wait = (value: string) => retryDelay(new Response(null, { headers: { 'Retry-After': value } }), 1500)
+  expect(wait('Mon, 14 Dec 2026 18:00:45 GMT')).toBe(45000)
+  expect(wait('0')).toBe(0)
+  for (const bad of ['1.5', '-1', '2026-12-14', 'bad', '9'.repeat(400)]) expect(wait(bad)).toBe(1500)
+})

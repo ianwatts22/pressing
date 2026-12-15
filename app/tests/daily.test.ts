@@ -388,3 +388,17 @@ it('distinguishes fallback delays and counts a recovered retry, keeping only ten
   for (let i = 0; i < 9; i++) await run()
   expect((await run())?.recentRuns).toHaveLength(10)
 })
+
+it('records only actual delays when network retries are exhausted', async () => {
+  const { fixture, run } = await setup()
+  fixture.fault = () => {
+    throw new TypeError('network')
+  }
+  const latest = (await run())!.recentRuns[0]!
+  expect(latest.outcome).toBe('failed')
+  expect(latest.incidents.map((i) => [i.status, i.delayMs, i.retry])).toEqual([
+    [null, 500, true],
+    [null, 1000, true],
+    [null, 0, false],
+  ])
+})
