@@ -28,7 +28,7 @@ function replay(provider: DecisionProvider, winner: string, confidence = 0.98) {
     probability: value === winner ? confidence : (1 - confidence) / 2,
   }))
   const choice = { type: 'choice', choice: winner, confidence }
-  if (provider === 'openai')
+  if (provider !== 'google')
     return {
       answers: [{ ...choice, name: 'release', probabilities }],
     }
@@ -42,11 +42,10 @@ function replay(provider: DecisionProvider, winner: string, confidence = 0.98) {
   }
 }
 
-describe.each(['openai', 'google'] as const)('%s Decisions', (provider) => {
+describe.each(['openai', 'google', 'gateway'] as const)('%s Decisions', (provider) => {
   it.each(evaluationCases)('checks the offline replay for $name', async ({ input, expected }) => {
     // These are canned wire responses, not predictions or a measure of model accuracy.
-    const winner =
-      expected === 'owned' || input.candidates[0]?.id === 'reissue' ? 'release_2' : 'release_1'
+    const winner = expected === 'owned' || input.candidates[0]?.id === 'reissue' ? 'release_2' : 'release_1'
     const send = vi.fn<typeof fetch>(async () => Response.json(replay(provider, winner)))
     const result = await decideRelease(input, { provider, apiKey: mockKey, fetch: send })
     expect(send).toHaveBeenCalledTimes(expected === null ? 0 : 1)
@@ -63,10 +62,16 @@ describe.each(['openai', 'google'] as const)('%s Decisions', (provider) => {
     expect(request.candidates.map((c: { label: string }) => c.label)).toEqual(['release_1', 'release_2'])
     expect(body.input).not.toMatch(/School Dance Hits|"id"|"origin"/)
     const headers = new Headers(options?.headers)
-    if (provider === 'openai') {
-      expect(url).toBe('https://api.openai.com/v1/decisions')
+    if (provider !== 'google') {
+      expect(url).toBe(
+        provider === 'gateway'
+          ? 'https://ai-gateway.vercel.sh/v1/decisions'
+          : 'https://api.openai.com/v1/decisions',
+      )
+      expect(headers.has('x-goog-api-key')).toBe(false)
+      if (provider === 'gateway') expect(body.prompt_cache_options).toBeUndefined()
       expect(headers.get('authorization')).toBe('Bearer ' + mockKey)
-      expect(body.model).toBe('gpt-6-luna')
+      expect(body.model).toBe(provider === 'gateway' ? 'google/gemini-decision-2' : 'gpt-6-luna')
       expect(body.questions[0].name).toBe('release')
       expect(body.questions[0].choices.map((c: { value: string }) => c.value)).toEqual([
         'release_1',
@@ -76,7 +81,8 @@ describe.each(['openai', 'google'] as const)('%s Decisions', (provider) => {
     } else {
       expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/decisions')
       expect(headers.get('x-goog-api-key')).toBe(mockKey)
-      expect(body.model).toBe('gemini-decision-1')
+      expect(body.model).toBe('gemini-decision-2')
+      expect(headers.has('authorization')).toBe(false)
       expect(Object.keys(body.questions.release.criteria)).toEqual(['release_1', 'release_2', 'review'])
     }
   })
@@ -122,9 +128,9 @@ it('rejects metadata falsely relabeled synthetic, unknown fields, or repeated ID
 
 it('requires trusted grants covering the entire shortlist before sending only permitted fields', async () => {
   expect(await decideRelease(licensed, defaults)).toEqual(blocked)
-  expect(
-    await decideRelease(licensed, { ...defaults, allowsLicense: (t) => t.id !== 'collection' }),
-  ).toEqual(blocked)
+  expect(await decideRelease(licensed, { ...defaults, allowsLicense: (t) => t.id !== 'collection' })).toEqual(
+    blocked,
+  )
   expect(
     await decideRelease(licensed, {
       ...defaults,
@@ -154,10 +160,7 @@ it.each([
   { version: 'radio' },
 ])('holds hard conflicts before inference %j', async (conflict) => {
   const candidates = [{ ...licensed.source, id: 'candidate', ...conflict }]
-  const result = await decideRelease(
-    { ...licensed, candidates },
-    { ...defaults, allowsLicense: () => true },
-  )
+  const result = await decideRelease({ ...licensed, candidates }, { ...defaults, allowsLicense: () => true })
   expect(result).toEqual({ kind: 'review', reason: 'no_compatible_release' })
   expect(denied).not.toHaveBeenCalled()
 })
@@ -238,4 +241,16 @@ it('aborts a stalled request and falls back to review', async () => {
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('keeps the trial gateway closed to even licensed imports and never retries a rejected gateway request', async () => {
+  const fetch = vi.fn(async () => new Response(null, { status: 401 }))
+  const options = { provider: 'gateway' as const, apiKey: mockKey, allowsLicense: () => true, fetch }
+  expect(await decideRelease(licensed, options)).toEqual(blocked)
+  expect(fetch).not.toHaveBeenCalled()
+  expect(await decideRelease(syntheticCase, options)).toEqual({
+    kind: 'review',
+    reason: 'provider_unavailable',
+  })
+  expect(fetch).toHaveBeenCalledTimes(1)
 })

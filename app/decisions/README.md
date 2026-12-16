@@ -7,9 +7,10 @@ Keep exact matching, saved choices and library deduplication in the [local match
 | API | Model | Wire shape |
 | --- | --- | --- |
 | [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions) | `gpt-6-luna` | [POST /v1/decisions](https://developers.openai.com/api/reference/resources/decisions/methods/create). A named choice question in an array. Read its answer and probabilities from arrays. A refusal sends the case to review. |
-| [Gemini Decisions](https://aistudio.google.com/docs/decisions-api) | `gemini-decision-1` | POST /v1beta/decisions. Questions and choices are keyed objects. Read the winner, confidence and probability map from `answers.release`. |
+| [Gemini Decisions](https://aistudio.google.com/docs/decisions-api) | `gemini-decision-2` | POST /v1beta/decisions. Questions and choices are keyed objects. Read the winner, confidence and probability map from `answers.release`. |
+| [Vercel AI Gateway](https://vercel.com/i/what-is-gemini-decision-2) | `google/gemini-decision-2` | POST /v1/decisions. Use the array format with bearer authentication. Only the built-in synthetic examples can use this route. |
 
-Start with OpenAI's generally available endpoint. Compare Google on the same labeled evidence before selecting a default for real traffic. Both support a fixed set of answers, which avoids generating arbitrary catalog IDs. An open-ended explanation is unnecessary here. The app can show the underlying album, rating, duration and availability directly.
+All routes support a fixed set of answers, which avoids generating arbitrary catalog IDs. An open-ended explanation is unnecessary here. The app can show the underlying album, rating, duration and availability directly.
 
 ## Server contract
 
@@ -31,9 +32,9 @@ For a meaningful comparison, assemble a separately licensed, human-labeled set w
 
 ## Credit trial
 
-Run from the matching deployed revision in `app/`. The internal Convex action accepts only a start index and a batch size of 1–5. It uses the project's Gemini key. It never reads playlists, calls music services, schedules jobs or changes preferences.
+Run from the matching deployed revision in `app/`. The internal Convex action accepts a start index, a batch size of 1–5 and an optional provider. The default `google` route uses `GEMINI_API_KEY` directly. The `gateway` route requires a dedicated `AI_GATEWAY_API_KEY` in the same Convex deployment. A failed route never falls back to another provider. The runner records the route and verifies the deployed model and fixtures. It never reads playlists, calls music services, schedules jobs or changes preferences.
 
-- `node decisions/runTrials.mjs --run /tmp/credits.json` can incur 52 model calls. Use a fresh file. The runner stops on failed batches and keeps earlier results.
+- `node decisions/runTrials.mjs --run /tmp/credits.json` can incur 52 model calls. For Gateway, append `gateway` after the filename. Use a fresh file. The runner stops on failed batches and keeps earlier results.
 - `node decisions/runTrials.mjs --render /tmp/credits.json` rebuilds the offline reviewer with zero calls. Open the resulting `.json.html` file. Export judgments before closing if browser storage is unavailable.
 
 There are 26 invented examples with provisional labels. Each uses the same invented recording code within the comparison. The model sees both candidates, including intentional traps, once in each order. It gets no answer key or identifying codes. The existing matcher is the baseline. A model deferral is a decision. Transport errors and malformed answers are missing data. The viewer shows raw guesses and flags disagreements across orders. Treat these examples as development cases, never an estimate of playlist accuracy.

@@ -3,6 +3,7 @@ import { eligibleForSuggestion } from '../engine/matcher'
 import type { Track } from '../engine/types'
 import { evaluationCases } from './fixtures'
 import { trials } from './trials'
+import { models } from './models'
 import { choosePlaylistSync } from '../engine/sync'
 
 const field = z.string().min(1).max(256).regex(/\S/)
@@ -29,7 +30,7 @@ const input = z.strictObject({ source: track, candidates: z.array(track).min(1).
 
 export type DecisionTrack = z.infer<typeof track>
 export type DecisionInput = z.infer<typeof input>
-export type DecisionProvider = 'openai' | 'google'
+export type DecisionProvider = keyof typeof models
 export type DecisionOptions = {
   provider: DecisionProvider
   apiKey: string
@@ -58,6 +59,7 @@ const knownFixtures = new Set(
 
 function permitted(data: DecisionInput, options: DecisionOptions) {
   if (knownFixtures.has(JSON.stringify(data))) return true
+  if (options.provider === 'gateway') return false
   return [data.source, ...data.candidates].every(
     (t) =>
       t.origin === 'licensed' &&
@@ -124,14 +126,17 @@ Select the unique playable copy of the same track, version, rating and album. Se
     ...Object.fromEntries(records.map(({ label }) => [label, 'The release marked ' + label])),
     review: 'No clear winner, conflicting evidence, or unsafe substitution',
   }
-  if (provider === 'openai') {
+  if (provider !== 'google') {
     return {
-      url: 'https://api.openai.com/v1/decisions',
+      url:
+        provider === 'gateway'
+          ? 'https://ai-gateway.vercel.sh/v1/decisions'
+          : 'https://api.openai.com/v1/decisions',
       auth: { Authorization: 'Bearer ' + apiKey },
       body: {
-        model: 'gpt-6-luna',
+        model: models[provider],
         input: shared,
-        prompt_cache_options: { mode: 'explicit' },
+        ...(provider === 'openai' ? { prompt_cache_options: { mode: 'explicit' } } : {}),
         questions: [
           {
             type: 'choice',
@@ -147,7 +152,7 @@ Select the unique playable copy of the same track, version, rating and album. Se
     url: 'https://generativelanguage.googleapis.com/v1beta/decisions',
     auth: { 'x-goog-api-key': apiKey },
     body: {
-      model: 'gemini-decision-1',
+      model: models.google,
       input: shared,
       questions: { release: { type: 'choice', instructions, criteria } },
     },
@@ -175,7 +180,7 @@ type Prediction = { kind: 'prediction'; candidateId: string | null; confidence: 
 type Raw = Prediction | Extract<DecisionResult, { kind: 'review' }>
 function interpret(provider: DecisionProvider, payload: unknown, choices: Map<string, DecisionTrack>): Raw {
   const answer =
-    provider === 'openai'
+    provider !== 'google'
       ? openAI.safeParse(payload).data?.answers[0]
       : google.safeParse(payload).data?.answers.release
   if (!answer) return review('invalid_answer')
@@ -211,8 +216,7 @@ export async function decideRelease(raw: DecisionInput, options: DecisionOptions
   if (!parsed.success) return review('invalid_input')
   const { source, candidates } = parsed.data
   if (new Set(candidates.map((t) => t.id)).size !== candidates.length) return review('invalid_input')
-  if (!['openai', 'google'].includes(options.provider) || !options.apiKey?.trim())
-    return review('not_configured')
+  if (!Object.hasOwn(models, options.provider) || !options.apiKey?.trim()) return review('not_configured')
   try {
     if (!permitted(parsed.data, options)) return review('origin_blocked')
   } catch {

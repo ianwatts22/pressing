@@ -47,6 +47,7 @@ it('fails an incomplete run and preserves a reviewable partial result', async ()
   try {
     mkdirSync(resolve(cwd, 'node_modules/.bin'), { recursive: true })
     const data = {
+      model: 'gemini-decision-2',
       fixtures: JSON.stringify(trials.slice(0, 5)),
       rows: [
         {
