@@ -122,7 +122,9 @@ it('preserves an existing compilation only with the same credited release on bot
 it('requires full source evidence before treating two IDs as equivalent copies', () => {
   const b = { ...pick, artist: source.artist }
   const copy = { ...b, id: 'copy' }
-  expect(reviewMatch(source, [b, copy]).pick).toBe(b)
+  expect(reviewMatch(source, [b, copy]).pick).toBe(copy)
+  expect(reviewMatch(source, [copy, b]).pick).toBe(copy)
+  expect(reviewMatch(source, [b, { ...copy, album: 'Night - EP' }]).pick).toBeUndefined()
   for (const diff of [{ seconds: b.seconds! + 0.2 }, { isSingle: undefined }, { artist: pick.artist }])
     expect(reviewMatch(source, [b, { ...copy, ...diff }]).pick).toBeUndefined()
 })
@@ -132,4 +134,13 @@ it('prefers an artist album over another single when neither is the exact source
   expect(reviewMatch(source, [other, full]).pick).toBe(full)
   expect(reviewMatch(source, [full, other]).pick).toBe(full)
   expect(reviewMatch(source, [full, pick]).pick).toBe(pick)
+})
+
+it('preserves the source edition on same-name albums and keeps artist boundaries intact', () => {
+  const b = { ...pick, artist: source.artist }
+  const album = { ...b, id: 'album', isSingle: false }
+  expect(reviewMatch(source, [album, b]).pick).toBe(b)
+  const duo = { ...source, artist: 'Nova & Mira' }
+  const group = { ...b, artist: duo.artist }
+  expect(reviewMatch(duo, [group, { ...group, id: 'split', artist: 'Nova;Mira' }]).pick).toBeUndefined()
 })

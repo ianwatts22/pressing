@@ -114,12 +114,22 @@ export function reviewMatch(source: Track, candidates: Track[]) {
   const peers = valid.filter((v) => v.rank === first.rank)
   if (peers.length > 1) {
     if (peers.some((p) => p.track.isSingle === undefined)) return { reason: 'Unknown edition type' }
-    const tier = Math.min(...peers.map((p) => editionRank(p.track)))
-    const preferred = peers.filter((p) => editionRank(p.track) === tier)
+    const original = peers.filter(
+      ({ track: t }) => album(t) === album(source) && t.isSingle === source.isSingle,
+    )
+    const pool = original.length ? original : peers
+    const tier = Math.min(...pool.map((p) => editionRank(p.track)))
+    const preferred = pool.filter((p) => editionRank(p.track) === tier)
     if (preferred.length === 1)
       return { pick: preferred[0]!.track, reason: preferred[0]!.reason + ' · preferred edition' }
+    const reference = preferred[0]!.track
     const sameRelease = preferred.every(
       ({ track: t }) =>
+        t.album === reference.album &&
+        t.artist === reference.artist &&
+        t.albumArtist === reference.albumArtist &&
+        t.title === reference.title &&
+        t.version === reference.version &&
         album(t) === album(source) &&
         t.isSingle !== undefined &&
         t.isSingle === source.isSingle &&
@@ -130,7 +140,10 @@ export function reviewMatch(source: Track, candidates: Track[]) {
         t.compilation === source.compilation,
     )
     if (sameRelease)
-      return { pick: preferred[0]!.track, reason: 'Identical recording, duration and release metadata' }
+      return {
+        pick: preferred.map((p) => p.track).sort((a, b) => a.id.localeCompare(b.id))[0]!,
+        reason: 'Identical recording, duration and release metadata',
+      }
     return { reason: 'Multiple matching editions' }
   }
   return { pick: first.track, reason: first.reason }
