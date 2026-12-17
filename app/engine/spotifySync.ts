@@ -1,3 +1,4 @@
+import { gtin, barcodeCheck } from './barcode'
 import { pauseSearch } from './searchGate'
 import { checkWrite, writeResult, report, retryDelay } from './operations'
 import { z } from 'zod'
@@ -214,11 +215,23 @@ export async function linkedRecording(
   albumId: string,
   disc: number,
   position: number,
+  expectedBarcode?: string,
 ) {
   if (!/^[a-zA-Z0-9]{22}$/.test(albumId)) return
   const { get } = reads(token, signal)
   const album = await get('albums/' + albumId)
-  if (album.id !== albumId || album.album_type === 'compilation') return
+  if (album.id !== albumId || (!expectedBarcode && album.album_type === 'compilation')) return
+  if (expectedBarcode) {
+    const ids = z
+      .object({ upc: z.string().optional(), ean: z.string().optional() })
+      .safeParse(album.external_ids)
+    if (
+      !ids.success ||
+      !gtin(expectedBarcode) ||
+      gtin(ids.data.upc || ids.data.ean) !== gtin(expectedBarcode)
+    )
+      return
+  }
   const tracks = z
     .object({
       items: z.array(z.object({ id: z.string(), disc_number: z.number(), track_number: z.number() })),
@@ -238,7 +251,33 @@ export async function linkedRecording(
     checked.data.track_number !== position
   )
     return
-  return readCandidate(raw)
+  const t = readCandidate(raw)
+  if (t && expectedBarcode) {
+    t.barcode = expectedBarcode
+    if (album.album_type === 'compilation') t.compilation = true
+  }
+  return t
+}
+
+export async function byBarcode(token: string, source: Track, signal: AbortSignal) {
+  const upc = source.barcode
+  const [, disc, position] = source.releaseSlot?.split('/') ?? []
+  if (!upc || !gtin(upc) || !disc || !position) return { status: 'missing barcode or slot' }
+  const { get } = reads(token, signal)
+  const data = await get('search?' + new URLSearchParams({ q: 'upc:' + upc, type: 'album', limit: '10' }))
+  const page = z
+    .object({
+      items: z.array(z.object({ id: spotifyId })),
+      next: z.string().nullable().optional(),
+    })
+    .safeParse(data.albums)
+  if (!page.success) throw Error('Spotify returned incomplete album search results.')
+  if (page.data.next || page.data.items.length > 1) return { status: 'ambiguous barcode' }
+  const match = page.data.items[0]
+  if (!match) return { status: 'no album' }
+  const track = await linkedRecording(token, signal, match.id, Number(disc), Number(position), upc)
+  if (!track) return { status: 'unverified album' }
+  return { status: barcodeCheck(source, track), track }
 }
 
 export async function spotifyMatches(
@@ -248,6 +287,7 @@ export async function spotifyMatches(
   conserve = false,
   searches = new Map<string, Track[]>(),
   recordingOnly = false,
+  alternatives?: { codes: string[]; found: number; aligned: number },
 ): Promise<Track[]> {
   const { get } = reads(token, signal)
   const candidates = new Map<string, Track>()
@@ -282,6 +322,24 @@ export async function spotifyMatches(
     const sameRecording = () => [...candidates.values()].filter((t) => isrc && code(t) === isrc)
     if (isrc && !sameRecording().length && title && artist)
       await search('track:' + title + ' artist:' + artist)
+    if (alternatives) {
+      for (const alt of alternatives.codes) {
+        if (sameRecording().length) break
+        await search('isrc:' + alt)
+      }
+      for (const t of candidates.values()) {
+        if (!code(t) || code(t) === isrc) continue
+        if (words(t.title) !== words(source.title) || words(t.artist) !== words(source.artist)) continue
+        alternatives.found++
+        if (
+          t.seconds &&
+          source.seconds &&
+          Math.abs(t.seconds - source.seconds) <= 1 &&
+          t.explicit === (source.explicit ?? false)
+        )
+          alternatives.aligned++
+      }
+    }
     return sameRecording()
   }
   const exact = rankReleases(

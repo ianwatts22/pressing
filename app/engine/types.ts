@@ -12,6 +12,7 @@ export type Track = {
   compilation: boolean
   isSingle?: boolean
   releaseSlot?: string
+  barcode?: string
   available: boolean
   library: boolean
   inPlaylist: boolean

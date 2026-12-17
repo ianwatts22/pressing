@@ -9,7 +9,7 @@ import type { Doc } from './_generated/dataModel'
 import { signDeveloperToken } from './musicKit'
 import { sharedTracks, enrichSharedTracks } from '../engine/readers'
 import { suggestAlbum } from '../decisions/independent'
-import { recordingEvidence } from '../engine/catalogEvidence'
+import { relatedCodes, recordingEvidence } from '../engine/catalogEvidence'
 import type { ReleaseAdvice } from '../engine/reviewMatch'
 import { checkAdditions, spotifySnapshot, linkedRecording } from '../engine/spotifySync'
 import { governSearch, SearchPaused } from '../engine/searchGate'
@@ -158,8 +158,13 @@ export const run = internalAction({
     const stats = monitorSync(signal)
     let budgetResetAt: number | undefined
     let staged: Doc<'dailySync'>['staged']
+    const barcodes = !!(manual && repair?.review && repair.barcodes)
     governSearch(signal, {
-      claim: () => ctx.runMutation(internal.searchBudget.claim, { worker: true }),
+      claim: () =>
+        ctx.runMutation(internal.searchBudget.claim, {
+          worker: true,
+          barcodes: barcodes && !repair?.apply,
+        }),
       block: (delayMs) => ctx.runMutation(internal.searchBudget.block, { delayMs }),
     })
     const mode = attempt
@@ -195,6 +200,8 @@ export const run = internalAction({
           : undefined
       const checked = new Set(prior?.recheck?.revision === matcherRevision ? prior.recheck.checked : [])
       const links = repair?.links === true
+      if (repair?.barcodes && (!barcodes || links)) return 'stale'
+      const scoped = links || barcodes
       const holds = new Set(
         repair?.apply
           ? row.preview?.positions
@@ -202,10 +209,10 @@ export const run = internalAction({
               .filter((g) => g.label !== 'Apple library and shared IDs differ')
               .flatMap((g) => g.positions),
       )
-      if (links && (!repair?.review || !prior || !holds.size || holds.size > 20)) return 'stale'
+      if (scoped && (!repair?.review || !prior || !holds.size || holds.size > 20)) return 'stale'
       const assessments = new Map(prior?.assessments?.map((a) => [a.position, a]))
       const protectedPositions = new Set([...(prior?.excluded ?? []), ...(repair?.exclude ?? [])])
-      if (links)
+      if (scoped)
         for (const group of prior!.reasons) {
           if (group.label === 'Apple library and shared IDs differ')
             for (const n of group.positions) protectedPositions.add(n)
@@ -233,7 +240,7 @@ export const run = internalAction({
       if (!repair && fresh.length > 25) return 'batch'
       if (fresh.length && row.seen.some((key) => !next.includes(key))) return 'changed'
       const fingerprint = (list: Track[]) =>
-        JSON.stringify(list.map((t) => [identity(t), t.available, t.isSingle, t.releaseSlot]))
+        JSON.stringify(list.map((t) => [identity(t), t.available, t.isSingle, t.releaseSlot, t.barcode]))
       const before = fingerprint(tracks)
       const excluded = new Set(repair ? protectedPositions : [])
       const approved = repair?.apply ? row.preview : undefined
@@ -254,7 +261,7 @@ export const run = internalAction({
         ? tracks.filter(
             (_, i) =>
               i < row.seen.length &&
-              (!links || holds.has(i + 1)) &&
+              (!scoped || holds.has(i + 1)) &&
               !excluded.has(i + 1) &&
               (!approved || approved.positions.includes(i + 1)),
           )
@@ -382,6 +389,15 @@ export const run = internalAction({
         : await matchNewTracks(batch, original, spotify.token, signal, undefined, undefined, {
             reviewSearches,
             linksOnly: links,
+            alternateCodes: barcodes
+              ? async (source) => {
+                  const isrc = code(source)
+                  const hit = await ctx.runQuery(internal.catalog.lookup, {
+                    isrc,
+                  })
+                  return relatedCodes(source, recordingEvidence(source, hit))
+                }
+              : undefined,
             fallback: reviewSearches ? fallback : undefined,
             assess: (source, { recording, release }, evidence) => {
               const position = tracks.indexOf(source) + 1
@@ -397,10 +413,10 @@ export const run = internalAction({
           })
       for (const c of changes) {
         const position = tracks.indexOf(c.source) + 1
-        if (!links && c.status === 'review' && !c.deferred && (!repair || repair.review))
+        if (!scoped && c.status === 'review' && !c.deferred && (!repair || repair.review))
           checked.add(position)
-        if (c.status === 'review' || (links && c.pick)) {
-          const originalReason = links && prior?.reasons.find((g) => g.positions.includes(position))?.label
+        if (c.status === 'review' || (scoped && c.pick)) {
+          const originalReason = scoped && prior?.reasons.find((g) => g.positions.includes(position))?.label
           hold(position, originalReason || c.reason || 'Existing recording needs review')
         }
       }
@@ -452,7 +468,7 @@ export const run = internalAction({
             if (box.length < 250000)
               staged = { box, expires: reuse ? row.staged!.expires : Date.now() + 10 * 60 * 1000 }
           }
-          if (links && !picks.length) preview = undefined
+          if (scoped && !picks.length) preview = undefined
           return 'preview'
         }
       }

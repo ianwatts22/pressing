@@ -14,7 +14,13 @@ import {
 } from './matcher'
 import { appleDetails, applePlaylists, appleTracks, createReadSession } from './readers'
 import { rankReleases } from './releases'
-import { spotifySnapshot, spotifyMatches, appendPlaylistSync, type SpotifySnapshot } from './spotifySync'
+import {
+  byBarcode,
+  spotifySnapshot,
+  spotifyMatches,
+  appendPlaylistSync,
+  type SpotifySnapshot,
+} from './spotifySync'
 import type { Track } from './types'
 
 type Access = { publicId?: string; name: string; developer: string; user: string; token: string }
@@ -221,6 +227,7 @@ export async function matchNewTracks(
     conserve?: boolean
     reviewSearches?: Map<string, Track[]>
     linksOnly?: boolean
+    alternateCodes?: (source: Track) => Promise<string[]>
     fallback?: (source: Track) => Promise<ReleaseAdvice>
     assess?: (source: Track, scores: { recording: number; release: number }, status: string) => void
   },
@@ -265,10 +272,59 @@ export async function matchNewTracks(
       continue
     }
     let candidates: Track[]
+    let diagnostic = ''
+    const assess = (scores: { recording: number; release: number }, status: string) =>
+      options?.assess?.(source, scores, diagnostic + status)
     try {
+      const alternatives = options?.alternateCodes
+        ? { codes: await options.alternateCodes(source), found: 0, aligned: 0 }
+        : undefined
+      if (alternatives) {
+        const { status, track } = await byBarcode(token, source, signal)
+        diagnostic = 'barcode ' + status + ' · '
+        if (status === 'verified' && track) {
+          const scores = confidence(source, track)
+          assess({ ...scores, release: 100 }, 'exact slot')
+          if (titles.has(titleKey(track))) {
+            changes.push({
+              source,
+              status: 'review',
+              reason: 'Possible existing edition',
+            })
+            continue
+          }
+          seen.set(key, track)
+          titles.add(title)
+          titles.add(titleKey(track))
+          changes.push({
+            source,
+            status: 'add',
+            pick: track,
+            reason: 'Verified recording · exact barcode, disc and position',
+          })
+          continue
+        }
+      }
       candidates = options?.linksOnly
         ? []
-        : await spotifyMatches(token, source, signal, options?.conserve, searches, !!options?.reviewSearches)
+        : await spotifyMatches(
+            token,
+            source,
+            signal,
+            options?.conserve,
+            searches,
+            !!options?.reviewSearches,
+            alternatives,
+          )
+      if (alternatives)
+        diagnostic +=
+          'alternate codes ' +
+          alternatives.codes.length +
+          ' · title hits ' +
+          alternatives.found +
+          ' · aligned ' +
+          alternatives.aligned +
+          ' · '
     } catch (error) {
       if (!(error instanceof SearchPaused && error.reason === 'budget' && options?.pausePreview)) throw error
       options.pausePreview(error.until)
@@ -295,12 +351,12 @@ export async function matchNewTracks(
       const result = advice ? resolveEdition(source, pool, advice) : initial
       pick = result.pick
       resolvedReason = result.reason
-      options.assess?.(source, result, advice?.status ?? 'rules')
+      assess(result, advice?.status ?? 'rules')
       if (advice?.status === 'deferred' || advice?.status === 'retry') {
         changes.push({ source, status: 'review', deferred: true, reason: review.reason })
         continue
       }
-    } else if (pick) options?.assess?.(source, confidence(source, pick), 'baseline')
+    } else if (pick) assess(confidence(source, pick), 'baseline')
     if (review && pick && titles.has(titleKey(pick))) {
       changes.push({ source, status: 'review', reason: 'Possible existing edition' })
       continue

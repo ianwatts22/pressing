@@ -409,6 +409,7 @@ function catalogTrack(entry: unknown) {
   if (!track || !/^\d+$/.test(track.id)) return
   const albums = object(object(song.relationships).albums).data
   const album = object(object(Array.isArray(albums) ? albums[0] : null).attributes)
+  if (typeof album.upc === 'string' && /^\d{8,14}$/.test(album.upc)) track.barcode = album.upc
   if (typeof album.artistName === 'string') track.albumArtist = album.artistName
   if (typeof album.isSingle === 'boolean') track.isSingle = album.isSingle
   const attrs = object(song.attributes)
@@ -473,6 +474,7 @@ async function enrichApple(
     if (!info) continue
     track.isrc ||= info.isrc
     track.isSingle ??= info.isSingle
+    if (info.barcode) track.barcode = info.barcode
     if (info.releaseSlot) track.releaseSlot = info.releaseSlot
     track.album ||= info.album
     track.albumArtist ||= info.albumArtist
