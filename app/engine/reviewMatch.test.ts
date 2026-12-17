@@ -1,7 +1,7 @@
 import { trials } from '../decisions/trials'
 import { choosePlaylistSync, matchNewTracks } from './sync'
 import { it, expect } from 'vitest'
-import { reviewMatch, resolveEdition, confidence } from './reviewMatch'
+import { reviewMatch, resolveEdition, confidence, otherRelease } from './reviewMatch'
 import { demo } from './sample'
 const source = {
   ...demo().source[0]!,
@@ -252,4 +252,46 @@ it('leaves deferred lookups eligible but spends no model calls on unusable match
   expect(calls).toBe(0)
   expect((await inspect([alternate, { ...alternate, id: 'two', album: 'Dawn' }]))[0]?.deferred).toBe(true)
   expect(calls).toBe(1)
+})
+
+it('offers a unique full recording only after preferred releases fail in a scoped review', async () => {
+  const src = { ...source, artist: 'Nova & Gem', album: 'Orbit - EP', albumArtist: 'Nova, Gem & Jay' }
+  const collection = { ...pick, artist: 'Nova;Gem;Mira', album: 'Dancefloor', albumArtist: 'Disco Club' }
+  const original = { ...collection, id: 'preferred', album: src.album, albumArtist: src.albumArtist }
+  const run = async (list: (typeof collection)[], allowOtherRelease = true) => {
+    const [change] = await matchNewTracks(
+      [src],
+      { name: 'dial', id: 'x', tracks: [], skipped: 0 },
+      'fixture',
+      new AbortController().signal,
+      undefined,
+      undefined,
+      {
+        allowOtherRelease,
+        reviewSearches: new Map([['isrc:' + src.isrc, list]]),
+        fallback: async () => ({ status: 'uncorroborated' }),
+      },
+    )
+    return change
+  }
+  expect(otherRelease({ ...src, album: 'Weekend (Mixed)' }, [collection])).toBeUndefined()
+  expect((await run([collection], false))?.pick).toBeUndefined()
+  expect((await run([collection]))?.pick).toBe(collection)
+  expect((await run([{ ...collection, compilation: true }]))?.pick?.id).toBe(collection.id)
+  expect((await run([collection, original]))?.pick).toBe(original)
+  expect((await run([collection, { ...collection, id: 'also' }]))?.pick).toBeUndefined()
+  expect(
+    (await run([collection, { ...collection, id: 'conflict', explicit: true, available: false }]))?.pick,
+  ).toBeUndefined()
+  for (const delta of [
+    { title: 'Orbit - Mira Remix - Mixed' },
+    { title: 'Orbit - Mira Dub' },
+    { album: 'Summer (DJ Mix)' },
+    { artist: 'Nova;Gem;Other' },
+    { seconds: src.seconds! + 0.5 },
+    { version: 'Radio Edit' },
+    { explicit: true },
+  ]) {
+    expect((await run([{ ...collection, ...delta }]))?.pick, JSON.stringify(delta)).toBeUndefined()
+  }
 })

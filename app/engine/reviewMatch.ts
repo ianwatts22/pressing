@@ -232,6 +232,35 @@ export function confidence(a: Track, b: Track) {
   return { recording, release }
 }
 
+// A compilation can supply the right recording even when the release grade is low.
+// The caller must have exhausted the preferred editions before offering it.
+export function otherRelease(source: Track, candidates: Track[]) {
+  const exact = candidates.filter((t) => code(source) && code(t) === code(source))
+  if (exact.length !== 1) return
+  const t = exact[0]!
+  const grade = confidence(source, t)
+  if (
+    grade.recording < 95 ||
+    grade.release >= 75 ||
+    !t.id ||
+    !album(t) ||
+    !album(source) ||
+    !words(t.albumArtist) ||
+    !words(source.artist) ||
+    !words(t.artist) ||
+    words(t.title) !== words(source.title) ||
+    words(t.version) !== words(source.version) ||
+    !t.seconds ||
+    !source.seconds ||
+    Math.abs(t.seconds - source.seconds) > 0.25 ||
+    /\b(mixed|dj mix|live|remaster(?:ed)?|karaoke|acoustic|instrumental|edit|dub|demo|cover|sped up|slowed|radio version)\b/.test(
+      album(source) + ' | ' + album(t),
+    )
+  )
+    return
+  return { ...grade, pick: t, reason: 'Verified recording · different release (possible compilation)' }
+}
+
 export type ReleaseAdvice = { status: string; album?: string; linked?: Track }
 export function resolveEdition(
   source: Track,
