@@ -24,7 +24,7 @@ export function barcodeCheck(a: Track, b: Track) {
   if (!album(a) || !album(b)) return 'album differs'
   if (album(a) !== album(b)) {
     const title = words(a.title)
-    const edition = (name: string) => name.replace(/ (?:original mix|remixes|the remixes)$/, '')
+    const edition = (name: string) => name.replace(/ (?:ep|original mix|remixes|the remixes)$/, '')
     if (
       !credit ||
       isCompilation(a) ||
@@ -49,13 +49,13 @@ const cleanAlbum = (s: string) => words(s.replace(/\s+[-–—]\s+(single|ep)$/i
 const structured = (s: string) => s.split(';').map(words)
 function creditParts(t: Track, spotify = false) {
   const artists = spotify ? structured(t.artist) : split(t.artist)
-  const guest = t.title.match(/(?:\s*[(\[]|\s+-\s+)(?:feat(?:uring)?|ft)\.?\s+([^()[\]]+)[)\]]?$/i)
+  const guest = t.title.match(/(?:\s*[(\[]|\s+[-–—]\s+|\s+)(?:feat(?:uring)?|ft)\.?\s+([^()[\]]+)[)\]]?$/i)
   const title = guest ? t.title.slice(0, guest.index).trim() : t.title
   const remix = title.match(/(?:\s*[(\[]|\s+[-–—]\s+)([^()[\]]+?)\s+remix[)\]]?$/i)
   const remixers = remix ? split(remix[1]!) : []
   const guests = guest ? split(guest[1]!) : []
   return {
-    title: words(title),
+    title: words(title).replace(/œ/g, 'oe'),
     guests,
     artists,
     remixers,
@@ -72,6 +72,26 @@ function creditAgreement(a: Track, b: Track) {
   if (/\b(?:feat|featuring|ft)\b/.test(x.title + ' ' + y.title)) return
   if (x.title === y.title) {
     if (x.guests.length || y.guests.length) {
+      if (
+        !x.guests.length &&
+        x.artists.length === 1 &&
+        y.guests.length &&
+        x.artists[0] === y.artists[0] &&
+        !!x.artists[0] &&
+        !y.guests.includes(x.artists[0]) &&
+        !/\b(remix|mix|version|live|edit|extended|instrumental|dub|remaster|radio|clean|explicit)\b/.test(
+          y.guests.join(' '),
+        ) &&
+        !!a.releaseSlot &&
+        a.releaseSlot === b.releaseSlot &&
+        a.seconds === b.seconds &&
+        words(a.albumArtist) === x.artists[0] &&
+        sameNames(structured(b.albumArtist), x.artists) &&
+        !isCompilation(a) &&
+        !isCompilation(b) &&
+        sameNames(y.guests, y.artists.slice(1))
+      )
+        return 'additional credited guests'
       const cast = (side: typeof x) => [...new Set([...side.artists, ...side.guests])]
       if (
         x.artists[0] === y.artists[0] &&
@@ -95,6 +115,51 @@ function creditAgreement(a: Track, b: Track) {
     Math.abs(a.seconds! - b.seconds!) <= 0.25
   )
     return 'original mix'
+}
+
+// Corroborate a changed lead credit against another listing of this exact
+// remix. The corroborating listing is never itself the selected release.
+export function corroboratedRemix(a: Track, b: Track, candidates: Track[]) {
+  if (barcodeCheck(a, b) !== 'title or credits differ' || isCompilation(a) || isCompilation(b)) return
+  const x = creditParts(a),
+    y = creditParts(b, true)
+  const [remixer] = x.remixers
+  if (
+    !remixer ||
+    x.remixers.length !== 1 ||
+    x.artists.length !== 1 ||
+    y.artists.length !== 2 ||
+    !y.artists.includes(remixer) ||
+    y.main.length !== 1 ||
+    x.main.length !== 1 ||
+    x.guests.length ||
+    y.guests.length ||
+    x.title !== y.title ||
+    !sameNames(x.remixers, y.remixers) ||
+    !x.base ||
+    cleanAlbum(a.album) !== x.base ||
+    cleanAlbum(b.album) !== x.base ||
+    words(a.albumArtist) !== x.main[0] ||
+    !sameNames(structured(b.albumArtist), y.main) ||
+    a.seconds !== b.seconds ||
+    words(a.version) !== words(b.version)
+  )
+    return
+  const corroborates = candidates.some(
+    (t) =>
+      !!t.id &&
+      t.id !== b.id &&
+      !!cleanAlbum(t.album) &&
+      cleanAlbum(t.album) !== cleanAlbum(b.album) &&
+      t.available &&
+      code(t) === code(a) &&
+      t.seconds === a.seconds &&
+      t.explicit === b.explicit &&
+      words(t.title) === words(a.title) &&
+      words(t.version) === words(a.version) &&
+      sameNames(structured(t.artist), [x.main[0]!, remixer]),
+  )
+  return corroborates ? b : undefined
 }
 
 // A label can distribute a remix on the artist EP and on a remix album.

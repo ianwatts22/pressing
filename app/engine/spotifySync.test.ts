@@ -539,3 +539,41 @@ it('holds a rating conflict on both the first search and a cached barcode review
   }
   expect(calls).toHaveLength(1)
 })
+
+it('checks the original EP when only a compilation has the named remix and filters unrelated codes', async () => {
+  const src = { ...song(1), title: 'Song (Sky Remix)', album: 'Song - EP', artist: 'Lead & Rose' }
+  const { calls } = mock({ tracks: page([raw(1)]) }, { tracks: page([raw(2)]) })
+  const options = { codes: [], found: 0, aligned: 0 }
+  const tracks = await spotifyMatches('fixture', src, signal(), false, new Map(), true, options)
+  expect(calls.map((c) => c.params.get('q'))).toEqual([
+    'isrc:' + src.isrc,
+    'track:song sky remix artist:lead album:song',
+  ])
+  expect(tracks.map((t) => t.id)).toEqual(['t1'])
+})
+
+it('holds an existing edition with a plain feature suffix or ligature in barcode review', async () => {
+  const source = { ...song(1), title: 'Mon cœur' }
+  const other = { ...song(2), title: 'Mon coeur ft. Rose', artist: 'Artist;Rose' }
+  const changes = await matchNewTracks(
+    [source],
+    { ...existing, tracks: [other] },
+    'fixture',
+    signal(),
+    undefined,
+    undefined,
+    {
+      reviewSearches: new Map(),
+      alternateCodes: async () => [],
+    },
+  )
+  expect(changes).toMatchObject([{ status: 'review', reason: 'Possible existing edition' }])
+})
+
+it('skips an oversized supplemental EP search after the recording lookup succeeds', async () => {
+  const src = { ...song(1), title: 'X'.repeat(140) + ' Remix', album: 'A'.repeat(68) + ' - EP', artist: 'R'.repeat(68) }
+  const { calls } = mock({ tracks: page([raw(1)]) })
+  const options = { codes: [], found: 0, aligned: 0 }
+  await spotifyMatches('fixture', src, signal(), false, new Map(), true, options)
+  expect(calls).toHaveLength(1)
+})

@@ -311,6 +311,7 @@ export async function byBarcode(
       ])
     if (new Set(verified.map(signature)).size !== 1) return { status: 'ambiguous editions' }
   }
+  if (!verified.length && matches.length > 1) return { status: 'ambiguous editions' }
   const track = verified.sort((a, b) => a.id.localeCompare(b.id))[0] ?? rows[0]!
   return { status: barcodeCheck(source, track), track }
 }
@@ -358,6 +359,19 @@ export async function spotifyMatches(
     if (isrc && !sameRecording().length && title && artist)
       await search('track:' + title + ' artist:' + artist)
     if (alternatives) {
+      const ep = /\s[-–—]\sEP$/i
+      if (ep.test(source.album) && /\bremix$/.test(title) && sameRecording().length) {
+        const lead = words(source.artist.split(/;|\s+&\s+|,\s+/)[0]!).slice(0, 70)
+        const album = words(source.album.replace(ep, '')).slice(0, 70)
+        const query = 'track:' + title + ' artist:' + lead + ' album:' + album
+        if (
+          lead &&
+          album &&
+          query.length <= 250 &&
+          sameRecording().every((t) => words(t.album.replace(ep, '')) !== album)
+        )
+          await search(query)
+      }
       for (const alt of alternatives.codes) {
         if (sameRecording().length) break
         await search('isrc:' + alt)

@@ -1,4 +1,4 @@
-import { artistRemix, creditSummary } from './barcode'
+import { artistRemix, corroboratedRemix, creditSummary } from './barcode'
 import { reviewMatch, resolveEdition, confidence, type ReleaseAdvice } from './reviewMatch'
 import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
@@ -234,7 +234,12 @@ export async function matchNewTracks(
   },
 ) {
   const seen = new Map(spotify.tracks.map((t) => [code(t), t]))
-  const titles = new Set(spotify.tracks.map(titleKey))
+  const editionKey = (t: Track) => {
+    const key = titleKey(t)
+    if (!options?.alternateCodes) return key
+    return key.replace(/œ/g, 'oe').replace(/\s(?:ft|feat|featuring)\s+.*$/, '')
+  }
+  const titles = new Set(spotify.tracks.map(editionKey))
   const pending = tracks.filter((t) => !previous?.has(t.id))
   const changes: Change[] = []
   // One run, one account. Reuse search results, never another edition's decision.
@@ -243,7 +248,7 @@ export async function matchNewTracks(
   for (const source of pending) {
     signal.throwIfAborted()
     const key = code(source)
-    const title = titleKey(source)
+    const title = editionKey(source)
     progress(changes.length + 1, pending.length)
     if (key && seen.has(key)) {
       const existing = seen.get(key)!
@@ -274,6 +279,7 @@ export async function matchNewTracks(
       continue
     }
     let candidates: Track[]
+    let slot: Track | undefined
     const conflict = (t: Track) => code(t) === key && t.explicit !== (source.explicit ?? false)
     const ratingConflict = () => [...searches.values()].some((rows) => rows.some(conflict))
     let diagnostic = ''
@@ -285,6 +291,7 @@ export async function matchNewTracks(
         : undefined
       if (alternatives) {
         const { status, track } = await byBarcode(token, source, signal, albums)
+        if (status === 'title or credits differ') slot = track
         diagnostic = 'barcode ' + status + ' · '
         if (track && status !== 'verified') diagnostic += creditSummary(source, track) + ' · '
         if ((track && conflict(track)) || ratingConflict()) {
@@ -299,7 +306,7 @@ export async function matchNewTracks(
             { recording: shifted ? 95 : scores.recording, release: 100 },
             shifted ? creditSummary(source, track) : 'exact slot',
           )
-          if (titles.has(titleKey(track))) {
+          if (titles.has(editionKey(track))) {
             changes.push({
               source,
               status: 'review',
@@ -309,7 +316,7 @@ export async function matchNewTracks(
           }
           seen.set(key, track)
           titles.add(title)
-          titles.add(titleKey(track))
+          titles.add(editionKey(track))
           changes.push({
             source,
             status: 'add',
@@ -362,8 +369,13 @@ export async function matchNewTracks(
     const review = options?.reviewSearches && !ordinary ? reviewMatch(source, candidates) : undefined
     let pick = ordinary ?? review?.pick
     let resolvedReason: string | undefined
+    const confirmed = slot && review && !pick ? corroboratedRemix(source, slot, candidates) : undefined
     const remix = options?.alternateCodes && review && !pick ? artistRemix(source, candidates) : undefined
-    if (remix) {
+    if (confirmed) {
+      pick = confirmed
+      resolvedReason = 'Exact remix slot · original credits confirmed on a second release'
+      assess({ recording: 95, release: 100 }, 'corroborated remix')
+    } else if (remix) {
       pick = remix
       resolvedReason = 'Named remix · same recording and artist release'
       assess({ recording: 95, release: 85 }, 'named remix')
@@ -389,7 +401,7 @@ export async function matchNewTracks(
         continue
       }
     } else if (pick) assess(confidence(source, pick), 'baseline')
-    if (review && pick && titles.has(titleKey(pick))) {
+    if (review && pick && titles.has(editionKey(pick))) {
       changes.push({ source, status: 'review', reason: 'Possible existing edition' })
       continue
     }
@@ -417,7 +429,7 @@ export async function matchNewTracks(
     }
     seen.set(key, pick)
     titles.add(title)
-    if (review) titles.add(titleKey(pick))
+    if (review) titles.add(editionKey(pick))
     changes.push({
       source,
       pick,

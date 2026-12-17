@@ -8,8 +8,8 @@ const pace = new RateLimiter(components.rateLimiter, {
 })
 // Our own conservative ceiling. Spotify does not publish this number.
 const limit = 50
-// The internal, manually requested barcode preview can spend up to 40 extra searches.
-const previewLimit = limit + 40
+// The internal, manually requested barcode preview can spend up to 46 extra searches.
+const previewLimit = limit + 46
 const ledger = (ctx: QueryCtx) => ctx.db.query('searchBudget').unique()
 export async function spotifyCooldown(ctx: QueryCtx) {
   const until = (await ledger(ctx))?.providerUntil ?? 0

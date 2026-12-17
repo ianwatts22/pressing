@@ -1074,12 +1074,12 @@ it('resolves only prior holds via independent links and stages a verified track 
   expect(fixture.calls).not.toContain('/v1/search')
 })
 
-it('keeps the 40 extra permits inside manual barcode reviews and honors the provider cooldown', async () => {
+it('keeps the 46 extra permits inside manual barcode reviews and honors the provider cooldown', async () => {
   const { t } = await previousHolds()
   const now = Date.now()
   await t.run((ctx) =>
     ctx.db.insert('searchBudget', {
-      hits: Array.from({ length: 89 }, (_, i) => now - 89000 + i * 1000),
+      hits: Array.from({ length: 95 }, (_, i) => now - 95000 + i * 1000),
       providerUntil: 0,
     }),
   )
