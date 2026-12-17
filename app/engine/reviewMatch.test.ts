@@ -144,3 +144,17 @@ it('preserves the source edition on same-name albums and keeps artist boundaries
   const group = { ...b, artist: duo.artist }
   expect(reviewMatch(duo, [group, { ...group, id: 'split', artist: 'Nova;Mira' }]).pick).toBeUndefined()
 })
+
+it('selects the exact album date, disc and track only after verifying the recording', () => {
+  const a = { ...source, releaseSlot: '2022-02-02/1/5' }
+  const b = { ...pick, seconds: a.seconds! + 0.04, releaseSlot: a.releaseSlot }
+  const later = { ...b, id: 'later', releaseSlot: '2024-02-02/1/5' }
+  const copy = { ...b, id: 'copy' }
+  expect(reviewMatch(a, [later, b]).pick).toBe(b)
+  expect(reviewMatch(a, [copy, b]).pick).toBe(copy)
+  expect(reviewMatch(a, [b, copy]).pick).toBe(copy)
+  for (const diff of [{ seconds: b.seconds + 0.2 }, { releaseSlot: undefined }])
+    expect(reviewMatch(a, [b, { ...copy, ...diff }]).pick).toBeUndefined()
+  for (const diff of [{ title: 'Orbit - Mira Dub' }, { explicit: true }, { isrc: 'USAAA2400007' }])
+    expect(reviewMatch(a, [{ ...b, ...diff }]).pick).toBeUndefined()
+})
