@@ -103,3 +103,33 @@ it('keeps edition markers and checks for existing editions under reversed artist
   )
   expect(plan[0]).toMatchObject({ status: 'review', reason: 'Possible existing edition' })
 })
+
+it('preserves an existing compilation only with the same credited release on both platforms', () => {
+  const a = {
+    ...source,
+    album: 'Midnight Sessions',
+    albumArtist: 'Various Artists',
+    compilation: true,
+    isSingle: false,
+  }
+  const b = { ...pick, album: a.album, albumArtist: a.albumArtist, compilation: true, isSingle: false }
+  expect(reviewMatch(a, [b]).pick).toBe(b)
+  expect(reviewMatch(a, [{ ...b, album: 'Party Hits' }]).pick).toBeUndefined()
+  expect(reviewMatch(a, [{ ...b, albumArtist: 'Label' }]).pick).toBeUndefined()
+  expect(reviewMatch(a, [{ ...b, title: 'Orbit (Mira Remix) [Mixed]' }]).pick).toBeUndefined()
+  expect(reviewMatch(a, [{ ...b, seconds: b.seconds! + 2 }]).pick).toBeUndefined()
+})
+it('requires full source evidence before treating two IDs as equivalent copies', () => {
+  const b = { ...pick, artist: source.artist }
+  const copy = { ...b, id: 'copy' }
+  expect(reviewMatch(source, [b, copy]).pick).toBe(b)
+  for (const diff of [{ seconds: b.seconds! + 0.2 }, { isSingle: undefined }, { artist: pick.artist }])
+    expect(reviewMatch(source, [b, { ...copy, ...diff }]).pick).toBeUndefined()
+})
+it('prefers an artist album over another single when neither is the exact source release', () => {
+  const other = { ...pick, album: 'Different' }
+  const full = { ...pick, id: 'full', album: 'Album', isSingle: false }
+  expect(reviewMatch(source, [other, full]).pick).toBe(full)
+  expect(reviewMatch(source, [full, other]).pick).toBe(full)
+  expect(reviewMatch(source, [full, pick]).pick).toBe(pick)
+})
