@@ -843,69 +843,82 @@ it('lets the scheduled worker retry a tie once, verify the append and retain the
   expect(fixture.writes).toBe(1)
 })
 
-it('resolves named remix credits and tied reissues through the normal worker with no hand-picked IDs', async () => {
-  const { fixture, run } = await setup()
-  fixture.source.push('12')
-  const song = {
-    id: '12',
-    type: 'songs',
-    attributes: {
-      playParams: { id: '12' },
-      artistName: 'Joy',
-      name: 'Hello (Mira Remix)',
-      albumName: 'Seasons',
-      durationInMillis: 200001,
-      isrc: 'USAAA2400012',
-      trackNumber: 4,
-      discNumber: 1,
-    },
-    relationships: {
-      albums: { data: [{ attributes: { artistName: 'Joy', releaseDate: '2022-02-02', isSingle: false } }] },
-    },
-  }
-  const item = {
-    type: 'track',
-    id: '12',
-    name: 'Hello - Mira Remix',
-    artists: [{ name: 'Joy' }, { name: 'Mira' }],
-    external_ids: { isrc: 'USAAA2400012' },
-    album: { name: 'Seasons', artists: [{ name: 'Joy' }], album_type: 'album', release_date: '2022-02-02' },
-    explicit: false,
-    track_number: 4,
-    disc_number: 1,
-    duration_ms: 200000,
-  }
-  const other = { ...item, id: '99', album: { ...item.album, release_date: '2020-02-02' } }
-  const first = {
-    ...item,
-    id: '11',
-    name: 'Hello 11',
-    artists: [{ name: 'Joy' }],
-    external_ids: { isrc: 'USAAA2400011' },
-  }
-  fixture.fault = (path, method) => {
-    if (path.endsWith('/tracks'))
-      return Response.json({
-        data: [
-          { ...song, id: '11', attributes: { ...song.attributes, name: 'Hello 11', isrc: 'USAAA2400011' } },
-          song,
-        ],
-      })
-    if (path.endsWith('/songs')) return Response.json({ data: [song] })
-    if (path.endsWith('/search')) return Response.json({ tracks: { items: [other, item] } })
-    if (method === 'GET' && path.endsWith('/items'))
-      return Response.json({
-        items: fixture.dest.map((id) => ({ item: id === '11' ? first : item })),
-        offset: 0,
-        total: fixture.dest.length,
-        next: null,
-      })
-  }
-  expect(await run()).toMatchObject({ outcome: 'verified', added: 1, coverage: { matched: 2 } })
-  expect(fixture.dest).toEqual(['11', '12'])
-  expect(await run()).toMatchObject({ outcome: 'unchanged', added: 0 })
-  expect(fixture.writes).toBe(1)
-})
+it.each([true, false])(
+  'rechecks catalog-only evidence before appending tied reissues (stable %s)',
+  async (stable) => {
+    const { fixture, run } = await setup()
+    fixture.source.push('12')
+    const song = {
+      id: '12',
+      type: 'songs',
+      attributes: {
+        playParams: { id: '12' },
+        artistName: 'Joy',
+        name: 'Hello (Mira Remix)',
+        albumName: 'Seasons',
+        durationInMillis: 200001,
+        isrc: 'USAAA2400012',
+        trackNumber: 4,
+        discNumber: 1,
+      },
+      relationships: {
+        albums: { data: [{ attributes: { artistName: 'Joy', releaseDate: '2022-02-02', isSingle: false } }] },
+      },
+    }
+    const item = {
+      type: 'track',
+      id: '12',
+      name: 'Hello - Mira Remix',
+      artists: [{ name: 'Joy' }, { name: 'Mira' }],
+      external_ids: { isrc: 'USAAA2400012' },
+      album: { name: 'Seasons', artists: [{ name: 'Joy' }], album_type: 'album', release_date: '2022-02-02' },
+      explicit: false,
+      track_number: 4,
+      disc_number: 1,
+      duration_ms: 200000,
+    }
+    const other = { ...item, id: '99', album: { ...item.album, release_date: '2020-02-02' } }
+    const first = {
+      ...item,
+      id: '11',
+      name: 'Hello 11',
+      artists: [{ name: 'Joy' }],
+      external_ids: { isrc: 'USAAA2400011' },
+    }
+    fixture.fault = (path, method) => {
+      if (path.endsWith('/tracks'))
+        return Response.json({
+          data: [
+            { ...song, id: '11', attributes: { ...song.attributes, name: 'Hello 11', isrc: 'USAAA2400011' } },
+            song,
+          ],
+        })
+      if (path.endsWith('/songs')) {
+        const changed = !stable && fixture.calls.filter((p) => p.endsWith('/songs')).length > 1
+        return Response.json({
+          data: [changed ? { ...song, attributes: { ...song.attributes, trackNumber: 5 } } : song],
+        })
+      }
+      if (path.endsWith('/search')) return Response.json({ tracks: { items: [other, item] } })
+      if (method === 'GET' && path.endsWith('/items'))
+        return Response.json({
+          items: fixture.dest.map((id) => ({ item: id === '11' ? first : item })),
+          offset: 0,
+          total: fixture.dest.length,
+          next: null,
+        })
+    }
+    if (!stable) {
+      expect(await run()).toMatchObject({ outcome: 'changed', added: 0 })
+      expect(fixture.writes).toBe(0)
+      return
+    }
+    expect(await run()).toMatchObject({ outcome: 'verified', added: 1, coverage: { matched: 2 } })
+    expect(fixture.dest).toEqual(['11', '12'])
+    expect(await run()).toMatchObject({ outcome: 'unchanged', added: 0 })
+    expect(fixture.writes).toBe(1)
+  },
+)
 
 it('never promotes explicitly excluded repair positions during a daily retry', async () => {
   const { t, fixture, run } = await previousHolds()
@@ -915,5 +928,40 @@ it('never promotes explicitly excluded repair positions during a daily retry', a
   })
   expect(await run()).toMatchObject({ held: 2, added: 0, coverage: { excluded: [2, 3] } })
   expect(fixture.calls).not.toContain('/v1/search')
+  expect(fixture.writes).toBe(0)
+})
+
+it('retains the previous holds when a retry fails before writing', async () => {
+  const { fixture, run, status } = await previousHolds()
+  const before = (await status())?.coverage
+  fixture.fault = (p) =>
+    p === '/v1/me' && fixture.calls.filter((x) => x === p).length > 1
+      ? new Response(null, { status: 400 })
+      : undefined
+  expect(await run()).toMatchObject({ outcome: 'failed', coverage: before })
+  expect(fixture.writes).toBe(0)
+  fixture.fault = undefined
+  expect(await run()).toMatchObject({ outcome: 'verified', added: 1 })
+})
+
+it('preserves exclusions and the current revision checkpoint through an ordinary repair', async () => {
+  const { fixture, t, status } = await previousHolds()
+  await t.run(async (ctx) => {
+    const row = (await ctx.db.query('dailySync').unique())!
+    await ctx.db.patch(row._id, {
+      coverage: { ...row.coverage!, excluded: [2], recheck: { revision: 1, checked: [3] } },
+    })
+  })
+  expect(
+    await t.mutation(daily.request, {
+      manual: true,
+      repair: { target, expectedSize: 3, apply: false, exclude: [] },
+    }),
+  ).toBe('queued')
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(await status()).toMatchObject({
+    outcome: 'preview',
+    coverage: { excluded: [2], recheck: { checked: [3] }, planned: 0 },
+  })
   expect(fixture.writes).toBe(0)
 })
