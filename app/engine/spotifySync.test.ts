@@ -494,3 +494,13 @@ it.each(['0', '90'])(
     expect(block).toHaveBeenCalledTimes(value === '0' ? 0 : 1)
   },
 )
+
+it('uses one title fallback for a recording lookup miss but never accepts another code', async () => {
+  const { calls } = mock({ tracks: { items: [] } }, { tracks: { items: [raw(2), raw(1)] } })
+  const cache = new Map()
+  for (let i = 0; i < 2; i++) {
+    const results = await spotifyMatches('fixture', song(1), signal(), false, cache, true)
+    expect(results.map((t) => t.id)).toEqual(['t1'])
+  }
+  expect(calls.map((c) => c.params.get('q'))).toEqual(['isrc:USAAA0000001', 'track:song 1 artist:artist'])
+})
