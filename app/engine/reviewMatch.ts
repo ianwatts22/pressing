@@ -254,7 +254,7 @@ export function otherRelease(source: Track, candidates: Track[]) {
     !source.seconds ||
     Math.abs(t.seconds - source.seconds) > 0.25 ||
     /\b(mixed|dj mix|live|remaster(?:ed)?|karaoke|acoustic|instrumental|edit|dub|demo|cover|sped up|slowed|radio version)\b/.test(
-      album(t),
+      album(source) + ' | ' + album(t),
     )
   )
     return

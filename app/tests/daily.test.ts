@@ -1269,6 +1269,10 @@ it.each([true, false])('binds the reviewed release to a fresh search, correct ID
   if (!correct) return expect(preview).toBeNull()
   expect(preview?.positions).toEqual([2])
   expect(preview?.checks?.[0]?.reason).toContain('different release')
+  await t.mutation(daily.request, { manual: true, repair })
+  await vi.advanceTimersByTimeAsync(2000)
+  await t.finishInProgressScheduledFunctions()
+  expect(fixture.calls.filter((p) => p.endsWith('/search'))).toHaveLength(2)
   await t.mutation(daily.request, {
     manual: true,
     repair: { ...repair, apply: true, reviewedTrack: 'b'.repeat(22), reviewedSnapshot: preview!.snapshot },

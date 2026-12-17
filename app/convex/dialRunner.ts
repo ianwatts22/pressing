@@ -281,9 +281,7 @@ export const run = internalAction({
           repair?.positions?.length !== 1 ||
           !position ||
           excluded.has(position) ||
-          !priorGrade ||
-          priorGrade.recording < 95 ||
-          priorGrade.release >= 75
+          (!approved && (!priorGrade || priorGrade.recording < 95 || priorGrade.release >= 75))
         )
           return 'stale'
       }
@@ -371,7 +369,10 @@ export const run = internalAction({
           : undefined
       const cached = approved && stagedPlan?.binding === binding(batch) ? stagedPlan.picks : undefined
       const scope = repair?.review ? digest(JSON.stringify([binding([]), before])) : undefined
-      const reuse = scope && stagedPlan?.review?.scope === scope ? stagedPlan.review : undefined
+      const reuse =
+        (!reviewedTrack || approved) && scope && stagedPlan?.review?.scope === scope
+          ? stagedPlan.review
+          : undefined
       const reviewSearches = !repair || scope ? new Map(reuse?.searches) : undefined
       if (repair?.review && repair.apply && (!reuse || !cached)) return 'stale'
       let remaining = links ? 20 : 5

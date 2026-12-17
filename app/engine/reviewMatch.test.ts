@@ -1,7 +1,7 @@
 import { trials } from '../decisions/trials'
 import { choosePlaylistSync, matchNewTracks } from './sync'
 import { it, expect } from 'vitest'
-import { reviewMatch, resolveEdition, confidence } from './reviewMatch'
+import { reviewMatch, resolveEdition, confidence, otherRelease } from './reviewMatch'
 import { demo } from './sample'
 const source = {
   ...demo().source[0]!,
@@ -274,6 +274,7 @@ it('offers a unique full recording only after preferred releases fail in a scope
     )
     return change
   }
+  expect(otherRelease({ ...src, album: 'Weekend (Mixed)' }, [collection])).toBeUndefined()
   expect((await run([collection], false))?.pick).toBeUndefined()
   expect((await run([collection]))?.pick).toBe(collection)
   expect((await run([{ ...collection, compilation: true }]))?.pick?.id).toBe(collection.id)
