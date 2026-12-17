@@ -208,3 +208,48 @@ it('uses independent advice only to break a tie among eligible editions in eithe
     expect(resolveEdition(original, list, { album: 'Elsewhere', status: 'suggestion' }).pick).toBeUndefined()
   }
 })
+
+it('compares the whole duration spread and only requests advice on distinguishable ties', () => {
+  const a = { ...original, seconds: 209.8, id: 'a' },
+    b = { ...original, id: 'b' },
+    c = { ...original, seconds: 210.2, id: 'c' }
+  for (const list of [
+    [b, a, c],
+    [a, b, c],
+    [c, b, a],
+  ]) {
+    expect(resolveEdition(original, list).pick).toBeUndefined()
+    expect(resolveEdition(original, list).needsAdvice).toBe(false)
+  }
+  expect(resolveEdition(original, [alternate, { ...alternate, id: 'two', album: 'Other' }]).needsAdvice).toBe(
+    true,
+  )
+})
+it('filters unsafe releases before sorting by recording confidence', () => {
+  const compilation = { ...original, compilation: true }
+  const version = { ...original, id: 'second', title: 'Orbit - Original Mix' }
+  expect(resolveEdition(original, [compilation, version]).pick).toBe(version)
+})
+it('leaves deferred lookups eligible but spends no model calls on unusable matches', async () => {
+  let calls = 0
+  const inspect = (list: (typeof alternate)[]) =>
+    matchNewTracks(
+      [original],
+      { name: 'dial', id: 'demo', tracks: [], skipped: 0 },
+      'token',
+      new AbortController().signal,
+      undefined,
+      undefined,
+      {
+        reviewSearches: new Map([['isrc:' + original.isrc, list]]),
+        fallback: async () => {
+          calls++
+          return { status: 'deferred' }
+        },
+      },
+    )
+  expect((await inspect([{ ...alternate, explicit: true }]))[0]?.status).toBe('review')
+  expect(calls).toBe(0)
+  expect((await inspect([alternate, { ...alternate, id: 'two', album: 'Dawn' }]))[0]?.deferred).toBe(true)
+  expect(calls).toBe(1)
+})

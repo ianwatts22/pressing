@@ -287,7 +287,7 @@ export async function matchNewTracks(
     let resolvedReason: string | undefined
     if (options?.fallback && review && !pick) {
       const initial = resolveEdition(source, candidates)
-      const advice = initial.pick ? undefined : await options.fallback(source)
+      const advice = options.linksOnly || initial.needsAdvice ? await options.fallback(source) : undefined
       const pool =
         advice?.linked && !candidates.some((t) => t.id === advice.linked?.id)
           ? [...candidates, advice.linked]
@@ -296,6 +296,10 @@ export async function matchNewTracks(
       pick = result.pick
       resolvedReason = result.reason
       options.assess?.(source, result, advice?.status ?? 'rules')
+      if (advice?.status === 'deferred' || advice?.status === 'retry') {
+        changes.push({ source, status: 'review', deferred: true, reason: review.reason })
+        continue
+      }
     } else if (pick) options?.assess?.(source, confidence(source, pick), 'baseline')
     if (review && pick && titles.has(titleKey(pick))) {
       changes.push({ source, status: 'review', reason: 'Possible existing edition' })

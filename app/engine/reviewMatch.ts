@@ -237,13 +237,13 @@ export function resolveEdition(
   source: Track,
   candidates: Track[],
   advice?: ReleaseAdvice,
-): { recording: number; release: number; pick?: Track; reason?: string } {
+): { recording: number; release: number; pick?: Track; reason?: string; needsAdvice?: boolean } {
   const exact = candidates.filter((t) => code(source) && code(t) === code(source))
   const conflict = exact.some((t) => t.explicit !== (source.explicit ?? false))
   const rows = exact
     .map((t) => ({ t, ...confidence(source, t) }))
     .sort((a, b) => b.recording - a.recording || b.release - a.release)
-  const best = rows[0]
+  const best = rows.find((r) => r.recording >= 95 && r.release >= 75) ?? rows[0]
   if (!best || conflict) return { recording: 0, release: best?.release ?? 0 }
   const scores = { recording: best.recording, release: best.release }
   if (best.recording < 95 || best.release < 75) return scores
@@ -254,8 +254,10 @@ export function resolveEdition(
     return { ...scores, pick: preferred[0]!.t, reason: 'Verified recording · independent release suggestion' }
   // Alternate IDs for an otherwise identical artist release. No version, album or credit swaps.
   const ref = best.t
+  const durations = ties.map((r) => r.t.seconds!)
   if (
     best.release >= 90 &&
+    Math.max(...durations) - Math.min(...durations) <= 0.25 &&
     ties.every(
       ({ t }) =>
         t.album === ref.album &&
@@ -266,7 +268,6 @@ export function resolveEdition(
         t.isSingle === source.isSingle &&
         t.version === ref.version &&
         Math.abs(t.seconds! - source.seconds!) <= 0.25 &&
-        Math.abs(t.seconds! - ref.seconds!) <= 0.25 &&
         (!t.releaseSlot ||
           !source.releaseSlot ||
           t.releaseSlot.split('/').slice(1).join('/') === source.releaseSlot.split('/').slice(1).join('/')),
@@ -277,5 +278,9 @@ export function resolveEdition(
       pick: ties.map((r) => r.t).sort((a, b) => a.id.localeCompare(b.id))[0]!,
       reason: 'Verified recording · equivalent artist editions',
     }
-  return scores
+  const labels = ties.map((r) => album(r.t))
+  return {
+    ...scores,
+    needsAdvice: labels.some((label) => labels.indexOf(label) === labels.lastIndexOf(label)),
+  }
 }

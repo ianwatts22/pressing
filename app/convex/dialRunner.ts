@@ -195,10 +195,21 @@ export const run = internalAction({
           : undefined
       const checked = new Set(prior?.recheck?.revision === matcherRevision ? prior.recheck.checked : [])
       const links = repair?.links === true
-      const holds = new Set(prior?.reasons.flatMap((g) => g.positions))
+      const holds = new Set(
+        repair?.apply
+          ? row.preview?.positions
+          : prior?.reasons
+              .filter((g) => g.label !== 'Apple library and shared IDs differ')
+              .flatMap((g) => g.positions),
+      )
       if (links && (!repair?.review || !prior || !holds.size || holds.size > 20)) return 'stale'
       const assessments = new Map(prior?.assessments?.map((a) => [a.position, a]))
       const protectedPositions = new Set([...(prior?.excluded ?? []), ...(repair?.exclude ?? [])])
+      if (links)
+        for (const group of prior!.reasons) {
+          if (group.label === 'Apple library and shared IDs differ')
+            for (const n of group.positions) protectedPositions.add(n)
+        }
       const waiting =
         !repair && !fresh.length && !row.preview && prior && !prior.planned
           ? prior.reasons
@@ -388,7 +399,7 @@ export const run = internalAction({
         const position = tracks.indexOf(c.source) + 1
         if (!links && c.status === 'review' && !c.deferred && (!repair || repair.review))
           checked.add(position)
-        if (c.status === 'review') {
+        if (c.status === 'review' || (links && c.pick)) {
           const originalReason = links && prior?.reasons.find((g) => g.positions.includes(position))?.label
           hold(position, originalReason || c.reason || 'Existing recording needs review')
         }

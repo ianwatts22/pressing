@@ -1060,4 +1060,16 @@ it('resolves only prior holds via independent links and stages a verified track 
   expect(prompts[0]).not.toMatch(/USAAA|pl.u-test|test-only|12345678|spotify|apple/i)
   expect(fixture.calls).not.toContain('/v1/search')
   expect(fixture.writes).toBe(0)
+
+  fixture.bulk = true
+  const reviewedSnapshot = (await t.query(daily.reviewChecks, {}))!.snapshot!
+  expect(
+    await t.mutation(daily.request, { manual: true, repair: { ...repair, apply: true, reviewedSnapshot } }),
+  ).toBe('queued')
+  await vi.advanceTimersByTimeAsync(3000)
+  await t.finishInProgressScheduledFunctions()
+  expect(fixture.dest).toEqual(['11', id])
+  expect((await status())?.outcome).toBe('verified')
+  expect(prompts).toHaveLength(1)
+  expect(fixture.calls).not.toContain('/v1/search')
 })
