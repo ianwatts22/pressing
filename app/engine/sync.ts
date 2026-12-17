@@ -284,6 +284,10 @@ export async function matchNewTracks(
     const ordinary = choosePlaylistSync(source, candidates)
     const review = options?.reviewSearches && !ordinary ? reviewMatch(source, candidates) : undefined
     const pick = ordinary ?? review?.pick
+    if (review && pick && titles.has(titleKey(pick))) {
+      changes.push({ source, status: 'review', reason: 'Possible existing edition' })
+      continue
+    }
     if (review && !pick) {
       changes.push({ source, status: 'review', reason: review.reason })
       continue
@@ -308,6 +312,7 @@ export async function matchNewTracks(
     }
     seen.set(key, pick)
     titles.add(title)
+    if (review) titles.add(titleKey(pick))
     changes.push({
       source,
       pick,

@@ -336,13 +336,16 @@ export const run = internalAction({
                 : [],
             )
           if ((picks.length || reviewSearches?.size) && picks.length <= 100) {
-            const box = seal(
-              stage.parse({
-                ...(reviewSearches && scope ? { review: { scope, searches: [...reviewSearches] } } : {}),
-                binding: binding(positions.map((n) => tracks[n - 1]!)),
-                picks: picks.map(({ id, isrc, available }) => ({ id, isrc, available })),
-              }),
-            )
+            const handoff = stage.parse({
+              ...(reviewSearches && scope ? { review: { scope, searches: [...reviewSearches] } } : {}),
+              binding: binding(positions.map((n) => tracks[n - 1]!)),
+              picks: picks.map(({ id, isrc, available }) => ({ id, isrc, available })),
+            })
+            let box = seal(handoff)
+            if (box.length >= 250000 && handoff.review) {
+              handoff.review.searches = []
+              box = seal(handoff)
+            }
             if (box.length < 250000)
               staged = { box, expires: reuse ? row.staged!.expires : Date.now() + 10 * 60 * 1000 }
           }

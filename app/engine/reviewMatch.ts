@@ -1,4 +1,4 @@
-import { code, isCompilation, sameFeature, songCredits, words } from './matcher'
+import { code, compareCatalogRelease, isCompilation, sameFeature, songCredits, words } from './matcher'
 import { albumFamily, editionName } from './editions'
 import type { Track } from './types'
 
@@ -13,7 +13,8 @@ function credits(a: Track, b: Track) {
   const left = names(a.artist)
   const right = names(b.artist)
   if (!distinct(left) || !distinct(right)) return
-  if (sameFeature(a, b)) return 'feature'
+  if (sameFeature(a, b) || sameFeature({ ...a, artist: a.artist.replace(/\s+&\s+|,\s+/g, ';') }, b))
+    return 'feature'
   if (!words(a.title) || words(a.title) !== words(b.title)) return
   if (same(left, right)) return 'exact'
   if (
@@ -34,7 +35,8 @@ function credits(a: Track, b: Track) {
 function inspect(a: Track, b: Track) {
   if (!b.available || !a.available) return 'Unavailable'
   if (!a.seconds || !b.seconds || Math.abs(a.seconds - b.seconds) > 1) return 'Duration'
-  if (words(a.version) !== words(b.version)) return 'Version'
+  if (compareCatalogRelease(a, b).reasons.includes('Title or version differs'))
+    return 'Title or version differs'
   const credit = credits(a, b)
   const left = names(a.albumArtist)
   const right = names(b.albumArtist)
@@ -67,8 +69,7 @@ function inspect(a: Track, b: Track) {
     .filter(Boolean)
     .join(' · ')
   if (!credit || !album(b) || !distinct(right) || isCompilation(b)) return flags
-  if (credit === 'joint billing' && (!equal || !owners || !owned || !same(sorted(artist), sorted(right))))
-    return flags
+  if (credit === 'joint billing' && (!equal || !owners || !owned)) return flags
   if (equal && owners && distinct(left) && !isCompilation(a))
     return { track: b, reason: credit + ' · same album', rank: 0 }
   if (!owned || credit === 'joint billing') return flags
@@ -98,9 +99,6 @@ export function reviewMatch(source: Track, candidates: Track[]) {
   const first = valid[0]
   if (!first) return { reason: [...new Set(checks)].slice(0, 3).join(' / ') }
   const peers = valid.filter((v) => v.rank === first.rank)
-  const signature = (t: Track) =>
-    JSON.stringify([words(t.title), names(t.artist), album(t), names(t.albumArtist), t.seconds, t.isSingle])
-  if (peers.some((v) => signature(v.track) !== signature(first.track)))
-    return { reason: 'Distinct matching editions' }
-  return { pick: first.track, reason: first.reason + (peers.length > 1 ? ' · equivalent copies' : '') }
+  if (peers.length !== 1) return { reason: 'Multiple matching editions' }
+  return { pick: first.track, reason: first.reason }
 }
