@@ -53,6 +53,8 @@ it.each([
 
 it.each([
   ['Cut (feat. Rose)', 'Lead', 'Cut', 'Lead;Ruby'],
+  ['Cut (feat. Mira & Echo)', 'Lead', 'Cut', 'Lead;Echo & Mira'],
+  ['Cut (feat. Echo) [Extended Mix]', 'Lead & Echo', 'Cut (feat. Echo) [Extended Mix]', 'Echo;Lead'],
   ['Cut (Rose Remix)', 'Lead', 'Cut - Ruby Remix', 'Rose;Lead'],
   ['Cut', 'Lead & Rose', 'Cut', 'Rose;Other'],
   ['Cut', 'Lead', 'Cut (Extended Mix)', 'Lead'],
@@ -77,6 +79,9 @@ it('requires specific remixer, artist owners and one compatible release across b
     albumArtist: 'Lead;Rose',
   }
   expect(artistRemix(src, [dst])).toBe(dst)
+  expect(
+    artistRemix({ ...src, title: 'Cut (Club Remix)' }, [{ ...dst, title: 'Cut - Club Remix', artist: 'Lead;Rose' }]),
+  ).toBeUndefined()
   expect(artistRemix(src, [dst, { ...dst, explicit: false }])).toBeUndefined()
   expect(artistRemix(src, [dst, { ...dst, id: '2' }])).toBeUndefined()
   for (const diff of [

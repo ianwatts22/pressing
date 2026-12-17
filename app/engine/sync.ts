@@ -274,6 +274,8 @@ export async function matchNewTracks(
       continue
     }
     let candidates: Track[]
+    const conflict = (t: Track) => code(t) === key && t.explicit !== (source.explicit ?? false)
+    const ratingConflict = () => [...searches.values()].some((rows) => rows.some(conflict))
     let diagnostic = ''
     const assess = (scores: { recording: number; release: number }, status: string) =>
       options?.assess?.(source, scores, diagnostic + status)
@@ -285,8 +287,7 @@ export async function matchNewTracks(
         const { status, track } = await byBarcode(token, source, signal, albums)
         diagnostic = 'barcode ' + status + ' · '
         if (track && status !== 'verified') diagnostic += creditSummary(source, track) + ' · '
-        const conflict = (t: Track) => code(t) === key && t.explicit !== (source.explicit ?? false)
-        if ((track && conflict(track)) || [...searches.values()].some((rows) => rows.some(conflict))) {
+        if ((track && conflict(track)) || ratingConflict()) {
           assess({ recording: 0, release: 0 }, 'rating conflict')
           changes.push({ source, status: 'review', reason: 'Rating conflict' })
           continue
@@ -331,6 +332,11 @@ export async function matchNewTracks(
             !!options?.reviewSearches,
             alternatives,
           )
+      if (alternatives && ratingConflict()) {
+        assess({ recording: 0, release: 0 }, 'rating conflict')
+        changes.push({ source, status: 'review', reason: 'Rating conflict' })
+        continue
+      }
       if (alternatives)
         diagnostic +=
           'alternate codes ' +

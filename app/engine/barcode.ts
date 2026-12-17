@@ -29,7 +29,7 @@ export function barcodeCheck(a: Track, b: Track) {
       !credit ||
       isCompilation(a) ||
       isCompilation(b) ||
-      !sameNames(split(a.albumArtist), split(b.albumArtist)) ||
+      !sameNames(split(a.albumArtist), structured(b.albumArtist)) ||
       edition(album(a)) !== title ||
       edition(album(b)) !== title
     )
@@ -46,8 +46,9 @@ const sameNames = (a: string[], b: string[]) =>
   a.length > 0 && a.every(Boolean) && b.every(Boolean) && [...a].sort().join(';') === [...b].sort().join(';')
 const cleanAlbum = (s: string) => words(s.replace(/\s+[-–—]\s+(single|ep)$/i, ''))
 
-function creditParts(t: Track) {
-  const artists = split(t.artist)
+const structured = (s: string) => s.split(';').map(words)
+function creditParts(t: Track, spotify = false) {
+  const artists = spotify ? structured(t.artist) : split(t.artist)
   const guest = t.title.match(/(?:\s*[(\[]|\s+-\s+)(?:feat(?:uring)?|ft)\.?\s+([^()[\]]+)[)\]]?$/i)
   const title = guest ? t.title.slice(0, guest.index).trim() : t.title
   const remix = title.match(/(?:\s*[(\[]|\s+[-–—]\s+)([^()[\]]+?)\s+remix[)\]]?$/i)
@@ -66,8 +67,9 @@ function creditParts(t: Track) {
 // Only for an independently verified recording on the exact release and disc slot.
 function creditAgreement(a: Track, b: Track) {
   const x = creditParts(a),
-    y = creditParts(b)
+    y = creditParts(b, true)
   if (!x.title || !y.title || words(a.version) !== words(b.version)) return
+  if (/\b(?:feat|featuring|ft)\b/.test(x.title + ' ' + y.title)) return
   if (x.title === y.title) {
     if (x.guests.length || y.guests.length) {
       const cast = (side: typeof x) => [...new Set([...side.artists, ...side.guests])]
@@ -114,8 +116,8 @@ export function artistRemix(a: Track, candidates: Track[]) {
   )
     return
   const eligible = candidates.filter((b) => {
-    const y = creditParts(b)
-    const owners = split(b.albumArtist)
+    const y = creditParts(b, true)
+    const owners = structured(b.albumArtist)
     return (
       !isCompilation(b) &&
       code(a) === code(b) &&
@@ -126,6 +128,7 @@ export function artistRemix(a: Track, candidates: Track[]) {
       x.title === y.title &&
       sameNames(x.main, y.main) &&
       sameNames(x.remixers, y.remixers) &&
+      x.remixers.every((n) => x.artists.includes(n) || y.artists.includes(n)) &&
       words(a.version) === words(b.version) &&
       x.main.every((n) => owners.includes(n)) &&
       owners.every((n) => x.main.includes(n) || x.remixers.includes(n)) &&
@@ -150,7 +153,7 @@ function difference(left: string, right: string) {
 
 export function creditSummary(a: Track, b: Track) {
   const x = creditParts(a),
-    y = creditParts(b)
+    y = creditParts(b, true)
   return [
     x.title === y.title ? 'title equal' : x.base === y.base ? 'same base' : 'other title',
     x.artists[0] === y.artists[0]

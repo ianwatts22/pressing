@@ -296,6 +296,7 @@ export async function byBarcode(
   if (!rows.length) return { status: 'unverified album' }
   const verified = rows.filter((t) => barcodeCheck(source, t) === 'verified')
   if (verified.length > 1) {
+    if (verified.some((t) => !t.releaseSlot)) return { status: 'ambiguous editions' }
     const signature = (t: Track) =>
       JSON.stringify([
         t.title,
