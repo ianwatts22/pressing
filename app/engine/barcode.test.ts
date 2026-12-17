@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { barcodeCheck, gtin } from './barcode'
+import { artistRemix, barcodeCheck, gtin } from './barcode'
 import { parseTracks } from './import'
 const [source] = parseTracks(
   JSON.stringify([
@@ -36,4 +36,57 @@ it.each([
   { title: 'Same (Radio edit)' },
 ])('keeps mismatches on hold %j', (delta) => {
   expect(barcodeCheck(a, { ...a, ...delta })).not.toBe('verified')
+})
+
+it.each([
+  ['Cut (feat. Rose)', 'Lead', 'Cut', 'Lead;Rose'],
+  ['Cut (Rose Remix)', 'Lead', 'Cut - Rose Remix', 'Rose;Lead'],
+  ['Cut', 'Lead & Rose', 'Cut', 'Rose;Lead'],
+  ['Cut', 'Lead', 'Cut (Original Mix)', 'Lead'],
+])('recognizes matching credits for %s and %s only on the verified slot', (title, artist, other, credit) => {
+  const src = { ...a, title, artist },
+    dst = { ...a, title: other, artist: credit }
+  expect(barcodeCheck(src, dst)).toBe('verified')
+  expect(barcodeCheck(src, { ...dst, barcode: '4006381333931' })).not.toBe('verified')
+  expect(barcodeCheck(src, { ...dst, explicit: false })).not.toBe('verified')
+})
+
+it.each([
+  ['Cut (feat. Rose)', 'Lead', 'Cut', 'Lead;Ruby'],
+  ['Cut (Rose Remix)', 'Lead', 'Cut - Ruby Remix', 'Rose;Lead'],
+  ['Cut', 'Lead & Rose', 'Cut', 'Rose;Other'],
+  ['Cut', 'Lead', 'Cut (Extended Mix)', 'Lead'],
+  ['Cut (Original Mix)', 'Lead', 'Cut', 'Other'],
+])('holds mismatched credits and versions on the same release %s', (title, artist, other, credit) => {
+  expect(barcodeCheck({ ...a, title, artist }, { ...a, title: other, artist: credit })).not.toBe('verified')
+})
+
+it('requires specific remixer, artist owners and one compatible release across barcodes', () => {
+  const src = {
+    ...a,
+    artist: 'Lead & Rose',
+    title: 'Cut (Sky Remix)',
+    album: 'Cut - EP',
+    albumArtist: 'Lead, Rose & Guest',
+  }
+  const dst = {
+    ...a,
+    artist: 'Lead;Rose;Sky',
+    title: 'Cut - Sky Remix',
+    album: 'Cut (Remixes)',
+    albumArtist: 'Lead;Rose',
+  }
+  expect(artistRemix(src, [dst])).toBe(dst)
+  expect(artistRemix(src, [dst, { ...dst, explicit: false }])).toBeUndefined()
+  expect(artistRemix(src, [dst, { ...dst, id: '2' }])).toBeUndefined()
+  for (const diff of [
+    { title: 'Cut (Other Remix)' },
+    { album: 'Other' },
+    { albumArtist: 'Other' },
+    { artist: 'Lead;Sky' },
+    { seconds: 203 },
+    { isrc: 'USAAA2400099' },
+    { compilation: true },
+  ])
+    expect(artistRemix(src, [{ ...dst, ...diff }])).toBeUndefined()
 })

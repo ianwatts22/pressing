@@ -1,3 +1,4 @@
+import { artistRemix, creditSummary } from './barcode'
 import { reviewMatch, resolveEdition, confidence, type ReleaseAdvice } from './reviewMatch'
 import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
@@ -237,7 +238,7 @@ export async function matchNewTracks(
   const pending = tracks.filter((t) => !previous?.has(t.id))
   const changes: Change[] = []
   // One run, one account. Reuse search results, never another edition's decision.
-  const albums = new Map<string, string | null>()
+  const albums = new Map<string, string[] | null>()
   const searches = options?.reviewSearches ?? new Map<string, Track[]>()
   for (const source of pending) {
     signal.throwIfAborted()
@@ -283,6 +284,7 @@ export async function matchNewTracks(
       if (alternatives) {
         const { status, track } = await byBarcode(token, source, signal, albums)
         diagnostic = 'barcode ' + status + ' · '
+        if (track && status !== 'verified') diagnostic += creditSummary(source, track) + ' · '
         const conflict = (t: Track) => code(t) === key && t.explicit !== (source.explicit ?? false)
         if ((track && conflict(track)) || [...searches.values()].some((rows) => rows.some(conflict))) {
           assess({ recording: 0, release: 0 }, 'rating conflict')
@@ -291,7 +293,11 @@ export async function matchNewTracks(
         }
         if (status === 'verified' && track) {
           const scores = confidence(source, track)
-          assess({ ...scores, release: 100 }, 'exact slot')
+          const shifted = scores.recording < 95
+          assess(
+            { recording: shifted ? 95 : scores.recording, release: 100 },
+            shifted ? creditSummary(source, track) : 'exact slot',
+          )
           if (titles.has(titleKey(track))) {
             changes.push({
               source,
@@ -307,7 +313,9 @@ export async function matchNewTracks(
             source,
             status: 'add',
             pick: track,
-            reason: 'Verified recording · exact barcode, disc and position',
+            reason: shifted
+              ? 'Reconciled credits · exact barcode, disc and position'
+              : 'Verified recording · exact barcode, disc and position',
           })
           continue
         }
@@ -348,7 +356,12 @@ export async function matchNewTracks(
     const review = options?.reviewSearches && !ordinary ? reviewMatch(source, candidates) : undefined
     let pick = ordinary ?? review?.pick
     let resolvedReason: string | undefined
-    if (options?.fallback && review && !pick) {
+    const remix = options?.alternateCodes && review && !pick ? artistRemix(source, candidates) : undefined
+    if (remix) {
+      pick = remix
+      resolvedReason = 'Named remix · same recording and artist release'
+      assess({ recording: 95, release: 85 }, 'named remix')
+    } else if (options?.fallback && review && !pick) {
       const initial = resolveEdition(source, candidates)
       const advice = options.linksOnly || initial.needsAdvice ? await options.fallback(source) : undefined
       const pool =
@@ -358,6 +371,12 @@ export async function matchNewTracks(
       const result = advice ? resolveEdition(source, pool, advice) : initial
       pick = result.pick
       resolvedReason = result.reason
+      if (options.alternateCodes && !pick)
+        diagnostic +=
+          candidates
+            .slice(0, 3)
+            .map((t) => creditSummary(source, t))
+            .join(' | ') + ' · '
       assess(result, advice?.status ?? 'rules')
       if (advice?.status === 'deferred' || advice?.status === 'retry') {
         changes.push({ source, status: 'review', deferred: true, reason: review.reason })

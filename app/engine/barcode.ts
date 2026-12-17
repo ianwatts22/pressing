@@ -19,10 +19,160 @@ export function barcodeCheck(a: Track, b: Track) {
   if (!a.available || !b.available || !a.seconds || !b.seconds || Math.abs(a.seconds - b.seconds) > 1)
     return 'duration or availability'
   if (b.explicit !== (a.explicit ?? false)) return 'rating conflict'
-  const album = (t: Track) => words(t.album.replace(/\s+[-–—]\s+(single|ep)$/i, ''))
-  if (!album(a) || album(a) !== album(b)) return 'album differs'
+  const album = (t: Track) => cleanAlbum(t.album)
+  const credit = creditAgreement(a, b)
+  if (!album(a) || !album(b)) return 'album differs'
+  if (album(a) !== album(b)) {
+    const title = words(a.title)
+    const edition = (name: string) => name.replace(/ (?:original mix|remixes|the remixes)$/, '')
+    if (
+      !credit ||
+      isCompilation(a) ||
+      isCompilation(b) ||
+      !sameNames(split(a.albumArtist), split(b.albumArtist)) ||
+      edition(album(a)) !== title ||
+      edition(album(b)) !== title
+    )
+      return 'album differs'
+  }
   if (isCompilation(b) && !isCompilation(a)) return 'compilation'
   if (!words(a.albumArtist) || !words(b.albumArtist)) return 'missing owner'
-  if (confidence(a, b).recording < 95) return 'title or credits differ'
+  if (!credit && confidence(a, b).recording < 95) return 'title or credits differ'
   return 'verified'
+}
+
+const split = (s: string) => s.split(/;|,\s+|\s+&\s+/).map(words)
+const sameNames = (a: string[], b: string[]) =>
+  a.length > 0 && a.every(Boolean) && b.every(Boolean) && [...a].sort().join(';') === [...b].sort().join(';')
+const cleanAlbum = (s: string) => words(s.replace(/\s+[-–—]\s+(single|ep)$/i, ''))
+
+function creditParts(t: Track) {
+  const artists = split(t.artist)
+  const guest = t.title.match(/(?:\s*[(\[]|\s+-\s+)(?:feat(?:uring)?|ft)\.?\s+([^()[\]]+)[)\]]?$/i)
+  const title = guest ? t.title.slice(0, guest.index).trim() : t.title
+  const remix = title.match(/(?:\s*[(\[]|\s+[-–—]\s+)([^()[\]]+?)\s+remix[)\]]?$/i)
+  const remixers = remix ? split(remix[1]!) : []
+  const guests = guest ? split(guest[1]!) : []
+  return {
+    title: words(title),
+    guests,
+    artists,
+    remixers,
+    base: words(remix ? title.slice(0, remix.index) : title),
+    main: artists.filter((n) => !remixers.includes(n)),
+  }
+}
+
+// Only for an independently verified recording on the exact release and disc slot.
+function creditAgreement(a: Track, b: Track) {
+  const x = creditParts(a),
+    y = creditParts(b)
+  if (!x.title || !y.title || words(a.version) !== words(b.version)) return
+  if (x.title === y.title) {
+    if (x.guests.length || y.guests.length) {
+      const cast = (side: typeof x) => [...new Set([...side.artists, ...side.guests])]
+      if (
+        x.artists[0] === y.artists[0] &&
+        sameNames(cast(x), cast(y)) &&
+        (!x.guests.length || !y.guests.length || sameNames(x.guests, y.guests))
+      )
+        return 'guest credit'
+      return
+    }
+    if (x.remixers.length && sameNames(x.remixers, y.remixers) && sameNames(x.main, y.main))
+      return 'named remixer'
+    if (sameNames(x.artists, y.artists)) return 'joint credit'
+  }
+  const original = (s: string) => s.replace(/ original mix$/, '')
+  if (
+    !x.guests.length &&
+    !y.guests.length &&
+    original(x.title) === original(y.title) &&
+    original(x.title) &&
+    sameNames(x.artists, y.artists) &&
+    Math.abs(a.seconds! - b.seconds!) <= 0.25
+  )
+    return 'original mix'
+}
+
+// A label can distribute a remix on the artist EP and on a remix album.
+// Both releases must name the same performers and the same specific remix.
+export function artistRemix(a: Track, candidates: Track[]) {
+  const x = creditParts(a)
+  if (
+    !x.base ||
+    !x.remixers.length ||
+    x.guests.length ||
+    !x.main.length ||
+    isCompilation(a) ||
+    cleanAlbum(a.album) !== x.base ||
+    !x.main.every((n) => split(a.albumArtist).includes(n)) ||
+    !code(a) ||
+    !a.available ||
+    !a.seconds ||
+    candidates.some((t) => code(t) === code(a) && t.explicit !== (a.explicit ?? false))
+  )
+    return
+  const eligible = candidates.filter((b) => {
+    const y = creditParts(b)
+    const owners = split(b.albumArtist)
+    return (
+      !isCompilation(b) &&
+      code(a) === code(b) &&
+      b.available &&
+      b.seconds &&
+      Math.abs(a.seconds! - b.seconds) <= 1 &&
+      !y.guests.length &&
+      x.title === y.title &&
+      sameNames(x.main, y.main) &&
+      sameNames(x.remixers, y.remixers) &&
+      words(a.version) === words(b.version) &&
+      x.main.every((n) => owners.includes(n)) &&
+      owners.every((n) => x.main.includes(n) || x.remixers.includes(n)) &&
+      [x.base, x.title, x.base + ' remixes', x.base + ' the remixes'].includes(cleanAlbum(b.album))
+    )
+  })
+  return eligible.length === 1 ? eligible[0] : undefined
+}
+
+function difference(left: string, right: string) {
+  const extras = (s: string, t: string) => s.split(' ').filter((w) => !t.split(' ').includes(w))
+  const classify = (w: string) =>
+    /^(mix|original|remix|remixes|feat|ft|version|remaster|live|radio|extended|instrumental|edit|dub|club|mixed|unmixed)$/.test(
+      w,
+    )
+      ? w
+      : 'word'
+  return [extras(left, right), extras(right, left)]
+    .map((list) => list.slice(0, 5).map(classify).join(' ') || 'none')
+    .join(' vs ')
+}
+
+export function creditSummary(a: Track, b: Track) {
+  const x = creditParts(a),
+    y = creditParts(b)
+  return [
+    x.title === y.title ? 'title equal' : x.base === y.base ? 'same base' : 'other title',
+    x.artists[0] === y.artists[0]
+      ? 'same lead'
+      : sameNames(x.artists, y.artists)
+        ? 'reordered'
+        : 'different lead',
+    x.guests.length + '-' + y.guests.length + ' guests',
+    x.artists.length + '-' + y.artists.length + ' artists',
+    !b.seconds || !a.seconds ? 'no timing' : Math.round(Math.abs(a.seconds - b.seconds) * 1000) + 'ms',
+    isCompilation(b)
+      ? 'compilation'
+      : cleanAlbum(b.album) === x.base
+        ? 'title release'
+        : cleanAlbum(a.album) === cleanAlbum(b.album)
+          ? 'same album'
+          : 'other album',
+    creditAgreement(a, b) ?? 'unresolved credits',
+    'title ' + difference(x.title, y.title),
+    'album ' + difference(cleanAlbum(a.album), cleanAlbum(b.album)),
+    'owners ' + difference(words(a.albumArtist), words(b.albumArtist)),
+    'artists ' + difference(words(a.artist), words(b.artist)),
+    a.releaseSlot && a.releaseSlot === b.releaseSlot ? 'same date and slot' : 'no shared date and slot',
+  ].join(' / ')
 }
