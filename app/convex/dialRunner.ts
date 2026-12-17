@@ -240,7 +240,7 @@ export const run = internalAction({
       if (!repair && fresh.length > 25) return 'batch'
       if (fresh.length && row.seen.some((key) => !next.includes(key))) return 'changed'
       const fingerprint = (list: Track[]) =>
-        JSON.stringify(list.map((t) => [identity(t), t.available, t.isSingle, t.releaseSlot, t.barcode]))
+        JSON.stringify(list.map((t) => [identity(t), t.available, t.isSingle, t.releaseSlot, t.barcode, t.barcodeSlot]))
       const before = fingerprint(tracks)
       const excluded = new Set(repair ? protectedPositions : [])
       const approved = repair?.apply ? row.preview : undefined
@@ -489,7 +489,7 @@ export const run = internalAction({
           return 'changed'
         // Playlist responses can omit the album details used to resolve a tie.
         const selected = cached ? batch : changes.filter((c) => c.pick).map((c) => c.source)
-        const detailed = selected.filter((t) => t.releaseSlot)
+        const detailed = selected.filter((t) => t.releaseSlot || t.barcodeSlot)
         if (detailed.length) {
           const updated = detailed.map((t) => apple[tracks.indexOf(t)]!)
           await enrichSharedTracks(updated, dev, row.market, signal)

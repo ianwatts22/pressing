@@ -11,7 +11,7 @@ export function gtin(value: unknown) {
 }
 
 export function barcodeCheck(a: Track, b: Track) {
-  const sameSlot = (t: Track) => t.releaseSlot?.split('/').slice(1).join('/')
+  const sameSlot = (t: Track) => t.barcodeSlot ?? t.releaseSlot?.split('/').slice(1).join('/')
   if (!gtin(a.barcode) || gtin(a.barcode) !== gtin(b.barcode) || !sameSlot(a) || sameSlot(a) !== sameSlot(b))
     return 'unverified slot'
   if (!code(a) || !code(b)) return 'missing code'

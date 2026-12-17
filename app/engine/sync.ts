@@ -237,6 +237,7 @@ export async function matchNewTracks(
   const pending = tracks.filter((t) => !previous?.has(t.id))
   const changes: Change[] = []
   // One run, one account. Reuse search results, never another edition's decision.
+  const albums = new Map<string, string | null>()
   const searches = options?.reviewSearches ?? new Map<string, Track[]>()
   for (const source of pending) {
     signal.throwIfAborted()
@@ -280,8 +281,14 @@ export async function matchNewTracks(
         ? { codes: await options.alternateCodes(source), found: 0, aligned: 0 }
         : undefined
       if (alternatives) {
-        const { status, track } = await byBarcode(token, source, signal)
+        const { status, track } = await byBarcode(token, source, signal, albums)
         diagnostic = 'barcode ' + status + ' · '
+        const conflict = (t: Track) => code(t) === key && t.explicit !== (source.explicit ?? false)
+        if ((track && conflict(track)) || [...searches.values()].some((rows) => rows.some(conflict))) {
+          assess({ recording: 0, release: 0 }, 'rating conflict')
+          changes.push({ source, status: 'review', reason: 'Rating conflict' })
+          continue
+        }
         if (status === 'verified' && track) {
           const scores = confidence(source, track)
           assess({ ...scores, release: 100 }, 'exact slot')

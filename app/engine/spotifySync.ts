@@ -254,28 +254,38 @@ export async function linkedRecording(
   const t = readCandidate(raw)
   if (t && expectedBarcode) {
     t.barcode = expectedBarcode
+    t.barcodeSlot = disc + '/' + position
     if (album.album_type === 'compilation') t.compilation = true
   }
   return t
 }
 
-export async function byBarcode(token: string, source: Track, signal: AbortSignal) {
+export async function byBarcode(
+  token: string,
+  source: Track,
+  signal: AbortSignal,
+  albums: Map<string, string | null>,
+) {
   const upc = source.barcode
-  const [, disc, position] = source.releaseSlot?.split('/') ?? []
-  if (!upc || !gtin(upc) || !disc || !position) return { status: 'missing barcode or slot' }
+  const [disc, position] = source.barcodeSlot?.split('/') ?? []
+  const key = gtin(upc)
+  if (!upc || !key || !disc || !position) return { status: 'missing barcode or slot' }
   const { get } = reads(token, signal)
-  const data = await get('search?' + new URLSearchParams({ q: 'upc:' + upc, type: 'album', limit: '10' }))
-  const page = z
-    .object({
-      items: z.array(z.object({ id: spotifyId })),
-      next: z.string().nullable().optional(),
-    })
-    .safeParse(data.albums)
-  if (!page.success) throw Error('Spotify returned incomplete album search results.')
-  if (page.data.next || page.data.items.length > 1) return { status: 'ambiguous barcode' }
-  const match = page.data.items[0]
+  if (!albums.has(key)) {
+    const data = await get('search?' + new URLSearchParams({ q: 'upc:' + upc, type: 'album', limit: '10' }))
+    const page = z
+      .object({
+        items: z.array(z.object({ id: spotifyId })),
+        next: z.string().nullable().optional(),
+      })
+      .safeParse(data.albums)
+    if (!page.success) throw Error('Spotify returned incomplete album search results.')
+    albums.set(key, page.data.next || page.data.items.length > 1 ? null : page.data.items[0]?.id ?? '')
+  }
+  const match = albums.get(key)
+  if (match === null) return { status: 'ambiguous barcode' }
   if (!match) return { status: 'no album' }
-  const track = await linkedRecording(token, signal, match.id, Number(disc), Number(position), upc)
+  const track = await linkedRecording(token, signal, match, Number(disc), Number(position), upc)
   if (!track) return { status: 'unverified album' }
   return { status: barcodeCheck(source, track), track }
 }

@@ -1097,70 +1097,88 @@ it('keeps the 30 extra permits inside manual barcode reviews and honors the prov
   expect(await claim(true, true)).toMatchObject({ reason: 'provider' })
 })
 
-it('stages a barcode match at the exact album position and uses it only after snapshot approval', async () => {
-  const { fixture, t, status } = await previousHolds()
-  const album = 'a'.repeat(22),
-    id = 's'.repeat(22)
-  const item = {
-    id,
-    type: 'track',
-    album: {
-      id: album,
-      name: 'Seasons',
+it.each([true, false])(
+  'checks the barcode slot even with partial dates, rating conflict %s',
+  async (conflict) => {
+    const { fixture, t, status } = await previousHolds()
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query('dailySync').unique())!
+      await ctx.db.patch(row._id, { budgetResetAt: Date.now() + 50000 })
+    })
+    const album = 'a'.repeat(22),
+      id = 's'.repeat(22)
+    const item = {
+      id,
+      type: 'track',
+      album: {
+        id: album,
+        name: 'Seasons',
+        artists: [{ name: 'Joy' }],
+        release_date: '2020',
+        album_type: 'album',
+      },
       artists: [{ name: 'Joy' }],
-      release_date: '2020-02-20',
-      album_type: 'album',
-    },
-    artists: [{ name: 'Joy' }],
-    name: 'Hello 12',
-    external_ids: { isrc: 'USAAA2400012' },
-    disc_number: 1,
-    track_number: 2,
-    duration_ms: 200000,
-    explicit: true,
-  }
-  fixture.fault = (path) => {
-    if (path.endsWith('/songs'))
-      return Response.json({
-        data: [
-          {
-            id: '12',
-            type: 'songs',
-            attributes: { name: 'Hello 12', artistName: 'Joy', discNumber: 1, trackNumber: 2 },
-            relationships: {
-              albums: {
-                data: [{ attributes: { upc: '036000291452', releaseDate: '2020-02-20', artistName: 'Joy' } }],
+      name: 'Hello 12',
+      external_ids: { isrc: 'USAAA2400012' },
+      disc_number: 1,
+      track_number: 2,
+      duration_ms: 200000,
+      explicit: !conflict,
+    }
+    fixture.fault = (path) => {
+      if (path.endsWith('/songs'))
+        return Response.json({
+          data: [
+            {
+              id: '12',
+              type: 'songs',
+              attributes: { name: 'Hello 12', artistName: 'Joy', discNumber: 1, trackNumber: 2 },
+              relationships: {
+                albums: {
+                  data: [{ attributes: { upc: '036000291452', releaseDate: '2020', artistName: 'Joy' } }],
+                },
               },
             },
-          },
-        ],
+          ],
+        })
+      if (path.endsWith('/search'))
+        return Response.json({ albums: { items: [{ id: album }] }, tracks: { items: [] } })
+      if (path.endsWith('/albums/' + album))
+        return Response.json({ id: album, external_ids: { upc: '0036000291452' }, tracks: { items: [item] } })
+      if (path.endsWith('/tracks/' + id)) return Response.json(item)
+    }
+    const repair = { target, expectedSize: 3, apply: false, review: true, barcodes: true, exclude: [3] }
+    const run = async (apply: boolean, reviewedSnapshot?: string) => {
+      expect(
+        await t.mutation(daily.request, { manual: true, repair: { ...repair, apply, reviewedSnapshot } }),
+      ).toBe('queued')
+      await vi.advanceTimersByTimeAsync(3000)
+      await t.finishInProgressScheduledFunctions()
+    }
+    await run(false)
+    if (conflict) {
+      expect(await status()).toMatchObject({
+        outcome: 'preview',
+        coverage: { planned: 0, assessments: [{ position: 2, recording: 0 }] },
       })
-    if (path.endsWith('/search'))
-      return Response.json({ albums: { items: [{ id: album }] }, tracks: { items: [] } })
-    if (path.endsWith('/albums/' + album))
-      return Response.json({ id: album, external_ids: { upc: '0036000291452' }, tracks: { items: [item] } })
-    if (path.endsWith('/tracks/' + id)) return Response.json(item)
-  }
-  const repair = { target, expectedSize: 3, apply: false, review: true, barcodes: true, exclude: [3] }
-  const run = async (apply: boolean, reviewedSnapshot?: string) => {
-    expect(
-      await t.mutation(daily.request, { manual: true, repair: { ...repair, apply, reviewedSnapshot } }),
-    ).toBe('queued')
-    await vi.advanceTimersByTimeAsync(3000)
-    await t.finishInProgressScheduledFunctions()
-  }
-  await run(false)
-  expect(await status()).toMatchObject({
-    outcome: 'preview',
-    coverage: {
-      planned: 1,
-      assessments: [{ position: 2, recording: 100, release: 100, evidence: 'barcode verified · exact slot' }],
-    },
-  })
-  expect(fixture.writes).toBe(0)
-  fixture.bulk = true
-  await run(true, (await t.query(daily.reviewChecks, {}))!.snapshot)
-  expect((await status())?.outcome).toBe('verified')
-  expect(fixture.dest).toEqual(['11', id])
-  expect(fixture.calls.filter((p) => p.endsWith('/search'))).toHaveLength(1)
-})
+      expect(fixture.writes).toBe(0)
+      expect(fixture.calls.filter((p) => p.endsWith('/search'))).toHaveLength(1)
+      return
+    }
+    expect(await status()).toMatchObject({
+      outcome: 'preview',
+      coverage: {
+        planned: 1,
+        assessments: [
+          { position: 2, recording: 100, release: 100, evidence: 'barcode verified · exact slot' },
+        ],
+      },
+    })
+    expect(fixture.writes).toBe(0)
+    fixture.bulk = true
+    await run(true, (await t.query(daily.reviewChecks, {}))!.snapshot)
+    expect((await status())?.outcome).toBe('verified')
+    expect(fixture.dest).toEqual(['11', id])
+    expect(fixture.calls.filter((p) => p.endsWith('/search'))).toHaveLength(1)
+  },
+)
