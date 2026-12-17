@@ -1,3 +1,4 @@
+import { reviewMatch } from './reviewMatch'
 import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
 import {
@@ -214,14 +215,19 @@ export async function matchNewTracks(
   signal: AbortSignal,
   progress: (n: number, total: number) => void = () => {},
   previous?: Set<string>,
-  options?: { held?: Map<number, string>; pausePreview?: (until: number) => void; conserve?: boolean },
+  options?: {
+    held?: Map<number, string>
+    pausePreview?: (until: number) => void
+    conserve?: boolean
+    reviewSearches?: Map<string, Track[]>
+  },
 ) {
   const seen = new Map(spotify.tracks.map((t) => [code(t), t]))
   const titles = new Set(spotify.tracks.map(titleKey))
   const pending = tracks.filter((t) => !previous?.has(t.id))
   const changes: Change[] = []
   // One run, one account. Reuse search results, never another edition's decision.
-  const searches = new Map<string, Track[]>()
+  const searches = options?.reviewSearches ?? new Map<string, Track[]>()
   for (const source of pending) {
     signal.throwIfAborted()
     const key = code(source)
@@ -255,7 +261,14 @@ export async function matchNewTracks(
     }
     let candidates: Track[]
     try {
-      candidates = await spotifyMatches(token, source, signal, options?.conserve, searches)
+      candidates = await spotifyMatches(
+        token,
+        source,
+        signal,
+        options?.conserve,
+        searches,
+        !!options?.reviewSearches,
+      )
     } catch (error) {
       if (!(error instanceof SearchPaused && error.reason === 'budget' && options?.pausePreview)) throw error
       options.pausePreview(error.until)
@@ -268,7 +281,17 @@ export async function matchNewTracks(
         })
       break
     }
-    const pick = choosePlaylistSync(source, candidates)
+    const ordinary = choosePlaylistSync(source, candidates)
+    const review = options?.reviewSearches && !ordinary ? reviewMatch(source, candidates) : undefined
+    const pick = ordinary ?? review?.pick
+    if (review && pick && titles.has(titleKey(pick))) {
+      changes.push({ source, status: 'review', reason: 'Possible existing edition' })
+      continue
+    }
+    if (review && !pick) {
+      changes.push({ source, status: 'review', reason: review.reason })
+      continue
+    }
     if (!pick) {
       const exact = candidates.filter((t) => code(t) === key)
       const best = rankReleases(source, exact, { library: new Set(), playlist: new Set() }, true)[0]
@@ -289,15 +312,18 @@ export async function matchNewTracks(
     }
     seen.set(key, pick)
     titles.add(title)
+    if (review) titles.add(titleKey(pick))
     changes.push({
       source,
       pick,
       status: 'add',
-      reason: isCompilation(source)
-        ? 'Artist release · exact recording'
-        : source.explicit === null
-          ? 'Exact album · Apple unrated · Spotify non-explicit'
-          : undefined,
+      reason:
+        review?.reason ??
+        (isCompilation(source)
+          ? 'Artist release · exact recording'
+          : source.explicit === null
+            ? 'Exact album · Apple unrated · Spotify non-explicit'
+            : undefined),
     })
   }
   return changes

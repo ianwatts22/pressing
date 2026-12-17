@@ -66,6 +66,12 @@ export const status = internalQuery({
 
 const reservation = (ctx: QueryCtx) => ctx.db.query('browserWrite').unique()
 
+export const reviewChecks = internalQuery({
+  args: {},
+  returns: v.union(v.null(), plan),
+  handler: async (ctx) => (await current(ctx))?.preview ?? null,
+})
+
 // Serialize public browser writes with enrollment. Once connected, the worker
 // owns additions for this destination until the user disconnects.
 export const reserve = internalMutation({
@@ -220,6 +226,7 @@ export const scheduleRepair = internalMutation({
       !row.coverage?.planned ||
       row.coverage.at !== previewAt ||
       row.preview?.at !== previewAt ||
+      row.preview.checks ||
       row.coverage.apple !== row.seen.length ||
       row.coverage.planned > 100
     )
@@ -375,10 +382,11 @@ export const finish = internalMutation({
             ].slice(0, 10),
           }
         : {}),
-      preview: pending
-        ? undefined
-        : (result.preview ??
-          (result.outcome === 'cooldown' || result.outcome === 'budget' ? row.preview : undefined)),
+      preview:
+        pending || (row.preview?.checks && result.outcome !== 'preview')
+          ? undefined
+          : (result.preview ??
+            (result.outcome === 'cooldown' || result.outcome === 'budget' ? row.preview : undefined)),
       checkedAt: Date.now(),
       runningUntil: 0,
       enabled,

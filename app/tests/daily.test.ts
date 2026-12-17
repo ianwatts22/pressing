@@ -728,3 +728,63 @@ it('waits through a browser cooldown before reading either service, then allows 
   await t.finishAllScheduledFunctions(vi.runAllTimers)
   expect(fixture.writes).toBe(0)
 })
+
+it('rechecks a private review within its original ten minutes without searching or writing twice', async () => {
+  const { fixture, t, status } = await setup(['11', '12'])
+  const stage = () => t.run(async (ctx) => (await ctx.db.query('dailySync').unique())?.staged)
+  async function step(apply: boolean) {
+    const reviewedSnapshot = (await t.query(daily.reviewChecks, {}))?.snapshot
+    const repair = { target, expectedSize: 2, exclude: [], apply, review: true, reviewedSnapshot }
+    expect(await t.mutation(daily.request, { manual: true, repair })).toBe('queued')
+    vi.advanceTimersByTime(1)
+    await t.finishInProgressScheduledFunctions()
+  }
+  await step(false)
+  const expires = (await stage())?.expires
+  expect((await t.query(daily.reviewChecks, {}))?.checks).toMatchObject([{ position: 2 }])
+  vi.advanceTimersByTime(5000)
+  await step(false)
+  expect((await stage())?.expires).toBe(expires)
+  expect(fixture.writes).toBe(0)
+  await step(true)
+  expect((await status())?.outcome).toBe('verified')
+  expect(fixture.calls.filter((path) => path === '/v1/search')).toHaveLength(1)
+  expect(fixture.writes).toBe(1)
+  expect(await stage()).toBeNull()
+  await step(true)
+  expect((await status())?.outcome).toBe('stale')
+  expect(fixture.writes).toBe(1)
+})
+
+it('cannot apply a private repair without the reviewed snapshot', async () => {
+  const { fixture, t, status } = await setup(['11', '12'])
+  for (const apply of [false, true]) {
+    const repair = { target, expectedSize: 2, exclude: [], apply, review: true, reviewedSnapshot: 'old' }
+    await t.mutation(daily.request, { manual: true, repair })
+    vi.advanceTimersByTime(1)
+    await t.finishInProgressScheduledFunctions()
+  }
+  expect((await status())?.outcome).toBe('stale')
+  expect(fixture.writes).toBe(0)
+})
+
+it('invalidates private approval on a throttled append instead of scheduling a repair', async () => {
+  const { fixture, t, status } = await setup(['11', '12'])
+  for (const apply of [false, true]) {
+    const reviewedSnapshot = (await t.query(daily.reviewChecks, {}))?.snapshot
+    if (apply)
+      fixture.fault = (path, method) =>
+        path.endsWith('/items') && method === 'POST'
+          ? new Response(null, { status: 429, headers: { 'Retry-After': '3600' } })
+          : undefined
+    const repair = { target, expectedSize: 2, exclude: [], apply, review: true, reviewedSnapshot }
+    await t.mutation(daily.request, { manual: true, repair })
+    vi.advanceTimersByTime(1)
+    await t.finishInProgressScheduledFunctions()
+  }
+  const after = await status()
+  expect(after?.outcome).toBe('cooldown')
+  expect(after?.recoveryAt).toBeUndefined()
+  expect(await t.query(daily.reviewChecks, {})).toBeNull()
+  expect(fixture.writes).toBe(0)
+})
