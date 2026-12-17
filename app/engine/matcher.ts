@@ -129,6 +129,10 @@ function describe(track: Track) {
   }
 }
 
+export function recordingIdentity(track: Track) {
+  return describe(track).recordingKey
+}
+
 type Facts = ReturnType<typeof describe>
 
 function conflicts(a: Facts, b: Facts): string[] {
