@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { artistRemix, barcodeCheck, gtin } from './barcode'
+import { artistRemix, barcodeCheck, corroboratedRemix, gtin } from './barcode'
 import { parseTracks } from './import'
 const [source] = parseTracks(
   JSON.stringify([
@@ -80,7 +80,9 @@ it('requires specific remixer, artist owners and one compatible release across b
   }
   expect(artistRemix(src, [dst])).toBe(dst)
   expect(
-    artistRemix({ ...src, title: 'Cut (Club Remix)' }, [{ ...dst, title: 'Cut - Club Remix', artist: 'Lead;Rose' }]),
+    artistRemix({ ...src, title: 'Cut (Club Remix)' }, [
+      { ...dst, title: 'Cut - Club Remix', artist: 'Lead;Rose' },
+    ]),
   ).toBeUndefined()
   expect(artistRemix(src, [dst, { ...dst, explicit: false }])).toBeUndefined()
   expect(artistRemix(src, [dst, { ...dst, id: '2' }])).toBeUndefined()
@@ -94,4 +96,46 @@ it('requires specific remixer, artist owners and one compatible release across b
     { compilation: true },
   ])
     expect(artistRemix(src, [{ ...dst, ...diff }])).toBeUndefined()
+})
+
+it('normalizes ligatures and EP suffixes without relaxing version or artist checks', () => {
+  const src = { ...a, title: 'Mon cœur (feat. Rose)' }
+  expect(barcodeCheck(src, { ...a, title: 'Mon coeur', artist: 'Lead;Rose' })).toBe('verified')
+  expect(barcodeCheck(src, { ...a, title: 'Mon coeur', artist: 'Lead;Ruby' })).not.toBe('verified')
+  const single = { ...a, album: 'Same - Single' }
+  const ep = { ...a, title: 'Same (Original Mix)', album: 'Same EP' }
+  expect(barcodeCheck(single, ep)).toBe('verified')
+  expect(barcodeCheck(single, { ...ep, album: 'Same Live EP' })).not.toBe('verified')
+})
+
+it('requires extra title guests to agree with the artist list, date, owner and exact duration', () => {
+  const dst = { ...a, title: 'Same feat. Rose & Sky', artist: 'Lead;Sky;Rose' }
+  expect(barcodeCheck(a, dst)).toBe('verified')
+  for (const delta of [
+    { title: 'Same feat. Rose & Sky Remix' },
+    { artist: 'Lead;Ruby;Sky' },
+    { seconds: 200.2 },
+    { albumArtist: 'Sky' },
+    { releaseSlot: '2025-01-01/1/2' },
+  ])
+    expect(barcodeCheck(a, { ...dst, ...delta })).not.toBe('verified')
+})
+
+it('requires corroborating artist credits for a changed remix lead, picking only the exact album', () => {
+  const src = { ...a, title: 'Cut (Rose Remix)', album: 'Cut' }
+  const dst = { ...src, artist: 'Other;Rose', albumArtist: 'Other' }
+  const witness = { ...src, id: '2', artist: 'Lead;Rose', album: 'More Hits', compilation: true }
+  expect(corroboratedRemix(src, dst, [witness])).toBe(dst)
+  expect(corroboratedRemix(src, dst, [])).toBeUndefined()
+  for (const delta of [
+    { seconds: 201 },
+    { title: 'Cut (Rose Dub)' },
+    { isrc: 'USAAA2400022' },
+    { explicit: false },
+  ]) {
+    expect(corroboratedRemix(src, dst, [{ ...witness, ...delta }])).toBeUndefined()
+    expect(corroboratedRemix(src, { ...dst, ...delta }, [witness])).toBeUndefined()
+  }
+  expect(corroboratedRemix(src, { ...dst, compilation: true }, [witness])).toBeUndefined()
+  expect(corroboratedRemix(src, { ...dst, barcode: undefined }, [witness])).toBeUndefined()
 })

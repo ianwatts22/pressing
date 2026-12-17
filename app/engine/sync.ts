@@ -1,4 +1,4 @@
-import { artistRemix, creditSummary } from './barcode'
+import { artistRemix, corroboratedRemix, creditSummary } from './barcode'
 import { reviewMatch, resolveEdition, confidence, type ReleaseAdvice } from './reviewMatch'
 import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
@@ -274,6 +274,7 @@ export async function matchNewTracks(
       continue
     }
     let candidates: Track[]
+    let slot: Track | undefined
     const conflict = (t: Track) => code(t) === key && t.explicit !== (source.explicit ?? false)
     const ratingConflict = () => [...searches.values()].some((rows) => rows.some(conflict))
     let diagnostic = ''
@@ -285,6 +286,7 @@ export async function matchNewTracks(
         : undefined
       if (alternatives) {
         const { status, track } = await byBarcode(token, source, signal, albums)
+        if (status === 'title or credits differ') slot = track
         diagnostic = 'barcode ' + status + ' · '
         if (track && status !== 'verified') diagnostic += creditSummary(source, track) + ' · '
         if ((track && conflict(track)) || ratingConflict()) {
@@ -362,8 +364,13 @@ export async function matchNewTracks(
     const review = options?.reviewSearches && !ordinary ? reviewMatch(source, candidates) : undefined
     let pick = ordinary ?? review?.pick
     let resolvedReason: string | undefined
+    const confirmed = slot && review && !pick ? corroboratedRemix(source, slot, candidates) : undefined
     const remix = options?.alternateCodes && review && !pick ? artistRemix(source, candidates) : undefined
-    if (remix) {
+    if (confirmed) {
+      pick = confirmed
+      resolvedReason = 'Exact remix slot · original credits confirmed on a second release'
+      assess({ recording: 95, release: 100 }, 'corroborated remix')
+    } else if (remix) {
       pick = remix
       resolvedReason = 'Named remix · same recording and artist release'
       assess({ recording: 95, release: 85 }, 'named remix')

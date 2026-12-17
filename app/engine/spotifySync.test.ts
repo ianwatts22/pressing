@@ -539,3 +539,15 @@ it('holds a rating conflict on both the first search and a cached barcode review
   }
   expect(calls).toHaveLength(1)
 })
+
+it('checks the original EP when only a compilation has the named remix and filters unrelated codes', async () => {
+  const src = { ...song(1), title: 'Song (Sky Remix)', album: 'Song - EP', artist: 'Lead & Rose' }
+  const { calls } = mock({ tracks: page([raw(1)]) }, { tracks: page([raw(2)]) })
+  const options = { codes: [], found: 0, aligned: 0 }
+  const tracks = await spotifyMatches('fixture', src, signal(), false, new Map(), true, options)
+  expect(calls.map((c) => c.params.get('q'))).toEqual([
+    'isrc:' + src.isrc,
+    'track:song sky remix artist:lead album:song',
+  ])
+  expect(tracks.map((t) => t.id)).toEqual(['t1'])
+})
