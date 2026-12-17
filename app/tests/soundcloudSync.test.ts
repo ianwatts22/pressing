@@ -104,3 +104,32 @@ it('rejects incomplete and rate-limited reads instead of interpreting them as em
   expect(() => cloudTracks({ error: 'Wait', retryAt: 500 })).toThrow('Wait')
   expect(() => cloudTracks({ rows: [{ urn: 'soundcloud:playlists:1', title: 'Wrong' }] })).toThrow('Invalid')
 })
+
+it.each(['Spotify', 'Apple Music'] as const)(
+  'reviews a compilation from %s and explains preview-only uploads',
+  async (partner) => {
+    const data = await readFixtures()
+    const morning = initialLists(data, 2)
+    const review = preview(data, morning, partner, 'SoundCloud', {}).at(-1)
+    expect(review).toMatchObject({ state: 'review', reason: 'Source is a compilation' })
+    const chosen = { [review!.song.id]: data.uploads[4]!.id }
+    expect(preview(data, morning, partner, 'SoundCloud', chosen).at(-1)?.state).toBe('add')
+    const night = initialLists(data, 0)
+    expect(preview(data, night, partner, 'SoundCloud', {})[1]).toMatchObject({
+      state: 'unmatched',
+      reason: 'Destination unavailable or preview only',
+    })
+  },
+)
+
+it('adds two distinct versions sharing an ISRC on the first run and neither on the second', async () => {
+  const data = await readFixtures()
+  const base = data.uploads[0]!
+  const target = data.Spotify[0]!
+  const dub = { ...base, id: 'soundcloud:tracks:9123', title: base.title + ' (Dub)' }
+  const pair = { SoundCloud: [base, dub], Spotify: [], 'Apple Music': [] }
+  const catalog = { ...data, Spotify: [target, { ...target, id: 'dub', title: dub.title }] }
+  const first = simulate(catalog, pair, 'SoundCloud', 'Spotify', {})
+  expect(first.updated.Spotify.map((t) => t.id)).toEqual([target.id, 'dub'])
+  expect(simulate(catalog, first.updated, 'SoundCloud', 'Spotify', {}).added).toBe(0)
+})

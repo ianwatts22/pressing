@@ -1,5 +1,5 @@
 import { normalizeTrack } from './import'
-import { code, compareCatalogRelease, isCompilation, plan } from './matcher'
+import { code, compareCatalogRelease, isCompilation, plan, recordingIdentity } from './matcher'
 import type { SoundCloudResult } from './soundcloud'
 import type { Batch, Track } from './types'
 
@@ -28,22 +28,21 @@ export type CloudMatch = {
 }
 
 // SoundCloud often lacks an album and rating. Neither field proves a recording match.
-function sameVersion(song: Track, target: Track) {
+function rejection(song: Track, target: Track) {
+  if (!target.available) return 'Destination unavailable or preview only'
+  if (!song.seconds || !target.seconds) return 'Missing track length'
+  if (Math.abs(song.seconds - target.seconds) > 1) return 'Different track length'
   const comparison = compareCatalogRelease(song, target)
-  return (
-    comparison.creditsAgree &&
-    !!song.seconds &&
-    !!target.seconds &&
-    Math.abs(song.seconds - target.seconds) <= 1 &&
-    comparison.reasons.every((reason) =>
-      [
+  if (!comparison.creditsAgree) return 'Different artist credits'
+  return comparison.reasons.find(
+    (reason) =>
+      ![
         'Content rating unknown',
         'Album unconfirmed',
         'Missing album',
         'Compilation release',
         'No shared recording code',
       ].includes(reason),
-    )
   )
 }
 
@@ -56,7 +55,8 @@ export function planCloudSync(batch: Batch, decisions: Record<string, string> = 
     if (!song.artist) return { song, state: 'unmatched', reason: 'Missing artist credit' }
     if (seen.has(song.id)) return { song, state: 'repeat', reason: 'Repeated in source' }
     seen.add(song.id)
-    const options = candidates.map((c) => c.track).filter((t) => sameVersion(song, t))
+    const checked = candidates.map(({ track }) => ({ track, issue: rejection(song, track) }))
+    const options = checked.filter((c) => !c.issue).map((c) => c.track)
     const exact = options.filter((t) => code(song) && code(t) === code(song))
     const present = exact.find((t) => t.inPlaylist)
     if (present) return { song, state: 'present', reason: 'Already in playlist', pick: present }
@@ -64,34 +64,40 @@ export function planCloudSync(batch: Batch, decisions: Record<string, string> = 
       return {
         song,
         state: 'unmatched',
-        reason: candidates.length ? 'Different version or length' : 'No catalog match',
+        reason: checked[0]?.issue ?? 'No catalog match',
       }
     const decision = options.find((t) => t.id === decisions[song.id])
     const inList = options.some((t) => t.inPlaylist)
-    const clean = exact.filter((t) => !isCompilation(t))
-    const owned = clean.filter((t) => t.library)
-    const preferred = owned.length ? owned : clean
+    const originals = exact.filter((t) => !isCompilation(t))
+    const owned = originals.filter((t) => t.library)
+    const preferred = owned.length ? owned : originals
     const ratings = new Set(exact.map((t) => t.explicit))
-    const automatic = !inList && preferred.length === 1 && ratings.size === 1 ? preferred[0] : undefined
+    const automatic =
+      !isCompilation(song) && !inList && preferred.length === 1 && ratings.size === 1
+        ? preferred[0]
+        : undefined
     const pick = decision ?? automatic
     if (!pick)
       return {
         song,
         state: 'review',
         options,
-        reason: inList
-          ? 'Possible existing copy'
-          : !exact.length
-            ? 'No shared recording code'
-            : !clean.length
-              ? 'Compilation only'
-              : 'Multiple editions',
+        reason: isCompilation(song)
+          ? 'Source is a compilation'
+          : inList
+            ? 'Possible existing copy'
+            : !exact.length
+              ? 'No shared recording code'
+              : !originals.length
+                ? 'Compilation only'
+                : 'Multiple editions',
       }
     if (pick.inPlaylist) return { song, state: 'present', reason: 'Confirmed in playlist', pick }
-    if (additions.has(pick.id) || (code(pick) && recordings.has(code(pick))))
+    const recording = recordingIdentity(pick)
+    if (additions.has(pick.id) || recordings.has(recording))
       return { song, state: 'repeat', reason: 'Already in this batch' }
     additions.add(pick.id)
-    recordings.add(code(pick))
+    recordings.add(recording)
     return {
       song,
       state: 'add',
