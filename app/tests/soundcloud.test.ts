@@ -5,6 +5,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import schema from '../convex/schema'
 import { encryptGrant } from '../src/personal/auth'
 import { soundCloudRedirect } from '../engine/soundcloud'
+import { cloudTracks } from '../engine/soundcloudSync'
 import { unseal } from '../engine/privateGrant'
 
 const modules = import.meta.glob('../convex/**/*.ts')
@@ -100,7 +101,7 @@ it('reads playlist summaries first, then follows only same-playlist pages and ke
   expect(index.pathname).toBe('/me/playlists')
   expect(index.searchParams.get('show_tracks')).toBe('false')
   expect(index.searchParams.get('linked_partitioning')).toBe('true')
-  const track = { urn: song.urn, title: 'Sample', artist: 'Artist' }
+  const track = { urn: song.urn, title: 'Sample', artist: 'Artist', uploader: 'Uploader' }
   expect(await t.action(soundcloud.request, { command: 'read', grant, urn })).toEqual({
     rows: [track, track],
     partial: false,
@@ -137,4 +138,29 @@ it('only revokes app access on explicit disconnect', async () => {
     'https://api.soundcloud.com/disconnect',
     expect.objectContaining({ method: 'POST' }),
   )
+})
+
+it('passes match evidence from the gated reader to the planner without treating uploaders as artists', async () => {
+  const { t, grant } = await connect()
+  const track = {
+    urn: 'soundcloud:tracks:900',
+    title: 'Sample',
+    user: { username: 'Label' },
+    duration: 210000,
+    isrc: 'ZZPTS2600001',
+    access: 'playable',
+  }
+  transport.mockResolvedValueOnce(
+    Response.json({ collection: [track, { ...track, metadata_artist: 'Singer' }] }),
+  )
+  const result = await t.action(soundcloud.request, { command: 'read', grant, urn })
+  const rows = cloudTracks(result, 2)
+  expect(rows[0]).toMatchObject({ artist: '', uploader: 'Label' })
+  expect(rows[1]).toMatchObject({
+    artist: 'Singer',
+    uploader: 'Label',
+    seconds: 210,
+    available: true,
+    isrc: track.isrc,
+  })
 })

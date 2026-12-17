@@ -203,7 +203,7 @@ export function releaseSlot(date: unknown, disc: unknown, track: unknown) {
   if (slot) return date + '/' + slot
 }
 
-function normalize(item: unknown, row: number, role: Role): Track {
+export function normalizeTrack(item: unknown, row: number, role: Role): Track {
   const outer = object(item)
   if (outer && ('item' in outer || 'track' in outer) && outer.item == null && outer.track == null)
     throw Error('Unavailable item at row ' + row)
@@ -249,7 +249,7 @@ export function parseTracks(raw: string, role: Role = 'source'): Track[] {
   if (!records.length) throw Error('Expected a list of tracks.')
   const ids = new Set<string>()
   return records.map((item, index) => {
-    const track = normalize(item, index + 1, role)
+    const track = normalizeTrack(item, index + 1, role)
     if (role !== 'source' && ids.has(track.id))
       throw Error('Duplicate destination ID at row ' + (index + 1))
     ids.add(track.id)

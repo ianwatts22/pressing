@@ -3,11 +3,9 @@ import { v } from 'convex/values'
 import { z } from 'zod'
 import { internalAction } from './_generated/server'
 import { publicGrantKey, seal, unseal } from '../engine/privateGrant'
-import { retryAfterMs } from '../engine/operations'
-import { soundCloudRedirect, type SoundCloudResult, type SoundCloudRow } from '../engine/soundcloud'
+import { api, failure, readSoundCloud } from '../engine/soundcloudReader'
+import { soundCloudRedirect, type SoundCloudResult } from '../engine/soundcloud'
 
-const api = 'https://api.soundcloud.com'
-const playlist = /^soundcloud:playlists:\d+$/
 const pending = z.strictObject({
   code: z.string().min(1).max(4096),
   verifier: z.string().regex(/^[\w.~\-]{43,128}$/),
@@ -40,69 +38,6 @@ export const config = internalAction({
   },
 })
 
-function failure(response: Response): SoundCloudResult {
-  if (response.status === 429)
-    return { error: 'SoundCloud asked us to wait.', retryAt: Date.now() + (retryAfterMs(response) ?? 60000) }
-  if ([400, 401].includes(response.status))
-    return { error: 'Reconnect SoundCloud to continue.', reconnect: true }
-  if (response.status === 403) return { error: 'SoundCloud declined access.' }
-  return { error: 'SoundCloud didn’t respond as expected. Try again later.' }
-}
-
-const item = z.object({
-  urn: z.string(),
-  title: z.string().trim().min(1),
-  track_count: z.number().int().nonnegative().nullish(),
-  metadata_artist: z.string().nullish(),
-  user: z.object({ username: z.string().nullish() }).nullish(),
-})
-const page = z.object({ collection: z.array(z.unknown()), next_href: z.string().nullish() })
-
-async function read(token: string, urn?: string): Promise<SoundCloudResult> {
-  if (urn !== undefined && !playlist.test(urn)) return { error: 'Choose a SoundCloud playlist.' }
-  const path = urn ? '/playlists/' + urn + '/tracks' : '/me/playlists'
-  let url = new URL(path, api)
-  url.searchParams.set('linked_partitioning', 'true')
-  if (!urn) {
-    url.searchParams.set('show_tracks', 'false')
-    url.searchParams.set('limit', '200')
-  }
-  const rows: SoundCloudRow[] = []
-  const seen = new Set<string>()
-  const signal = AbortSignal.timeout(25000)
-  let partial = false
-  while (seen.size < 5 && !seen.has(url.href)) {
-    if (url.origin !== api || decodeURIComponent(url.pathname) !== path || url.username || url.password)
-      return { error: 'SoundCloud sent an unexpected page.' }
-    seen.add(url.href)
-    const res = await fetch(url, {
-      headers: { Authorization: 'OAuth ' + token, Accept: 'application/json' },
-      redirect: 'error',
-      signal,
-    })
-    if (!res.ok) return failure(res)
-    const data = page.parse(await res.json())
-    for (const entry of data.collection) {
-      const row = item.safeParse(entry).data
-      if (!row || !(urn ? /^soundcloud:tracks:\d+$/ : playlist).test(row.urn)) {
-        partial = true
-        continue
-      }
-      const { title } = row
-      const artist = row.metadata_artist?.trim() || row.user?.username?.trim()
-      rows.push({
-        urn: row.urn,
-        title,
-        ...(urn && artist ? { artist } : {}),
-        ...(!urn && row.track_count != null ? { count: row.track_count } : {}),
-      })
-    }
-    if (!data.next_href) return { rows, partial }
-    url = new URL(data.next_href, api)
-  }
-  return { rows, partial: true }
-}
-
 export const request = internalAction({
   args: {
     command: v.union(v.literal('connect'), v.literal('read'), v.literal('disconnect')),
@@ -119,6 +54,10 @@ export const request = internalAction({
           title: v.string(),
           artist: v.optional(v.string()),
           count: v.optional(v.number()),
+          uploader: v.optional(v.string()),
+          duration: v.optional(v.number()),
+          isrc: v.optional(v.string()),
+          access: v.optional(v.string()),
         }),
       ),
     ),
@@ -174,7 +113,15 @@ export const request = internalAction({
         })
         return res.status === 204 ? {} : failure(res)
       }
-      return await read(token, urn)
+      return await readSoundCloud(
+        (url, signal) =>
+          fetch(url, {
+            headers: { Authorization: 'OAuth ' + token, Accept: 'application/json' },
+            redirect: 'error',
+            signal,
+          }),
+        urn,
+      )
     } catch {
       return { error: 'Couldn’t read SoundCloud. Reconnect and try again.' }
     }

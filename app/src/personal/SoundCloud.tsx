@@ -206,6 +206,7 @@ export function SoundCloud() {
               <li key={i}>
                 {row.title}
                 {row.artist && ' · ' + row.artist}
+                {row.uploader && row.uploader !== row.artist && ' · Uploaded by ' + row.uploader}
               </li>
             ))}
           </ol>

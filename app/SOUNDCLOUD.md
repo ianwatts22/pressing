@@ -2,6 +2,20 @@
 
 This connector is dormant. The private dashboard can show the signed-in person’s own playlists, then read one selected playlist. It cannot play audio, transfer tracks, edit playlists or run in the background.
 
+## Try a sync offline
+
+Run `pnpm demo:soundcloud` from `app/` and open `dist/soundcloud-demo.html` in a browser. The self-contained file uses synthetic tracks and blocks network requests. It has no OAuth, account writes, scheduler or analytics. Refresh to reset the demo. The public and personal builds have no link to this file.
+
+Choose a sample playlist and Spotify or Apple Music. The center button reverses the direction for one additions-only simulation. **Simulate sync** appends eligible tracks in source order. Expand the destination playlist to inspect the result. **Check again** should add nothing. Use **+ Sample track** to try an incremental update. Switching direction is manual.
+
+- **Night drive** starts with an existing track, a library copy, a labeled remix, an unverified recording, a compilation, a different dub, a catalog match and a repeat. Three additions are ready. Review the unverified recording and compilation separately.
+- **Deep cuts** includes a preview-only upload and an uploader without an artist credit.
+- **Morning radio** is a simpler playlist with one existing track.
+
+The demo injects paginated responses into the same reader as the private Convex action, then normalizes the songs with the import engine. A matching recording code, credits, version and length within one second can resolve a unique playable candidate when SoundCloud omits album or rating. Known rating conflicts block selection. Compilations and missing codes require review. These rules are experimental and confined to the simulation. The tiny preloaded catalogs do not measure live search coverage.
+
+Run `pnpm exec vitest run tests/soundcloud.test.ts tests/soundcloudSync.test.ts` and, after building the demo, `pnpm exec playwright test tests/soundcloud-demo.spec.ts`.
+
 ## Before activation
 
 Ian owns the rollout. Keep `PASS_THE_SET_SOUNDCLOUD_APPROVED` unset until SoundCloud explicitly approves the intended playlist and DJ application use and Ian approves the private preview. Artist Pro and registered app credentials alone do not establish that approval. Keep this control for as long as the integration depends on provider approval.
