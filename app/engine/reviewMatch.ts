@@ -1,5 +1,5 @@
 import { code, compareCatalogRelease, isCompilation, sameFeature, songCredits, words } from './matcher'
-import { albumFamily, editionName } from './editions'
+import { albumFamily, editionName, editionRank } from './editions'
 import type { Track } from './types'
 
 const names = (credit: string) => credit.split(/;|\s+&\s+|,\s+/).map(words)
@@ -68,10 +68,22 @@ function inspect(a: Track, b: Track) {
   ]
     .filter(Boolean)
     .join(' · ')
-  if (!credit || !album(b) || !distinct(right) || isCompilation(b)) return flags
+  if (!credit || !album(b) || !distinct(right)) return flags
+  // Preserve a compilation the listener picked only when both catalogs agree on the release.
+  if (isCompilation(b)) {
+    if (isCompilation(a) && credit !== 'joint billing' && owners && words(a.album) === words(b.album))
+      return { track: b, reason: credit + ' · same source compilation', rank: 3 }
+    return flags
+  }
   if (credit === 'joint billing' && (!equal || !owners || !owned)) return flags
   if (equal && owners && distinct(left) && !isCompilation(a))
     return { track: b, reason: credit + ' · same album', rank: 0 }
+  if (credit !== 'joint billing' && equal && owners && distinct(left))
+    return { track: b, reason: credit + ' · same release credits', rank: 1 }
+  const sharedLead = left.includes(artist[0]!) && right.includes(artist[0]!)
+  const onlyPerformers = [...left, ...right].every((n) => artist.includes(n))
+  if (credit !== 'joint billing' && equal && sharedLead && onlyPerformers)
+    return { track: b, reason: credit + ' · shared album lead', rank: 1 }
   if (!owned || credit === 'joint billing') return flags
   if (equal && left.every((n) => artist.includes(n)) && left.includes(right[0]!))
     return { track: b, reason: credit + ' · same artist release', rank: 1 }
@@ -83,6 +95,7 @@ function inspect(a: Track, b: Track) {
     return flags
   if (
     isCompilation(a) ||
+    (sharedLead && onlyPerformers && (a.isSingle || b.isSingle)) ||
     (owners && (a.isSingle || b.isSingle || albumFamily(album(a)) === albumFamily(album(b))))
   )
     return { track: b, reason: credit + ' · artist edition', rank: 2 }
@@ -99,6 +112,39 @@ export function reviewMatch(source: Track, candidates: Track[]) {
   const first = valid[0]
   if (!first) return { reason: [...new Set(checks)].slice(0, 3).join(' / ') }
   const peers = valid.filter((v) => v.rank === first.rank)
-  if (peers.length !== 1) return { reason: 'Multiple matching editions' }
+  if (peers.length > 1) {
+    if (peers.some((p) => p.track.isSingle === undefined)) return { reason: 'Unknown edition type' }
+    const original = peers.filter(
+      ({ track: t }) => album(t) === album(source) && t.isSingle === source.isSingle,
+    )
+    const pool = original.length ? original : peers
+    const tier = Math.min(...pool.map((p) => editionRank(p.track)))
+    const preferred = pool.filter((p) => editionRank(p.track) === tier)
+    if (preferred.length === 1)
+      return { pick: preferred[0]!.track, reason: preferred[0]!.reason + ' · preferred edition' }
+    const reference = preferred[0]!.track
+    const sameRelease = preferred.every(
+      ({ track: t }) =>
+        t.album === reference.album &&
+        t.artist === reference.artist &&
+        t.albumArtist === reference.albumArtist &&
+        t.title === reference.title &&
+        t.version === reference.version &&
+        album(t) === album(source) &&
+        t.isSingle !== undefined &&
+        t.isSingle === source.isSingle &&
+        same(names(t.albumArtist), names(source.albumArtist)) &&
+        words(t.title) === words(source.title) &&
+        same(names(t.artist), names(source.artist)) &&
+        t.seconds === source.seconds &&
+        t.compilation === source.compilation,
+    )
+    if (sameRelease)
+      return {
+        pick: preferred.map((p) => p.track).sort((a, b) => a.id.localeCompare(b.id))[0]!,
+        reason: 'Identical recording, duration and release metadata',
+      }
+    return { reason: 'Multiple matching editions' }
+  }
   return { pick: first.track, reason: first.reason }
 }
