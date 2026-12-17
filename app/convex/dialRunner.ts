@@ -26,6 +26,17 @@ const credentials = z.object({
 })
 const stage = z.object({
   binding: z.string(),
+  review: z
+    .object({
+      scope: z.string(),
+      searches: z.array(
+        z.tuple([
+          z.string(),
+          z.array(z.custom<Track>((value) => !!value && typeof value === 'object' && 'id' in value)),
+        ]),
+      ),
+    })
+    .optional(),
   picks: z.array(z.object({ id: z.string(), isrc: z.string(), available: z.literal(true) })).max(100),
 })
 export const publicKey = internalAction({
@@ -184,6 +195,13 @@ export const run = internalAction({
       const excluded = new Set(repair?.exclude)
       const approved = repair?.apply ? row.preview : undefined
       if (attempt && !approved) return 'stale'
+      if (
+        repair?.review &&
+        (next.length !== row.seen.length ||
+          (repair.apply && (!approved?.checks || approved.snapshot !== repair.reviewedSnapshot)))
+      )
+        return 'stale'
+      if (approved?.checks && !repair?.review) return 'stale'
       if (approved && row.coverage) {
         for (const group of row.coverage.reasons)
           for (const position of group.positions)
@@ -260,13 +278,18 @@ export const run = internalAction({
       const binding = (selected: Track[]) =>
         digest(JSON.stringify([row.owner, row.target, row.market, row.source, selected, original.tracks]))
       const stagedPlan =
-        approved?.snapshot && row.staged && row.staged.expires > Date.now()
+        (approved?.snapshot || repair?.review) && row.staged && row.staged.expires > Date.now()
           ? stage.parse(unseal(row.staged.box))
           : undefined
-      const cached = stagedPlan?.binding === binding(batch) ? stagedPlan.picks : undefined
+      const cached = approved && stagedPlan?.binding === binding(batch) ? stagedPlan.picks : undefined
+      const scope = repair?.review ? digest(JSON.stringify([binding([]), before])) : undefined
+      const reuse = scope && stagedPlan?.review?.scope === scope ? stagedPlan.review : undefined
+      const reviewSearches = scope ? new Map(reuse?.searches) : undefined
+      if (repair?.review && repair.apply && (!reuse || !cached)) return 'stale'
       const changes = cached
         ? []
         : await matchNewTracks(batch, original, spotify.token, signal, undefined, undefined, {
+            reviewSearches,
             conserve: !!approved && !approved.snapshot,
             pausePreview:
               repair && !repair.apply
@@ -301,14 +324,27 @@ export const run = internalAction({
           return 'stale'
         preview = { at: coverage.at, positions, present, snapshot }
         if (!repair.apply) {
-          if (picks.length && picks.length <= 100) {
+          if (repair.review)
+            preview.checks = changes.flatMap((c) =>
+              c.pick
+                ? [
+                    {
+                      position: tracks.indexOf(c.source) + 1,
+                      reason: c.reason ?? 'Verified by existing matcher',
+                    },
+                  ]
+                : [],
+            )
+          if ((picks.length || reviewSearches?.size) && picks.length <= 100) {
             const box = seal(
               stage.parse({
+                ...(reviewSearches && scope ? { review: { scope, searches: [...reviewSearches] } } : {}),
                 binding: binding(positions.map((n) => tracks[n - 1]!)),
                 picks: picks.map(({ id, isrc, available }) => ({ id, isrc, available })),
               }),
             )
-            if (box.length < 250000) staged = { box, expires: Date.now() + 10 * 60 * 1000 }
+            if (box.length < 250000)
+              staged = { box, expires: reuse ? row.staged!.expires : Date.now() + 10 * 60 * 1000 }
           }
           return 'preview'
         }
@@ -390,7 +426,7 @@ export const run = internalAction({
       ...(seen ? { seen } : {}),
       ...(coverage && (outcome !== 'cooldown' || preview) ? { coverage } : {}),
       ...(preview && (outcome === 'preview' || outcome === 'cooldown') ? { preview } : {}),
-      ...(repair?.apply && (outcome === 'cooldown' || outcome === 'budget')
+      ...(repair?.apply && !repair.review && (outcome === 'cooldown' || outcome === 'budget')
         ? { retryRepair: repair, attempt }
         : {}),
       staged,

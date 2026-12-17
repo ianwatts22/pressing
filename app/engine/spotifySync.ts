@@ -204,6 +204,7 @@ export async function spotifyMatches(
   signal: AbortSignal,
   conserve = false,
   searches = new Map<string, Track[]>(),
+  recordingOnly = false,
 ): Promise<Track[]> {
   const { get } = reads(token, signal)
   const candidates = new Map<string, Track>()
@@ -234,6 +235,7 @@ export async function spotifyMatches(
     }
   }
   if (isrc) await search('isrc:' + isrc)
+  if (recordingOnly) return [...candidates.values()]
   const title = words(source.title).slice(0, 150)
   const artist = words(source.artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!).slice(0, 80)
   const exact = rankReleases(

@@ -66,6 +66,12 @@ export const status = internalQuery({
 
 const reservation = (ctx: QueryCtx) => ctx.db.query('browserWrite').unique()
 
+export const reviewChecks = internalQuery({
+  args: {},
+  returns: v.union(v.null(), plan),
+  handler: async (ctx) => (await current(ctx))?.preview ?? null,
+})
+
 // Serialize public browser writes with enrollment. Once connected, the worker
 // owns additions for this destination until the user disconnects.
 export const reserve = internalMutation({

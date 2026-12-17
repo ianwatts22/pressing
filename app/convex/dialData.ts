@@ -15,12 +15,15 @@ export const reconcile = v.object({
   expectedSize: v.number(),
   exclude: v.array(v.number()),
   apply: v.boolean(),
+  review: v.optional(v.boolean()),
+  reviewedSnapshot: v.optional(v.string()),
 })
 
 export const plan = v.object({
   positions: v.array(v.number()),
   present: v.array(v.number()),
   snapshot: v.optional(v.string()),
+  checks: v.optional(v.array(v.object({ position: v.number(), reason: v.string() }))),
   at: v.number(),
 })
 
