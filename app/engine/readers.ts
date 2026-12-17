@@ -2,7 +2,7 @@ import { beforeSearch, pauseSearch } from './searchGate'
 import { cooldown, phaseOf, report, retryDelay } from './operations'
 import { beginRequest, quotaExceeded, type Provider } from './syncDiagnostics'
 import { editionRank } from './editions'
-import { parseTracks } from './import'
+import { parseTracks, releaseSlot } from './import'
 import { albumCredit, code, eligibleForSuggestion, words } from './matcher'
 import type { Track } from './types'
 
@@ -411,6 +411,9 @@ function catalogTrack(entry: unknown) {
   const album = object(object(Array.isArray(albums) ? albums[0] : null).attributes)
   if (typeof album.artistName === 'string') track.albumArtist = album.artistName
   if (typeof album.isSingle === 'boolean') track.isSingle = album.isSingle
+  const attrs = object(song.attributes)
+  const slot = releaseSlot(album.releaseDate, attrs.discNumber, attrs.trackNumber)
+  if (slot) track.releaseSlot = slot
   track.compilation ||= album.isCompilation === true
   return track
 }
@@ -470,6 +473,7 @@ async function enrichApple(
     if (!info) continue
     track.isrc ||= info.isrc
     track.isSingle ??= info.isSingle
+    if (info.releaseSlot) track.releaseSlot = info.releaseSlot
     track.album ||= info.album
     track.albumArtist ||= info.albumArtist
     track.compilation ||= info.compilation

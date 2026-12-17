@@ -9,6 +9,8 @@ export const coverage = v.object({
   spotifySeconds: v.number(),
   reasons: v.array(v.object({ label: v.string(), positions: v.array(v.number()) })),
   planned: v.number(),
+  excluded: v.optional(v.array(v.number())),
+  recheck: v.optional(v.object({ revision: v.number(), checked: v.array(v.number()) })),
 })
 export const reconcile = v.object({
   target: v.string(),

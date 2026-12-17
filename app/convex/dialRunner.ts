@@ -18,6 +18,8 @@ import { coveredPositions } from '../engine/coverage'
 import { code, identity } from '../engine/matcher'
 import type { Track } from '../engine/types'
 
+// Bump only when new matching evidence can resolve previously held songs.
+const matcherRevision = 1
 const digest = (input: string) => createHash('sha256').update(input).digest('hex')
 const ids = (rows: Track[]) => rows.map((t) => digest(t.id))
 const credentials = z.object({
@@ -183,16 +185,39 @@ export const run = internalAction({
       const previous = new Set(row.seen)
       const next = ids(tracks)
       const fresh = tracks.filter((_, i) => !previous.has(next[i]!))
-      if (!manual && !fresh.length) {
+      // Never transfer a hold to a different song after an Apple reorder.
+      const prior =
+        row.coverage?.apple === row.seen.length && row.seen.every((id, i) => next[i] === id)
+          ? row.coverage
+          : undefined
+      const checked = new Set(prior?.recheck?.revision === matcherRevision ? prior.recheck.checked : [])
+      const protectedPositions = new Set([...(prior?.excluded ?? []), ...(repair?.exclude ?? [])])
+      const waiting =
+        !repair && !fresh.length && !row.preview && prior && !prior.planned
+          ? prior.reasons
+              .filter((g) => g.label !== 'Apple library and shared IDs differ')
+              .sort(
+                (a, b) =>
+                  Number(b.label === 'Multiple matching editions') -
+                  Number(a.label === 'Multiple matching editions'),
+              )
+              .flatMap((g) => g.positions)
+              .filter((n) => !checked.has(n) && !protectedPositions.has(n))
+          : []
+      const quota = waiting.length ? await ctx.runQuery(internal.searchBudget.status, {}) : undefined
+      const retry = new Set(waiting.slice(0, Math.min(15, quota?.remaining ?? 0)))
+      if (!manual && !fresh.length && !retry.size) {
         seen = next
+        held = prior?.reasons.reduce((n, g) => n + g.positions.length, 0) ?? 0
         return 'unchanged'
       }
       if (repair && row.seen.some((id, i) => next[i] !== id)) return 'stale'
       if (!repair && fresh.length > 25) return 'batch'
       if (fresh.length && row.seen.some((key) => !next.includes(key))) return 'changed'
-      const fingerprint = (list: Track[]) => JSON.stringify(list.map((t) => [identity(t), t.available]))
+      const fingerprint = (list: Track[]) =>
+        JSON.stringify(list.map((t) => [identity(t), t.available, t.isSingle, t.releaseSlot]))
       const before = fingerprint(tracks)
-      const excluded = new Set(repair?.exclude)
+      const excluded = new Set(repair ? protectedPositions : [])
       const approved = repair?.apply ? row.preview : undefined
       if (attempt && !approved) return 'stale'
       if (
@@ -214,7 +239,9 @@ export const run = internalAction({
               !excluded.has(i + 1) &&
               (!approved || approved.positions.includes(i + 1)),
           )
-        : fresh
+        : retry.size
+          ? tracks.filter((_, i) => retry.has(i + 1))
+          : fresh
       const needed = new Set(batch)
       for (const t of tracks) if (!code(t) || !t.seconds) needed.add(t)
       await enrichSharedTracks([...needed], dev, row.market, signal)
@@ -246,6 +273,11 @@ export const run = internalAction({
           appleSeconds: count(tracks),
           spotifySeconds: count(destination),
           planned,
+          ...(protectedPositions.size ? { excluded: [...protectedPositions] } : {}),
+          recheck: {
+            revision: matcherRevision,
+            checked: [...checked].filter((n) => !present.includes(n)),
+          },
           reasons: [...reasons]
             .map(([label, positions]) => ({
               label,
@@ -254,10 +286,9 @@ export const run = internalAction({
             .filter((g) => g.positions.length),
         }
       }
-      // Only reuse review positions while their entire source prefix still agrees.
-      if (!repair && row.coverage?.apple === row.seen.length && row.seen.every((id, i) => next[i] === id))
-        for (const group of row.coverage.reasons)
-          for (const position of group.positions) hold(position, group.label)
+      if (!repair && prior)
+        for (const group of prior.reasons)
+          for (const position of group.positions) if (!retry.has(position)) hold(position, group.label)
       if (repair)
         for (const position of excluded)
           hold(
@@ -284,7 +315,7 @@ export const run = internalAction({
       const cached = approved && stagedPlan?.binding === binding(batch) ? stagedPlan.picks : undefined
       const scope = repair?.review ? digest(JSON.stringify([binding([]), before])) : undefined
       const reuse = scope && stagedPlan?.review?.scope === scope ? stagedPlan.review : undefined
-      const reviewSearches = scope ? new Map(reuse?.searches) : undefined
+      const reviewSearches = !repair || scope ? new Map(reuse?.searches) : undefined
       if (repair?.review && repair.apply && (!reuse || !cached)) return 'stale'
       const changes = cached
         ? []
@@ -292,15 +323,17 @@ export const run = internalAction({
             reviewSearches,
             conserve: !!approved && !approved.snapshot,
             pausePreview:
-              repair && !repair.apply
+              (repair && !repair.apply) || retry.size
                 ? (until) => {
                     budgetResetAt = until
                   }
                 : undefined,
           })
-      for (const c of changes)
-        if (c.status === 'review')
-          hold(tracks.indexOf(c.source) + 1, c.reason || 'Existing recording needs review')
+      for (const c of changes) {
+        const position = tracks.indexOf(c.source) + 1
+        if (c.status === 'review' && !c.deferred && (!repair || repair.review)) checked.add(position)
+        if (c.status === 'review') hold(position, c.reason || 'Existing recording needs review')
+      }
       const picks = cached ?? changes.flatMap((c) => (c.pick ? [c.pick] : []))
       held = excluded.size + changes.filter((c) => c.status === 'review').length
       coverage = summarize(original.tracks, picks.length)
@@ -367,6 +400,14 @@ export const run = internalAction({
           JSON.stringify(original.tracks.map(identity)) !== JSON.stringify(current.tracks.map(identity))
         )
           return 'changed'
+        // Playlist responses can omit the album details used to resolve a tie.
+        const selected = cached ? batch : changes.filter((c) => c.pick).map((c) => c.source)
+        const detailed = selected.filter((t) => t.releaseSlot)
+        if (detailed.length) {
+          const updated = detailed.map((t) => apple[tracks.indexOf(t)]!)
+          await enrichSharedTracks(updated, dev, row.market, signal)
+          if (fingerprint(updated) !== fingerprint(detailed)) return 'changed'
+        }
         await checkpoint({ pending: true })
         const response = await spotifyPost(
           signal,
@@ -408,7 +449,7 @@ export const run = internalAction({
       }
       held = coverage.reasons.reduce((n, g) => n + g.positions.length, 0)
       if (!repair) seen = next
-      return fresh.length || repair ? 'verified' : 'unchanged'
+      return batch.length || repair ? 'verified' : 'unchanged'
     }
     try {
       outcome = await execute()
@@ -422,6 +463,11 @@ export const run = internalAction({
           : stats.denied || error instanceof Reconnect
             ? 'reconnect'
             : 'failed'
+    }
+    // A pre-write failure must not retire a hold or replace the last verified comparison.
+    if (!repair && coverage?.planned) {
+      coverage = undefined
+      held = row.held
     }
     await ctx.runMutation(internal.daily.finish, {
       ...ticket,

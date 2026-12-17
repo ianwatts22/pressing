@@ -2,7 +2,7 @@ import { pauseSearch } from './searchGate'
 import { checkWrite, writeResult, report, retryDelay } from './operations'
 import { z } from 'zod'
 import { rankReleases } from './releases'
-import { parseTracks } from './import'
+import { parseTracks, releaseSlot } from './import'
 import { code, words } from './matcher'
 import { createReadSession, playlistDescription, spotifyTracks, type ReadSession } from './readers'
 import type { Track } from './types'
@@ -221,7 +221,14 @@ export async function spotifyMatches(
       const parsed = searchTrack.safeParse(raw)
       if (!parsed.success) continue
       const [track] = parseTracks(JSON.stringify([parsed.data]))
-      if (track) found.push(track)
+      if (!track) continue
+      const slot = releaseSlot(
+        parsed.data.album?.release_date,
+        parsed.data.disc_number,
+        parsed.data.track_number,
+      )
+      if (slot) track.releaseSlot = slot
+      found.push(track)
     }
     searches.set(q, found)
     return found

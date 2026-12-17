@@ -11,6 +11,7 @@ export type Track = {
   explicit: boolean | null
   compilation: boolean
   isSingle?: boolean
+  releaseSlot?: string
   available: boolean
   library: boolean
   inPlaylist: boolean

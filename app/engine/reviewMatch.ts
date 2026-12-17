@@ -102,7 +102,7 @@ function inspect(a: Track, b: Track) {
   return flags
 }
 
-// Internal repair previews only. A matching recording code alone never licenses a swap.
+// The private daily worker and its repair previews use the same recording checks.
 export function reviewMatch(source: Track, candidates: Track[]) {
   const exact = candidates.filter((t) => code(source) && code(t) === code(source))
   if (!exact.length) return { reason: 'No matching recording code' }
@@ -122,6 +122,34 @@ export function reviewMatch(source: Track, candidates: Track[]) {
     const preferred = pool.filter((p) => editionRank(p.track) === tier)
     if (preferred.length === 1)
       return { pick: preferred[0]!.track, reason: preferred[0]!.reason + ' · preferred edition' }
+    // Distinguish reissues using the album release day, disc and track number.
+    if (source.releaseSlot && preferred.every(({ track }) => track.releaseSlot)) {
+      const aligned = preferred.filter(
+        ({ track }) =>
+          track.releaseSlot === source.releaseSlot &&
+          album(track) === album(source) &&
+          track.isSingle === source.isSingle &&
+          isCompilation(track) === isCompilation(source) &&
+          same(sorted(names(track.albumArtist)), sorted(names(source.albumArtist))),
+      )
+      const ref = aligned[0]?.track
+      if (
+        ref &&
+        aligned.every(
+          ({ track: t }) =>
+            t.title === ref.title &&
+            t.version === ref.version &&
+            t.artist === ref.artist &&
+            t.album === ref.album &&
+            t.albumArtist === ref.albumArtist &&
+            t.seconds === ref.seconds,
+        )
+      )
+        return {
+          pick: aligned.map((p) => p.track).sort((a, b) => a.id.localeCompare(b.id))[0]!,
+          reason: 'Same recording, release date, disc and track number',
+        }
+    }
     const reference = preferred[0]!.track
     const sameRelease = preferred.every(
       ({ track: t }) =>
@@ -137,6 +165,8 @@ export function reviewMatch(source: Track, candidates: Track[]) {
         words(t.title) === words(source.title) &&
         same(names(t.artist), names(source.artist)) &&
         t.seconds === source.seconds &&
+        t.releaseSlot === reference.releaseSlot &&
+        (!source.releaseSlot || !t.releaseSlot || t.releaseSlot === source.releaseSlot) &&
         t.compilation === source.compilation,
     )
     if (sameRelease)
