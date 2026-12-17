@@ -767,3 +767,24 @@ it('cannot apply a private repair without the reviewed snapshot', async () => {
   expect((await status())?.outcome).toBe('stale')
   expect(fixture.writes).toBe(0)
 })
+
+it('invalidates private approval on a throttled append instead of scheduling a repair', async () => {
+  const { fixture, t, status } = await setup(['11', '12'])
+  for (const apply of [false, true]) {
+    const reviewedSnapshot = (await t.query(daily.reviewChecks, {}))?.snapshot
+    if (apply)
+      fixture.fault = (path, method) =>
+        path.endsWith('/items') && method === 'POST'
+          ? new Response(null, { status: 429, headers: { 'Retry-After': '3600' } })
+          : undefined
+    const repair = { target, expectedSize: 2, exclude: [], apply, review: true, reviewedSnapshot }
+    await t.mutation(daily.request, { manual: true, repair })
+    vi.advanceTimersByTime(1)
+    await t.finishInProgressScheduledFunctions()
+  }
+  const after = await status()
+  expect(after?.outcome).toBe('cooldown')
+  expect(after?.recoveryAt).toBeUndefined()
+  expect(await t.query(daily.reviewChecks, {})).toBeNull()
+  expect(fixture.writes).toBe(0)
+})
