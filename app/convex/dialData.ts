@@ -24,6 +24,7 @@ export const reconcile = v.object({
   apply: v.boolean(),
   links: v.optional(v.boolean()),
   barcodes: v.optional(v.boolean()),
+  positions: v.optional(v.array(v.number())),
   review: v.optional(v.boolean()),
   reviewedSnapshot: v.optional(v.string()),
 })

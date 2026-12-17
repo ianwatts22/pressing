@@ -264,7 +264,7 @@ export async function byBarcode(
   token: string,
   source: Track,
   signal: AbortSignal,
-  albums: Map<string, string | null>,
+  albums: Map<string, string[] | null>,
 ) {
   const upc = source.barcode
   const [disc, position] = source.barcodeSlot?.split('/') ?? []
@@ -280,13 +280,38 @@ export async function byBarcode(
       })
       .safeParse(data.albums)
     if (!page.success) throw Error('Spotify returned incomplete album search results.')
-    albums.set(key, page.data.next || page.data.items.length > 1 ? null : page.data.items[0]?.id ?? '')
+    const ids = [...new Set(page.data.items.map((row) => row.id))]
+    albums.set(key, page.data.next || ids.length > 3 ? null : ids)
   }
-  const match = albums.get(key)
-  if (match === null) return { status: 'ambiguous barcode' }
-  if (!match) return { status: 'no album' }
-  const track = await linkedRecording(token, signal, match, Number(disc), Number(position), upc)
-  if (!track) return { status: 'unverified album' }
+  const matches = albums.get(key)
+  if (matches === null) return { status: 'ambiguous barcode' }
+  if (!matches?.length) return { status: 'no album' }
+  const rows: Track[] = []
+  for (const id of matches) {
+    const track = await linkedRecording(token, signal, id, Number(disc), Number(position), upc)
+    if (track) rows.push(track)
+  }
+  const conflict = rows.find((t) => code(t) === code(source) && t.explicit !== (source.explicit ?? false))
+  if (conflict) return { status: 'rating conflict', track: conflict }
+  if (!rows.length) return { status: 'unverified album' }
+  const verified = rows.filter((t) => barcodeCheck(source, t) === 'verified')
+  if (verified.length > 1) {
+    if (verified.some((t) => !t.releaseSlot)) return { status: 'ambiguous editions' }
+    const signature = (t: Track) =>
+      JSON.stringify([
+        t.title,
+        t.artist,
+        t.album,
+        t.albumArtist,
+        t.seconds,
+        t.version,
+        t.compilation,
+        t.releaseSlot,
+        t.isSingle,
+      ])
+    if (new Set(verified.map(signature)).size !== 1) return { status: 'ambiguous editions' }
+  }
+  const track = verified.sort((a, b) => a.id.localeCompare(b.id))[0] ?? rows[0]!
   return { status: barcodeCheck(source, track), track }
 }
 

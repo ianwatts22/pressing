@@ -2,7 +2,7 @@ import { matchNewTracks } from './sync'
 import { governSearch } from './searchGate'
 import { afterEach, expect, it, vi } from 'vitest'
 import { parseTracks } from './import'
-import { appendPlaylistSync, spotifySnapshot, spotifyMatches } from './spotifySync'
+import { appendPlaylistSync, byBarcode, spotifySnapshot, spotifyMatches } from './spotifySync'
 
 const playlist = { name: ' Evening ', id: 'p', public: false, collaborative: false, owner: { id: 'me' } }
 const empty = { name: 'evening', id: null, ownerId: 'me', tracks: [], skipped: 0 }
@@ -503,4 +503,39 @@ it('uses one title fallback for a recording lookup miss but never accepts anothe
     expect(results.map((t) => t.id)).toEqual(['t1'])
   }
   expect(calls.map((c) => c.params.get('q'))).toEqual(['isrc:USAAA0000001', 'track:song 1 artist:artist'])
+})
+
+it('holds duplicate barcode slots when partial release dates cannot distinguish editions', async () => {
+  const barcode = '036000291452'
+  const source = { ...song(1), barcode, barcodeSlot: '1/2' }
+  const ids = ['a'.repeat(22), 'b'.repeat(22)]
+  mock(
+    { albums: page(ids.map((id) => ({ id }))) },
+    ...ids.flatMap((id, i) => {
+      const item = {
+        ...raw(1),
+        id: id.toUpperCase(),
+        album: { ...raw(1).album, id, release_date: i ? '2020' : '2024' },
+        disc_number: 1,
+        track_number: 2,
+      }
+      return [{ id, external_ids: { upc: barcode }, tracks: page([item]) }, item]
+    }),
+  )
+  expect(await byBarcode('fixture', source, signal(), new Map())).toEqual({ status: 'ambiguous editions' })
+})
+
+it('holds a rating conflict on both the first search and a cached barcode review', async () => {
+  const source = song(1)
+  const rows = [
+    { ...raw(1), id: 'a'.repeat(22) },
+    { ...raw(1), id: 'b'.repeat(22), explicit: false, is_playable: false },
+  ]
+  const { calls } = mock({ tracks: page(rows) })
+  const options = { reviewSearches: new Map(), alternateCodes: async () => [] }
+  for (let i = 0; i < 2; i++) {
+    const changes = await matchNewTracks([source], existing, 'fixture', signal(), undefined, undefined, options)
+    expect(changes).toMatchObject([{ status: 'review', reason: 'Rating conflict' }])
+  }
+  expect(calls).toHaveLength(1)
 })

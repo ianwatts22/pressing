@@ -1074,12 +1074,12 @@ it('resolves only prior holds via independent links and stages a verified track 
   expect(fixture.calls).not.toContain('/v1/search')
 })
 
-it('keeps the 30 extra permits inside manual barcode reviews and honors the provider cooldown', async () => {
+it('keeps the 40 extra permits inside manual barcode reviews and honors the provider cooldown', async () => {
   const { t } = await previousHolds()
   const now = Date.now()
   await t.run((ctx) =>
     ctx.db.insert('searchBudget', {
-      hits: Array.from({ length: 79 }, (_, i) => now - 79000 + i * 1000),
+      hits: Array.from({ length: 89 }, (_, i) => now - 89000 + i * 1000),
       providerUntil: 0,
     }),
   )
@@ -1142,12 +1142,25 @@ it.each([true, false])(
           ],
         })
       if (path.endsWith('/search'))
-        return Response.json({ albums: { items: [{ id: album }] }, tracks: { items: [] } })
+        return Response.json({
+          albums: { items: [{ id: 'b'.repeat(22) }, { id: album }] },
+          tracks: { items: [] },
+        })
+      if (path.endsWith('/albums/' + 'b'.repeat(22)))
+        return Response.json({ id: 'b'.repeat(22), external_ids: { upc: '4006381333931' } })
       if (path.endsWith('/albums/' + album))
         return Response.json({ id: album, external_ids: { upc: '0036000291452' }, tracks: { items: [item] } })
       if (path.endsWith('/tracks/' + id)) return Response.json(item)
     }
-    const repair = { target, expectedSize: 3, apply: false, review: true, barcodes: true, exclude: [3] }
+    const repair = {
+      target,
+      expectedSize: 3,
+      apply: false,
+      review: true,
+      barcodes: true,
+      positions: [2],
+      exclude: [],
+    }
     const run = async (apply: boolean, reviewedSnapshot?: string) => {
       expect(
         await t.mutation(daily.request, { manual: true, repair: { ...repair, apply, reviewedSnapshot } }),
@@ -1182,3 +1195,22 @@ it.each([true, false])(
     expect(fixture.calls.filter((p) => p.endsWith('/search'))).toHaveLength(1)
   },
 )
+
+it('scopes barcode previews to active holds without permanently excluding the other positions', async () => {
+  const { t, status, fixture } = await previousHolds()
+  const repair = {
+    target,
+    expectedSize: 3,
+    apply: false,
+    review: true,
+    barcodes: true,
+    positions: [1],
+    exclude: [],
+  }
+  await t.mutation(daily.request, { manual: true, repair })
+  await vi.advanceTimersByTimeAsync(1000)
+  await t.finishInProgressScheduledFunctions()
+  expect((await status())?.outcome).toBe('stale')
+  expect(fixture.calls).not.toContain('/v1/search')
+  expect(fixture.writes).toBe(0)
+})

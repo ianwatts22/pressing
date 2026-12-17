@@ -257,6 +257,18 @@ export const run = internalAction({
           for (const position of group.positions)
             if (!approved.positions.includes(position)) excluded.add(position)
       }
+      if (repair?.positions) {
+        const selected = new Set(repair.positions)
+        if (
+          !barcodes ||
+          !selected.size ||
+          selected.size !== repair.positions.length ||
+          (!approved && repair.positions.some((n) => !holds.has(n) || protectedPositions.has(n))) ||
+          approved?.positions.some((n) => !selected.has(n))
+        )
+          return 'stale'
+        for (const n of holds) if (!selected.has(n)) excluded.add(n)
+      }
       const batch = repair
         ? tracks.filter(
             (_, i) =>
