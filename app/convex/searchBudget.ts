@@ -8,6 +8,8 @@ const pace = new RateLimiter(components.rateLimiter, {
 })
 // Our own conservative ceiling. Spotify does not publish this number.
 const limit = 50
+// The internal, manually requested barcode preview can spend up to 30 extra searches.
+const previewLimit = limit + 30
 const ledger = (ctx: QueryCtx) => ctx.db.query('searchBudget').unique()
 export async function spotifyCooldown(ctx: QueryCtx) {
   const until = (await ledger(ctx))?.providerUntil ?? 0
@@ -33,8 +35,8 @@ export const status = internalQuery({
     const row = await ledger(ctx)
     const hits = recent(row?.hits ?? [])
     return {
-      remaining: limit - hits.length,
-      resetAt: hits.length ? hits[0]! + DAY : 0,
+      remaining: Math.max(0, limit - hits.length),
+      resetAt: hits.length ? hits[Math.max(0, hits.length - limit)]! + DAY : 0,
       providerUntil: Math.max(0, row?.providerUntil ?? 0),
     }
   },
@@ -54,7 +56,7 @@ export const block = internalMutation({
 })
 
 export const claim = internalMutation({
-  args: { worker: v.optional(v.boolean()) },
+  args: { worker: v.optional(v.boolean()), barcodes: v.optional(v.boolean()) },
   returns: v.union(
     v.object({ ok: v.literal(true) }),
     v.object({
@@ -63,7 +65,7 @@ export const claim = internalMutation({
       waitMs: v.number(),
     }),
   ),
-  handler: async (ctx, { worker }) => {
+  handler: async (ctx, { worker, barcodes }) => {
     const row = await ledger(ctx)
     const pair = await ctx.db.query('dailySync').unique()
     const now = Date.now()
@@ -80,7 +82,13 @@ export const claim = internalMutation({
         reason: 'budget',
         waitMs: Math.max(SECOND, (pair.recoveryAt ?? pair.runningUntil) - now),
       } as const
-    if (hits.length >= limit) return { ok: false, reason: 'budget', waitMs: hits[0]! + DAY - now } as const
+    const ceiling = worker && barcodes ? previewLimit : limit
+    if (hits.length >= ceiling)
+      return {
+        ok: false,
+        reason: 'budget',
+        waitMs: hits[hits.length - ceiling]! + DAY - now,
+      } as const
     const permit = await pace.limit(ctx, 'spotifySearch')
     if (!permit.ok)
       return { ok: false, reason: 'pace', waitMs: Math.max(1, Math.ceil(permit.retryAfter)) } as const

@@ -191,11 +191,16 @@ function providerFields(track: Fields, row: number): Fields {
   return attributes ? { ...attributes, id: track.id } : track
 }
 
-export function releaseSlot(date: unknown, disc: unknown, track: unknown) {
-  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
+export function discSlot(disc: unknown, track: unknown) {
   if (typeof disc !== 'number' || !Number.isSafeInteger(disc) || disc < 1) return
   if (typeof track !== 'number' || !Number.isSafeInteger(track) || track < 1) return
-  return [date, disc, track].join('/')
+  return [disc, track].join('/')
+}
+
+export function releaseSlot(date: unknown, disc: unknown, track: unknown) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
+  const slot = discSlot(disc, track)
+  if (slot) return date + '/' + slot
 }
 
 function normalize(item: unknown, row: number, role: Role): Track {

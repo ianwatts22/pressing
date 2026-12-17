@@ -270,7 +270,8 @@ export const request = internalMutation({
       }
     }
     if (row.retryAt > now || (await spotifyCooldown(ctx)) > now) return 'cooldown'
-    if ((row.budgetResetAt ?? 0) > now && !repair?.apply) return 'budget'
+    const barcodePreview = manual && repair?.barcodes && repair.review && !repair.links
+    if ((row.budgetResetAt ?? 0) > now && !repair?.apply && !barcodePreview) return 'budget'
     if (!manual && now - row.checkedAt < 30 * 60 * 1000) return 'recent'
     const generation = row.generation + 1
     await ctx.db.patch(row._id, {

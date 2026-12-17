@@ -23,6 +23,7 @@ export const reconcile = v.object({
   exclude: v.array(v.number()),
   apply: v.boolean(),
   links: v.optional(v.boolean()),
+  barcodes: v.optional(v.boolean()),
   review: v.optional(v.boolean()),
   reviewedSnapshot: v.optional(v.string()),
 })

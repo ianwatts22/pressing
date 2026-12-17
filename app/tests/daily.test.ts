@@ -1073,3 +1073,112 @@ it('resolves only prior holds via independent links and stages a verified track 
   expect(prompts).toHaveLength(1)
   expect(fixture.calls).not.toContain('/v1/search')
 })
+
+it('keeps the 30 extra permits inside manual barcode reviews and honors the provider cooldown', async () => {
+  const { t } = await previousHolds()
+  const now = Date.now()
+  await t.run((ctx) =>
+    ctx.db.insert('searchBudget', {
+      hits: Array.from({ length: 79 }, (_, i) => now - 79000 + i * 1000),
+      providerUntil: 0,
+    }),
+  )
+  const claim = (worker: boolean, barcodes: boolean) =>
+    t.mutation(internal.searchBudget.claim, { worker, barcodes })
+  expect(await claim(true, false)).toMatchObject({ reason: 'budget' })
+  expect(await claim(false, true)).toMatchObject({ reason: 'budget' })
+  expect(await claim(true, true)).toEqual({ ok: true })
+  expect(await claim(true, true)).toMatchObject({ reason: 'budget' })
+  expect(await t.query(internal.searchBudget.status, {})).toMatchObject({
+    remaining: 0,
+    resetAt: now - 49000 + 86400000,
+  })
+  await t.mutation(internal.searchBudget.block, { delayMs: 5000 })
+  expect(await claim(true, true)).toMatchObject({ reason: 'provider' })
+})
+
+it.each([true, false])(
+  'checks the barcode slot even with partial dates, rating conflict %s',
+  async (conflict) => {
+    const { fixture, t, status } = await previousHolds()
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query('dailySync').unique())!
+      await ctx.db.patch(row._id, { budgetResetAt: Date.now() + 50000 })
+    })
+    const album = 'a'.repeat(22),
+      id = 's'.repeat(22)
+    const item = {
+      id,
+      type: 'track',
+      album: {
+        id: album,
+        name: 'Seasons',
+        artists: [{ name: 'Joy' }],
+        release_date: '2020',
+        album_type: 'album',
+      },
+      artists: [{ name: 'Joy' }],
+      name: 'Hello 12',
+      external_ids: { isrc: 'USAAA2400012' },
+      disc_number: 1,
+      track_number: 2,
+      duration_ms: 200000,
+      explicit: !conflict,
+    }
+    fixture.fault = (path) => {
+      if (path.endsWith('/songs'))
+        return Response.json({
+          data: [
+            {
+              id: '12',
+              type: 'songs',
+              attributes: { name: 'Hello 12', artistName: 'Joy', discNumber: 1, trackNumber: 2 },
+              relationships: {
+                albums: {
+                  data: [{ attributes: { upc: '036000291452', releaseDate: '2020', artistName: 'Joy' } }],
+                },
+              },
+            },
+          ],
+        })
+      if (path.endsWith('/search'))
+        return Response.json({ albums: { items: [{ id: album }] }, tracks: { items: [] } })
+      if (path.endsWith('/albums/' + album))
+        return Response.json({ id: album, external_ids: { upc: '0036000291452' }, tracks: { items: [item] } })
+      if (path.endsWith('/tracks/' + id)) return Response.json(item)
+    }
+    const repair = { target, expectedSize: 3, apply: false, review: true, barcodes: true, exclude: [3] }
+    const run = async (apply: boolean, reviewedSnapshot?: string) => {
+      expect(
+        await t.mutation(daily.request, { manual: true, repair: { ...repair, apply, reviewedSnapshot } }),
+      ).toBe('queued')
+      await vi.advanceTimersByTimeAsync(3000)
+      await t.finishInProgressScheduledFunctions()
+    }
+    await run(false)
+    if (conflict) {
+      expect(await status()).toMatchObject({
+        outcome: 'preview',
+        coverage: { planned: 0, assessments: [{ position: 2, recording: 0 }] },
+      })
+      expect(fixture.writes).toBe(0)
+      expect(fixture.calls.filter((p) => p.endsWith('/search'))).toHaveLength(1)
+      return
+    }
+    expect(await status()).toMatchObject({
+      outcome: 'preview',
+      coverage: {
+        planned: 1,
+        assessments: [
+          { position: 2, recording: 100, release: 100, evidence: 'barcode verified · exact slot' },
+        ],
+      },
+    })
+    expect(fixture.writes).toBe(0)
+    fixture.bulk = true
+    await run(true, (await t.query(daily.reviewChecks, {}))!.snapshot)
+    expect((await status())?.outcome).toBe('verified')
+    expect(fixture.dest).toEqual(['11', id])
+    expect(fixture.calls.filter((p) => p.endsWith('/search'))).toHaveLength(1)
+  },
+)

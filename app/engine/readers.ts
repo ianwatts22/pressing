@@ -2,7 +2,7 @@ import { beforeSearch, pauseSearch } from './searchGate'
 import { cooldown, phaseOf, report, retryDelay } from './operations'
 import { beginRequest, quotaExceeded, type Provider } from './syncDiagnostics'
 import { editionRank } from './editions'
-import { parseTracks, releaseSlot } from './import'
+import { discSlot, parseTracks, releaseSlot } from './import'
 import { albumCredit, code, eligibleForSuggestion, words } from './matcher'
 import type { Track } from './types'
 
@@ -409,9 +409,11 @@ function catalogTrack(entry: unknown) {
   if (!track || !/^\d+$/.test(track.id)) return
   const albums = object(object(song.relationships).albums).data
   const album = object(object(Array.isArray(albums) ? albums[0] : null).attributes)
+  if (typeof album.upc === 'string' && /^\d{8,14}$/.test(album.upc)) track.barcode = album.upc
   if (typeof album.artistName === 'string') track.albumArtist = album.artistName
   if (typeof album.isSingle === 'boolean') track.isSingle = album.isSingle
   const attrs = object(song.attributes)
+  if (track.barcode) track.barcodeSlot = discSlot(attrs.discNumber, attrs.trackNumber)
   const slot = releaseSlot(album.releaseDate, attrs.discNumber, attrs.trackNumber)
   if (slot) track.releaseSlot = slot
   track.compilation ||= album.isCompilation === true
@@ -473,6 +475,10 @@ async function enrichApple(
     if (!info) continue
     track.isrc ||= info.isrc
     track.isSingle ??= info.isSingle
+    if (info.barcode) {
+      track.barcode = info.barcode
+      track.barcodeSlot = info.barcodeSlot
+    }
     if (info.releaseSlot) track.releaseSlot = info.releaseSlot
     track.album ||= info.album
     track.albumArtist ||= info.albumArtist
