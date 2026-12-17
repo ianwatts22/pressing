@@ -206,3 +206,25 @@ export const refresh = internalAction({
     return commit(entries)
   },
 })
+
+// Return only the validated catalog identifier. Never fetch a URL supplied by metadata.
+export const spotifyAlbum = internalAction({
+  args: { releaseId: v.string() },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { releaseId }): Promise<string | null> => {
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(releaseId)) return null
+    const res = await request(ctx, 'release/' + releaseId + '?inc=url-rels')
+    if (res.status !== 'ok') return null
+    const data = res.data as {
+      id?: string
+      relations?: Array<{ ended?: boolean; url?: { resource?: string } }>
+    }
+    if (data?.id !== releaseId || !Array.isArray(data.relations)) return null
+    const ids = new Set<string>()
+    for (const rel of data.relations) {
+      const id = rel?.url?.resource?.match(/^https:\/\/open\.spotify\.com\/album\/([A-Za-z0-9]{22})\/?$/)?.[1]
+      if (id && rel.ended === false) ids.add(id)
+    }
+    return ids.size === 1 ? [...ids][0]! : null
+  },
+})

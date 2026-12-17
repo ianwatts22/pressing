@@ -1,4 +1,4 @@
-import { reviewMatch } from './reviewMatch'
+import { reviewMatch, resolveEdition, confidence, type ReleaseAdvice } from './reviewMatch'
 import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
 import {
@@ -220,6 +220,9 @@ export async function matchNewTracks(
     pausePreview?: (until: number) => void
     conserve?: boolean
     reviewSearches?: Map<string, Track[]>
+    linksOnly?: boolean
+    fallback?: (source: Track) => Promise<ReleaseAdvice>
+    assess?: (source: Track, scores: { recording: number; release: number }, status: string) => void
   },
 ) {
   const seen = new Map(spotify.tracks.map((t) => [code(t), t]))
@@ -234,7 +237,9 @@ export async function matchNewTracks(
     const title = titleKey(source)
     progress(changes.length + 1, pending.length)
     if (key && seen.has(key)) {
-      changes.push({ source, status: choosePlaylistSync(source, [seen.get(key)!]) ? 'present' : 'review' })
+      const existing = seen.get(key)!
+      options?.assess?.(source, confidence(source, existing), 'existing')
+      changes.push({ source, status: choosePlaylistSync(source, [existing]) ? 'present' : 'review' })
       continue
     }
     const reason = !key
@@ -261,14 +266,9 @@ export async function matchNewTracks(
     }
     let candidates: Track[]
     try {
-      candidates = await spotifyMatches(
-        token,
-        source,
-        signal,
-        options?.conserve,
-        searches,
-        !!options?.reviewSearches,
-      )
+      candidates = options?.linksOnly
+        ? []
+        : await spotifyMatches(token, source, signal, options?.conserve, searches, !!options?.reviewSearches)
     } catch (error) {
       if (!(error instanceof SearchPaused && error.reason === 'budget' && options?.pausePreview)) throw error
       options.pausePreview(error.until)
@@ -283,7 +283,20 @@ export async function matchNewTracks(
     }
     const ordinary = choosePlaylistSync(source, candidates)
     const review = options?.reviewSearches && !ordinary ? reviewMatch(source, candidates) : undefined
-    const pick = ordinary ?? review?.pick
+    let pick = ordinary ?? review?.pick
+    let resolvedReason: string | undefined
+    if (options?.fallback && review && !pick) {
+      const initial = resolveEdition(source, candidates)
+      const advice = initial.pick ? undefined : await options.fallback(source)
+      const pool =
+        advice?.linked && !candidates.some((t) => t.id === advice.linked?.id)
+          ? [...candidates, advice.linked]
+          : candidates
+      const result = advice ? resolveEdition(source, pool, advice) : initial
+      pick = result.pick
+      resolvedReason = result.reason
+      options.assess?.(source, result, advice?.status ?? 'rules')
+    } else if (pick) options?.assess?.(source, confidence(source, pick), 'baseline')
     if (review && pick && titles.has(titleKey(pick))) {
       changes.push({ source, status: 'review', reason: 'Possible existing edition' })
       continue
@@ -318,6 +331,7 @@ export async function matchNewTracks(
       pick,
       status: 'add',
       reason:
+        resolvedReason ??
         review?.reason ??
         (isCompilation(source)
           ? 'Artist release · exact recording'

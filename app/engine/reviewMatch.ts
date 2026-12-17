@@ -178,3 +178,104 @@ export function reviewMatch(source: Track, candidates: Track[]) {
   }
   return { pick: first.track, reason: first.reason }
 }
+
+// Evidence grades, not calibrated probabilities. Release evidence never raises recording confidence.
+export function confidence(a: Track, b: Track) {
+  const shared = !!code(a) && code(a) === code(b)
+  const delta = a.seconds && b.seconds ? Math.abs(a.seconds - b.seconds) : Infinity
+  const clean = (t: Track) => ({
+    ...t,
+    title: t.title.replace(/(?:\s+[-–—]\s*original mix|\s*[\[(]original mix[\])])$/i, '').trim(),
+  })
+  const left = clean(a),
+    right = clean(b)
+  const credit = credits(left, right)
+  const conflict = compareCatalogRelease(left, right).reasons.includes('Title or version differs')
+  const originalMix = a.title !== left.title || b.title !== right.title
+  const recording =
+    !shared || !a.available || !b.available || delta > 1 || b.explicit !== (a.explicit ?? false)
+      ? 0
+      : conflict ||
+          !credit ||
+          credit === 'joint billing' ||
+          !words(left.title) ||
+          (originalMix && (delta > 0.25 || credit !== 'exact' || album(a) !== album(b)))
+        ? 40
+        : originalMix || credit !== 'exact' || a.explicit === null
+          ? 95
+          : 100
+  const equal = !!album(a) && album(a) === album(b)
+  const owners = names(b.albumArtist)
+  const sameOwners = distinct(owners) && same(sorted(owners), sorted(names(a.albumArtist)))
+  const performers = names(b.artist)
+  const artistRelease =
+    distinct(owners) && owners.includes(performers[0]!) && owners.every((n) => performers.includes(n))
+  const slot = !!a.releaseSlot && a.releaseSlot === b.releaseSlot
+  const unsafe =
+    !album(b) ||
+    !distinct(owners) ||
+    isCompilation(b) ||
+    /\b(live|remaster(?:ed)?|mixed|dj mix|karaoke|acoustic|instrumental|edit|dub|demo|cover|sped up|slowed)\b/.test(
+      album(a) + ' ' + album(b),
+    )
+  const release = unsafe
+    ? 0
+    : equal && sameOwners
+      ? slot
+        ? 100
+        : 90
+      : equal && slot && owners.some((n) => performers.includes(n))
+        ? 85
+        : artistRelease && (sameOwners || equal)
+          ? 75
+          : 30
+  return { recording, release }
+}
+
+export type ReleaseAdvice = { status: string; album?: string; linked?: Track }
+export function resolveEdition(
+  source: Track,
+  candidates: Track[],
+  advice?: ReleaseAdvice,
+): { recording: number; release: number; pick?: Track; reason?: string } {
+  const exact = candidates.filter((t) => code(source) && code(t) === code(source))
+  const conflict = exact.some((t) => t.explicit !== (source.explicit ?? false))
+  const rows = exact
+    .map((t) => ({ t, ...confidence(source, t) }))
+    .sort((a, b) => b.recording - a.recording || b.release - a.release)
+  const best = rows[0]
+  if (!best || conflict) return { recording: 0, release: best?.release ?? 0 }
+  const scores = { recording: best.recording, release: best.release }
+  if (best.recording < 95 || best.release < 75) return scores
+  const ties = rows.filter((r) => r.recording === best.recording && r.release === best.release)
+  if (ties.length === 1) return { ...scores, pick: best.t, reason: 'Verified recording · compatible release' }
+  const preferred = ties.filter((r) => advice?.album && album(r.t) === words(advice.album))
+  if (preferred.length === 1)
+    return { ...scores, pick: preferred[0]!.t, reason: 'Verified recording · independent release suggestion' }
+  // Alternate IDs for an otherwise identical artist release. No version, album or credit swaps.
+  const ref = best.t
+  if (
+    best.release >= 90 &&
+    ties.every(
+      ({ t }) =>
+        t.album === ref.album &&
+        t.title === ref.title &&
+        t.artist === ref.artist &&
+        t.albumArtist === ref.albumArtist &&
+        t.isSingle !== undefined &&
+        t.isSingle === source.isSingle &&
+        t.version === ref.version &&
+        Math.abs(t.seconds! - source.seconds!) <= 0.25 &&
+        Math.abs(t.seconds! - ref.seconds!) <= 0.25 &&
+        (!t.releaseSlot ||
+          !source.releaseSlot ||
+          t.releaseSlot.split('/').slice(1).join('/') === source.releaseSlot.split('/').slice(1).join('/')),
+    )
+  )
+    return {
+      ...scores,
+      pick: ties.map((r) => r.t).sort((a, b) => a.id.localeCompare(b.id))[0]!,
+      reason: 'Verified recording · equivalent artist editions',
+    }
+  return scores
+}

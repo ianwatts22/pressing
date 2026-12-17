@@ -949,7 +949,7 @@ it('preserves exclusions and the current revision checkpoint through an ordinary
   await t.run(async (ctx) => {
     const row = (await ctx.db.query('dailySync').unique())!
     await ctx.db.patch(row._id, {
-      coverage: { ...row.coverage!, excluded: [2], recheck: { revision: 1, checked: [3] } },
+      coverage: { ...row.coverage!, excluded: [2], recheck: { revision: 2, checked: [3] } },
     })
   })
   expect(
@@ -963,5 +963,101 @@ it('preserves exclusions and the current revision checkpoint through an ordinary
     outcome: 'preview',
     coverage: { excluded: [2], recheck: { checked: [3] }, planned: 0 },
   })
+  expect(fixture.writes).toBe(0)
+})
+
+it('resolves only prior holds via independent links and stages a verified track without Spotify search', async () => {
+  const { fixture, t, status } = await previousHolds()
+  const mbid = '12345678-abcd-4567-9123-123456789000'
+  const id = 's'.repeat(22)
+  const album = 'a'.repeat(22)
+  const isrc = 'USAAA2400012'
+  const entry = {
+    recording: {
+      title: 'Hello 12',
+      artist: 'Joy',
+      mbid: mbid.slice(0, -1) + '1',
+      durationMs: 200000,
+      isrcs: [isrc],
+      video: false,
+      version: '',
+      possiblyTruncated: false,
+      tracks: [{ mbid: 'slot', releaseId: mbid, disc: 1, position: 2, title: 'Hello 12' }],
+    },
+    releases: [
+      {
+        mbid,
+        title: 'Seasons',
+        artist: 'Joy',
+        status: 'Official',
+        country: null,
+        groupId: 'group',
+        edition: '',
+        type: 'Album',
+        date: null,
+        barcode: null,
+        secondaryTypes: [],
+      },
+    ],
+  }
+  await t.mutation(internal.catalog.save, { isrc, entries: [entry], fetchedAt: Date.now() })
+  await t.mutation(internal.catalog.save, { isrc: 'USAAA2400013', entries: [], fetchedAt: Date.now() })
+  vi.stubEnv('GEMINI_API_KEY', 'test-only')
+  const fetcher = globalThis.fetch
+  const prompts: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit) => {
+    if (new URL(String(input)).hostname === 'generativelanguage.googleapis.com') {
+      prompts.push(String(init.body))
+      return Response.json({
+        answers: {
+          release: {
+            type: 'choice',
+            choice: 'release_1',
+            probabilities: { release_1: 0.99, review: 0.01 },
+            confidence: 0.99,
+          },
+        },
+      })
+    }
+    return fetcher(input, init)
+  })
+  const item = {
+    id,
+    type: 'track',
+    album: { id: album, name: 'Seasons', artists: [{ name: 'Joy' }], album_type: 'album' },
+    artists: [{ name: 'Joy' }],
+    name: 'Hello 12',
+    external_ids: { isrc },
+    disc_number: 1,
+    track_number: 2,
+    duration_ms: 200000,
+    explicit: true,
+  }
+  fixture.fault = (p) => {
+    if (p.endsWith('/release/' + mbid))
+      return Response.json({
+        id: mbid,
+        relations: [{ ended: false, url: { resource: 'https://open.spotify.com/album/' + album } }],
+      })
+    if (p.endsWith('/albums/' + album)) return Response.json({ id: album, tracks: { items: [item] } })
+    if (p.endsWith('/tracks/' + id)) return Response.json(item)
+  }
+  const repair = { target, expectedSize: 3, apply: false, review: true, links: true, exclude: [] }
+  expect(await t.mutation(daily.request, { manual: true, repair })).toBe('queued')
+  await vi.advanceTimersByTimeAsync(3000)
+  await t.finishInProgressScheduledFunctions()
+  expect(await status()).toMatchObject({
+    outcome: 'preview',
+    coverage: {
+      planned: 1,
+      assessments: [
+        { position: 2, recording: 100, release: 90, evidence: 'suggestion · linked' },
+        { position: 3, evidence: 'not_found' },
+      ],
+    },
+  })
+  expect(prompts).toHaveLength(1)
+  expect(prompts[0]).not.toMatch(/USAAA|pl.u-test|test-only|12345678|spotify|apple/i)
+  expect(fixture.calls).not.toContain('/v1/search')
   expect(fixture.writes).toBe(0)
 })

@@ -8,6 +8,11 @@ export const coverage = v.object({
   appleSeconds: v.number(),
   spotifySeconds: v.number(),
   reasons: v.array(v.object({ label: v.string(), positions: v.array(v.number()) })),
+  assessments: v.optional(
+    v.array(
+      v.object({ position: v.number(), recording: v.number(), release: v.number(), evidence: v.string() }),
+    ),
+  ),
   planned: v.number(),
   excluded: v.optional(v.array(v.number())),
   recheck: v.optional(v.object({ revision: v.number(), checked: v.array(v.number()) })),
@@ -17,6 +22,7 @@ export const reconcile = v.object({
   expectedSize: v.number(),
   exclude: v.array(v.number()),
   apply: v.boolean(),
+  links: v.optional(v.boolean()),
   review: v.optional(v.boolean()),
   reviewedSnapshot: v.optional(v.string()),
 })

@@ -8,18 +8,21 @@ import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { signDeveloperToken } from './musicKit'
 import { sharedTracks, enrichSharedTracks } from '../engine/readers'
-import { checkAdditions, spotifySnapshot } from '../engine/spotifySync'
+import { suggestAlbum } from '../decisions/independent'
+import { recordingEvidence } from '../engine/catalogEvidence'
+import type { ReleaseAdvice } from '../engine/reviewMatch'
+import { checkAdditions, spotifySnapshot, linkedRecording } from '../engine/spotifySync'
 import { governSearch, SearchPaused } from '../engine/searchGate'
 import { matchNewTracks } from '../engine/sync'
 import { retryDelay } from '../engine/operations'
 import { beginRequest, monitorSync, quotaExceeded } from '../engine/syncDiagnostics'
 import { reconcile } from './dialData'
 import { coveredPositions } from '../engine/coverage'
-import { code, identity } from '../engine/matcher'
+import { code, identity, words } from '../engine/matcher'
 import type { Track } from '../engine/types'
 
 // Bump only when new matching evidence can resolve previously held songs.
-const matcherRevision = 1
+const matcherRevision = 2
 const digest = (input: string) => createHash('sha256').update(input).digest('hex')
 const ids = (rows: Track[]) => rows.map((t) => digest(t.id))
 const credentials = z.object({
@@ -191,6 +194,10 @@ export const run = internalAction({
           ? row.coverage
           : undefined
       const checked = new Set(prior?.recheck?.revision === matcherRevision ? prior.recheck.checked : [])
+      const links = repair?.links === true
+      const holds = new Set(prior?.reasons.flatMap((g) => g.positions))
+      if (links && (!repair?.review || !prior || !holds.size || holds.size > 20)) return 'stale'
+      const assessments = new Map(prior?.assessments?.map((a) => [a.position, a]))
       const protectedPositions = new Set([...(prior?.excluded ?? []), ...(repair?.exclude ?? [])])
       const waiting =
         !repair && !fresh.length && !row.preview && prior && !prior.planned
@@ -236,6 +243,7 @@ export const run = internalAction({
         ? tracks.filter(
             (_, i) =>
               i < row.seen.length &&
+              (!links || holds.has(i + 1)) &&
               !excluded.has(i + 1) &&
               (!approved || approved.positions.includes(i + 1)),
           )
@@ -273,6 +281,7 @@ export const run = internalAction({
           appleSeconds: count(tracks),
           spotifySeconds: count(destination),
           planned,
+          ...(assessments.size ? { assessments: [...assessments.values()] } : {}),
           ...(protectedPositions.size ? { excluded: [...protectedPositions] } : {}),
           recheck: {
             revision: matcherRevision,
@@ -317,10 +326,56 @@ export const run = internalAction({
       const reuse = scope && stagedPlan?.review?.scope === scope ? stagedPlan.review : undefined
       const reviewSearches = !repair || scope ? new Map(reuse?.searches) : undefined
       if (repair?.review && repair.apply && (!reuse || !cached)) return 'stale'
+      let remaining = links ? 20 : 5
+      const deadline = Date.now() + (links ? 150000 : 45000)
+      async function fallback(t: Track): Promise<ReleaseAdvice> {
+        if (remaining-- <= 0 || Date.now() > deadline) return { status: 'deferred' }
+        const isrc = code(t)
+        try {
+          const refreshed = await ctx.runAction(internal.catalog.refresh, { isrc })
+          if (refreshed.status !== 'updated' && refreshed.status !== 'cached')
+            return { status: refreshed.status }
+          const hit = await ctx.runQuery(internal.catalog.lookup, { isrc })
+          const entry = recordingEvidence(t, hit)
+          if (!entry) return { status: 'uncorroborated' }
+          const advice = await suggestAlbum(entry, process.env.GEMINI_API_KEY ?? '')
+          if (!links) return advice
+          const title = words(t.album.replace(/\s+[-–—]\s+(single|ep)$/i, ''))
+          const eligible = entry.releases
+            .filter(
+              (a) =>
+                a.status === 'Official' &&
+                !a.secondaryTypes.length &&
+                (words(a.title) === title || words(a.title) === words(advice.album ?? '')),
+            )
+            .sort((a, b) => Number(words(b.title) === title) - Number(words(a.title) === title))
+          for (const album of eligible.slice(0, 2)) {
+            const slots = entry.recording.tracks.filter((x) => x.releaseId === album.mbid)
+            if (slots.length !== 1) continue
+            const id = await ctx.runAction(internal.catalog.spotifyAlbum, { releaseId: album.mbid })
+            if (!id) continue
+            const slot = slots[0]!
+            const linked = await linkedRecording(spotify.token, signal, id, slot.disc, slot.position)
+            if (linked && code(linked) === isrc)
+              return { ...advice, linked, status: advice.status + ' · linked' }
+          }
+          return { ...advice, status: advice.status + ' · no link' }
+        } catch (error) {
+          signal.throwIfAborted()
+          if (stats.retryAt || stats.denied || error instanceof SearchPaused) throw error
+          return { status: 'unavailable' }
+        }
+      }
       const changes = cached
         ? []
         : await matchNewTracks(batch, original, spotify.token, signal, undefined, undefined, {
             reviewSearches,
+            linksOnly: links,
+            fallback: reviewSearches ? fallback : undefined,
+            assess: (source, { recording, release }, evidence) => {
+              const position = tracks.indexOf(source) + 1
+              assessments.set(position, { position, recording, release, evidence })
+            },
             conserve: !!approved && !approved.snapshot,
             pausePreview:
               (repair && !repair.apply) || retry.size
@@ -331,8 +386,12 @@ export const run = internalAction({
           })
       for (const c of changes) {
         const position = tracks.indexOf(c.source) + 1
-        if (c.status === 'review' && !c.deferred && (!repair || repair.review)) checked.add(position)
-        if (c.status === 'review') hold(position, c.reason || 'Existing recording needs review')
+        if (!links && c.status === 'review' && !c.deferred && (!repair || repair.review))
+          checked.add(position)
+        if (c.status === 'review') {
+          const originalReason = links && prior?.reasons.find((g) => g.positions.includes(position))?.label
+          hold(position, originalReason || c.reason || 'Existing recording needs review')
+        }
       }
       const picks = cached ?? changes.flatMap((c) => (c.pick ? [c.pick] : []))
       held = excluded.size + changes.filter((c) => c.status === 'review').length
@@ -382,6 +441,7 @@ export const run = internalAction({
             if (box.length < 250000)
               staged = { box, expires: reuse ? row.staged!.expires : Date.now() + 10 * 60 * 1000 }
           }
+          if (links && !picks.length) preview = undefined
           return 'preview'
         }
       }
