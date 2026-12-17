@@ -1,5 +1,5 @@
 import { artistRemix, corroboratedRemix, creditSummary } from './barcode'
-import { reviewMatch, resolveEdition, confidence, type ReleaseAdvice } from './reviewMatch'
+import { reviewMatch, resolveEdition, otherRelease, confidence, type ReleaseAdvice } from './reviewMatch'
 import { SearchPaused } from './searchGate'
 import { coverIdentity, coverJPEG } from './playlistCover'
 import {
@@ -228,6 +228,7 @@ export async function matchNewTracks(
     conserve?: boolean
     reviewSearches?: Map<string, Track[]>
     linksOnly?: boolean
+    allowOtherRelease?: boolean
     alternateCodes?: (source: Track) => Promise<string[]>
     fallback?: (source: Track) => Promise<ReleaseAdvice>
     assess?: (source: Track, scores: { recording: number; release: number }, status: string) => void
@@ -236,7 +237,7 @@ export async function matchNewTracks(
   const seen = new Map(spotify.tracks.map((t) => [code(t), t]))
   const editionKey = (t: Track) => {
     const key = titleKey(t)
-    if (!options?.alternateCodes) return key
+    if (!options?.alternateCodes && !options?.allowOtherRelease) return key
     return key.replace(/œ/g, 'oe').replace(/\s(?:ft|feat|featuring)\s+.*$/, '')
   }
   const titles = new Set(spotify.tracks.map(editionKey))
@@ -339,7 +340,7 @@ export async function matchNewTracks(
             !!options?.reviewSearches,
             alternatives,
           )
-      if (alternatives && ratingConflict()) {
+      if ((alternatives || options?.allowOtherRelease) && ratingConflict()) {
         assess({ recording: 0, release: 0 }, 'rating conflict')
         changes.push({ source, status: 'review', reason: 'Rating conflict' })
         continue
@@ -401,6 +402,14 @@ export async function matchNewTracks(
         continue
       }
     } else if (pick) assess(confidence(source, pick), 'baseline')
+    if (options?.allowOtherRelease && review && !pick) {
+      const alternative = otherRelease(source, candidates)
+      if (alternative) {
+        pick = alternative.pick
+        resolvedReason = alternative.reason
+        assess({ recording: alternative.recording, release: alternative.release }, 'different release')
+      }
+    }
     if (review && pick && titles.has(editionKey(pick))) {
       changes.push({ source, status: 'review', reason: 'Possible existing edition' })
       continue

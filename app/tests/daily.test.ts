@@ -1214,3 +1214,67 @@ it('scopes barcode previews to active holds without permanently excluding the ot
   expect(fixture.calls).not.toContain('/v1/search')
   expect(fixture.writes).toBe(0)
 })
+
+it.each([true, false])('binds the reviewed release to a fresh search, correct ID %s', async (correct) => {
+  const { t, fixture, status } = await previousHolds()
+  await t.run(async (ctx) => {
+    const row = (await ctx.db.query('dailySync').unique())!
+    await ctx.db.patch(row._id, {
+      coverage: {
+        ...row.coverage!,
+        assessments: [{ position: 2, recording: 95, release: 30, evidence: 'other release' }],
+      },
+    })
+  })
+  const id = 'a'.repeat(22)
+  fixture.fault = (path) =>
+    path.endsWith('/search')
+      ? Response.json({
+          tracks: {
+            items: [
+              {
+                id,
+                type: 'track',
+                name: 'Hello 12',
+                artists: [{ name: 'Joy' }],
+                album: {
+                  name: 'Autumn Hits',
+                  album_type: 'compilation',
+                  artists: [{ name: 'Various Artists' }],
+                },
+                external_ids: { isrc: 'USAAA2400012' },
+                duration_ms: 200000,
+                explicit: true,
+              },
+            ],
+          },
+        })
+      : undefined
+  const repair = {
+    target,
+    expectedSize: 3,
+    apply: false,
+    review: true,
+    barcodes: true,
+    positions: [2],
+    exclude: [],
+    reviewedTrack: correct ? id : 'b'.repeat(22),
+  }
+  await t.mutation(daily.request, { manual: true, repair })
+  await vi.advanceTimersByTimeAsync(2000)
+  await t.finishInProgressScheduledFunctions()
+  expect((await status())?.outcome).toBe(correct ? 'preview' : 'stale')
+  expect(fixture.writes).toBe(0)
+  const preview = await t.query(daily.reviewChecks, {})
+  if (!correct) return expect(preview).toBeNull()
+  expect(preview?.positions).toEqual([2])
+  expect(preview?.checks?.[0]?.reason).toContain('different release')
+  await t.mutation(daily.request, {
+    manual: true,
+    repair: { ...repair, apply: true, reviewedTrack: 'b'.repeat(22), reviewedSnapshot: preview!.snapshot },
+  })
+  await vi.advanceTimersByTimeAsync(2000)
+  await t.finishInProgressScheduledFunctions()
+  expect((await status())?.outcome).toBe('stale')
+  expect(fixture.writes).toBe(0)
+})

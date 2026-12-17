@@ -269,6 +269,24 @@ export const run = internalAction({
           return 'stale'
         for (const n of holds) if (!selected.has(n)) excluded.add(n)
       }
+      // A reviewed listing gets a fresh recording lookup. Its ID can veto the
+      // result but never supply a candidate or select among multiple editions.
+      const reviewedTrack = repair?.reviewedTrack
+      if (reviewedTrack !== undefined) {
+        const position = repair?.positions?.[0]
+        const priorGrade = position && assessments.get(position)
+        if (
+          !barcodes ||
+          !/^[a-zA-Z0-9]{22}$/.test(reviewedTrack) ||
+          repair?.positions?.length !== 1 ||
+          !position ||
+          excluded.has(position) ||
+          !priorGrade ||
+          priorGrade.recording < 95 ||
+          priorGrade.release >= 75
+        )
+          return 'stale'
+      }
       const batch = repair
         ? tracks.filter(
             (_, i) =>
@@ -401,7 +419,8 @@ export const run = internalAction({
         : await matchNewTracks(batch, original, spotify.token, signal, undefined, undefined, {
             reviewSearches,
             linksOnly: links,
-            alternateCodes: barcodes
+            allowOtherRelease: barcodes && !!repair?.positions,
+            alternateCodes: barcodes && !reviewedTrack
               ? async (source) => {
                   const isrc = code(source)
                   const hit = await ctx.runQuery(internal.catalog.lookup, {
@@ -433,6 +452,7 @@ export const run = internalAction({
         }
       }
       const picks = cached ?? changes.flatMap((c) => (c.pick ? [c.pick] : []))
+      if (reviewedTrack && (picks.length !== 1 || picks[0]?.id !== reviewedTrack)) return 'stale'
       held = excluded.size + changes.filter((c) => c.status === 'review').length
       coverage = summarize(original.tracks, picks.length)
       if (repair) {
