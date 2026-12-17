@@ -234,7 +234,12 @@ export async function matchNewTracks(
   },
 ) {
   const seen = new Map(spotify.tracks.map((t) => [code(t), t]))
-  const titles = new Set(spotify.tracks.map(titleKey))
+  const editionKey = (t: Track) => {
+    const key = titleKey(t)
+    if (!options?.alternateCodes) return key
+    return key.replace(/œ/g, 'oe').replace(/\s(?:ft|feat|featuring)\s+.*$/, '')
+  }
+  const titles = new Set(spotify.tracks.map(editionKey))
   const pending = tracks.filter((t) => !previous?.has(t.id))
   const changes: Change[] = []
   // One run, one account. Reuse search results, never another edition's decision.
@@ -243,7 +248,7 @@ export async function matchNewTracks(
   for (const source of pending) {
     signal.throwIfAborted()
     const key = code(source)
-    const title = titleKey(source)
+    const title = editionKey(source)
     progress(changes.length + 1, pending.length)
     if (key && seen.has(key)) {
       const existing = seen.get(key)!
@@ -301,7 +306,7 @@ export async function matchNewTracks(
             { recording: shifted ? 95 : scores.recording, release: 100 },
             shifted ? creditSummary(source, track) : 'exact slot',
           )
-          if (titles.has(titleKey(track))) {
+          if (titles.has(editionKey(track))) {
             changes.push({
               source,
               status: 'review',
@@ -311,7 +316,7 @@ export async function matchNewTracks(
           }
           seen.set(key, track)
           titles.add(title)
-          titles.add(titleKey(track))
+          titles.add(editionKey(track))
           changes.push({
             source,
             status: 'add',
@@ -396,7 +401,7 @@ export async function matchNewTracks(
         continue
       }
     } else if (pick) assess(confidence(source, pick), 'baseline')
-    if (review && pick && titles.has(titleKey(pick))) {
+    if (review && pick && titles.has(editionKey(pick))) {
       changes.push({ source, status: 'review', reason: 'Possible existing edition' })
       continue
     }
@@ -424,7 +429,7 @@ export async function matchNewTracks(
     }
     seen.set(key, pick)
     titles.add(title)
-    if (review) titles.add(titleKey(pick))
+    if (review) titles.add(editionKey(pick))
     changes.push({
       source,
       pick,

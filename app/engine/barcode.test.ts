@@ -127,6 +127,8 @@ it('requires corroborating artist credits for a changed remix lead, picking only
   const witness = { ...src, id: '2', artist: 'Lead;Rose', album: 'More Hits', compilation: true }
   expect(corroboratedRemix(src, dst, [witness])).toBe(dst)
   expect(corroboratedRemix(src, dst, [])).toBeUndefined()
+  expect(corroboratedRemix(src, dst, [{ ...witness, album: dst.album }])).toBeUndefined()
+  expect(corroboratedRemix(src, dst, [{ ...witness, id: dst.id }])).toBeUndefined()
   for (const delta of [
     { seconds: 201 },
     { title: 'Cut (Rose Dub)' },

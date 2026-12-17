@@ -86,7 +86,7 @@ function creditAgreement(a: Track, b: Track) {
         a.releaseSlot === b.releaseSlot &&
         a.seconds === b.seconds &&
         words(a.albumArtist) === x.artists[0] &&
-        words(b.albumArtist) === x.artists[0] &&
+        sameNames(structured(b.albumArtist), x.artists) &&
         !isCompilation(a) &&
         !isCompilation(b) &&
         sameNames(y.guests, y.artists.slice(1))
@@ -140,13 +140,17 @@ export function corroboratedRemix(a: Track, b: Track, candidates: Track[]) {
     cleanAlbum(a.album) !== x.base ||
     cleanAlbum(b.album) !== x.base ||
     words(a.albumArtist) !== x.main[0] ||
-    words(b.albumArtist) !== y.main[0] ||
+    !sameNames(structured(b.albumArtist), y.main) ||
     a.seconds !== b.seconds ||
     words(a.version) !== words(b.version)
   )
     return
   const corroborates = candidates.some(
     (t) =>
+      !!t.id &&
+      t.id !== b.id &&
+      !!cleanAlbum(t.album) &&
+      cleanAlbum(t.album) !== cleanAlbum(b.album) &&
       t.available &&
       code(t) === code(a) &&
       t.seconds === a.seconds &&

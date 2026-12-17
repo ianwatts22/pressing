@@ -363,8 +363,14 @@ export async function spotifyMatches(
       if (ep.test(source.album) && /\bremix$/.test(title) && sameRecording().length) {
         const lead = words(source.artist.split(/;|\s+&\s+|,\s+/)[0]!).slice(0, 70)
         const album = words(source.album.replace(ep, '')).slice(0, 70)
-        if (lead && album && sameRecording().every((t) => words(t.album.replace(ep, '')) !== album))
-          await search('track:' + title + ' artist:' + lead + ' album:' + album)
+        const query = 'track:' + title + ' artist:' + lead + ' album:' + album
+        if (
+          lead &&
+          album &&
+          query.length <= 250 &&
+          sameRecording().every((t) => words(t.album.replace(ep, '')) !== album)
+        )
+          await search(query)
       }
       for (const alt of alternatives.codes) {
         if (sameRecording().length) break
