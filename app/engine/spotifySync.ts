@@ -198,6 +198,49 @@ const searchTrack = z.looseObject({
   album: z.looseObject({ album_type: z.string().optional() }).optional(),
 })
 
+function readCandidate(raw: unknown) {
+  const parsed = searchTrack.safeParse(raw)
+  if (!parsed.success) return
+  const [track] = parseTracks(JSON.stringify([parsed.data]))
+  if (!track) return
+  const slot = releaseSlot(parsed.data.album?.release_date, parsed.data.disc_number, parsed.data.track_number)
+  if (slot) track.releaseSlot = slot
+  return track
+}
+
+export async function linkedRecording(
+  token: string,
+  signal: AbortSignal,
+  albumId: string,
+  disc: number,
+  position: number,
+) {
+  if (!/^[a-zA-Z0-9]{22}$/.test(albumId)) return
+  const { get } = reads(token, signal)
+  const album = await get('albums/' + albumId)
+  if (album.id !== albumId || album.album_type === 'compilation') return
+  const tracks = z
+    .object({
+      items: z.array(z.object({ id: z.string(), disc_number: z.number(), track_number: z.number() })),
+    })
+    .safeParse(album.tracks)
+  if (!tracks.success) return
+  const matches = tracks.data.items.filter((t) => t.disc_number === disc && t.track_number === position)
+  if (matches.length !== 1 || !/^[a-zA-Z0-9]{22}$/.test(matches[0]!.id)) return
+  const id = matches[0]!.id
+  const raw = await get('tracks/' + id)
+  const checked = searchTrack.safeParse(raw)
+  if (
+    !checked.success ||
+    checked.data.id !== id ||
+    checked.data.album?.id !== albumId ||
+    checked.data.disc_number !== disc ||
+    checked.data.track_number !== position
+  )
+    return
+  return readCandidate(raw)
+}
+
 export async function spotifyMatches(
   token: string,
   source: Track,
@@ -218,17 +261,8 @@ export async function spotifyMatches(
     const tracks = searchResults.safeParse(result.tracks)
     if (!tracks.success) throw Error('Spotify returned incomplete search results.')
     for (const raw of tracks.data.items) {
-      const parsed = searchTrack.safeParse(raw)
-      if (!parsed.success) continue
-      const [track] = parseTracks(JSON.stringify([parsed.data]))
-      if (!track) continue
-      const slot = releaseSlot(
-        parsed.data.album?.release_date,
-        parsed.data.disc_number,
-        parsed.data.track_number,
-      )
-      if (slot) track.releaseSlot = slot
-      found.push(track)
+      const track = readCandidate(raw)
+      if (track) found.push(track)
     }
     searches.set(q, found)
     return found

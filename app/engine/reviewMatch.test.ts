@@ -1,7 +1,7 @@
 import { trials } from '../decisions/trials'
 import { choosePlaylistSync, matchNewTracks } from './sync'
 import { it, expect } from 'vitest'
-import { reviewMatch } from './reviewMatch'
+import { reviewMatch, resolveEdition, confidence } from './reviewMatch'
 import { demo } from './sample'
 const source = {
   ...demo().source[0]!,
@@ -72,7 +72,10 @@ it('reviews the invented credit cases in both search orders', () => {
     const a = normalize(trial.source)
     const pair = trial.candidates.map(normalize)
     for (const candidates of [pair, [...pair].reverse()]) {
-      const match = choosePlaylistSync(a, candidates) ?? reviewMatch(a, candidates).pick
+      const match =
+        choosePlaylistSync(a, candidates) ??
+        reviewMatch(a, candidates).pick ??
+        resolveEdition(a, candidates).pick
       expect(match?.id ?? null, trial.topic).toBe(trial.expected)
     }
   }
@@ -157,4 +160,96 @@ it('selects the exact album date, disc and track only after verifying the record
     expect(reviewMatch(a, [b, { ...copy, ...diff }]).pick).toBeUndefined()
   for (const diff of [{ title: 'Orbit - Mira Dub' }, { explicit: true }, { isrc: 'USAAA2400007' }])
     expect(reviewMatch(a, [{ ...b, ...diff }]).pick).toBeUndefined()
+})
+
+const original = { ...source, title: 'Orbit', explicit: false, seconds: 210, album: 'Night', isSingle: false }
+const alternate = { ...original, id: 'alternate', album: 'After Hours' }
+
+it('scores recording identity and release fit independently and defers version conflicts', () => {
+  expect(confidence(original, alternate)).toEqual({ recording: 100, release: 75 })
+  expect(resolveEdition(original, [alternate]).pick).toBe(alternate)
+  expect(confidence(original, { ...alternate, album: 'Night', title: 'Orbit (Dub)' })).toEqual({
+    recording: 40,
+    release: 90,
+  })
+  for (const diff of [
+    { title: 'Orbit - Radio Edit' },
+    { artist: 'Other' },
+    { explicit: true },
+    { available: false },
+    { seconds: 215 },
+    { isrc: '' },
+    { album: 'Live' },
+    { compilation: true },
+  ]) {
+    const candidate = { ...alternate, ...diff }
+    expect(
+      resolveEdition(original, [candidate], { album: candidate.album, status: 'suggestion' }).pick,
+    ).toBeUndefined()
+  }
+  expect(
+    resolveEdition(original, [alternate, { ...alternate, id: 'bad', explicit: true }]).pick,
+  ).toBeUndefined()
+})
+it('keeps Original Mix tolerance narrow and cannot vote away a changed edit', () => {
+  const mix = { ...original, title: 'Orbit (Original Mix)', seconds: 210.1 }
+  expect(resolveEdition(original, [mix]).pick).toBe(mix)
+  expect(resolveEdition(original, [{ ...mix, seconds: 210.5 }]).pick).toBeUndefined()
+  expect(resolveEdition(original, [{ ...mix, title: 'Orbit (Extended Mix)' }]).pick).toBeUndefined()
+})
+it('uses independent advice only to break a tie among eligible editions in either order', () => {
+  const other = { ...alternate, id: 'other', album: 'Dawn' }
+  for (const list of [
+    [alternate, other],
+    [other, alternate],
+  ]) {
+    expect(resolveEdition(original, list).pick).toBeUndefined()
+    expect(resolveEdition(original, list, { album: 'Dawn', status: 'suggestion' }).pick).toBe(other)
+    expect(resolveEdition(original, list, { album: 'Elsewhere', status: 'suggestion' }).pick).toBeUndefined()
+  }
+})
+
+it('compares the whole duration spread and only requests advice on distinguishable ties', () => {
+  const a = { ...original, seconds: 209.8, id: 'a' },
+    b = { ...original, id: 'b' },
+    c = { ...original, seconds: 210.2, id: 'c' }
+  for (const list of [
+    [b, a, c],
+    [a, b, c],
+    [c, b, a],
+  ]) {
+    expect(resolveEdition(original, list).pick).toBeUndefined()
+    expect(resolveEdition(original, list).needsAdvice).toBe(false)
+  }
+  expect(resolveEdition(original, [alternate, { ...alternate, id: 'two', album: 'Other' }]).needsAdvice).toBe(
+    true,
+  )
+})
+it('filters unsafe releases before sorting by recording confidence', () => {
+  const compilation = { ...original, compilation: true }
+  const version = { ...original, id: 'second', title: 'Orbit - Original Mix' }
+  expect(resolveEdition(original, [compilation, version]).pick).toBe(version)
+})
+it('leaves deferred lookups eligible but spends no model calls on unusable matches', async () => {
+  let calls = 0
+  const inspect = (list: (typeof alternate)[]) =>
+    matchNewTracks(
+      [original],
+      { name: 'dial', id: 'demo', tracks: [], skipped: 0 },
+      'token',
+      new AbortController().signal,
+      undefined,
+      undefined,
+      {
+        reviewSearches: new Map([['isrc:' + original.isrc, list]]),
+        fallback: async () => {
+          calls++
+          return { status: 'deferred' }
+        },
+      },
+    )
+  expect((await inspect([{ ...alternate, explicit: true }]))[0]?.status).toBe('review')
+  expect(calls).toBe(0)
+  expect((await inspect([alternate, { ...alternate, id: 'two', album: 'Dawn' }]))[0]?.deferred).toBe(true)
+  expect(calls).toBe(1)
 })

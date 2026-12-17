@@ -38,3 +38,11 @@ Run from the matching deployed revision in `app/`. The internal Convex action ac
 - `node decisions/runTrials.mjs --render /tmp/credits.json` rebuilds the offline reviewer with zero calls. Open the resulting `.json.html` file. Export judgments before closing if browser storage is unavailable.
 
 There are 26 invented examples with provisional labels. Each uses the same invented recording code within the comparison. The model sees both candidates, including intentional traps, once in each order. It gets no answer key or identifying codes. The existing matcher is the baseline. A model deferral is a decision. Transport errors and malformed answers are missing data. The viewer shows raw guesses and flags disagreements across orders. Treat these examples as development cases, never an estimate of playlist accuracy.
+
+## Private dial fallback
+
+The private worker grades recording identity and release fit separately on a 0–100 scale. These are evidence bands, not measured probabilities. Only unresolved matches use the additional selection rule. It requires at least 95 for the recording and 75 for the release. It excludes conflicting versions, ratings and compilations. Tied scores can use a Gemini suggestion for an independently confirmed release. Identical artist releases with small encoding differences can be resolved without inference.
+
+The server looks up the Apple recording code in MusicBrainz, checks for one fresh corroborated recording, then builds a model request solely from [MusicBrainz core fields](https://musicbrainz.org/doc/About/Data_License). It sends no streaming service fields, links, codes, membership data or playlist positions. Direct Google access uses the existing deployment key. Missing catalog data, provider failures, ambiguous results or a model abstention convey no preference. The daily run is limited to five fallback attempts. Scores and evidence labels live on the private coverage record.
+
+An internal review preview may set `repair.links` together with `repair.review` to check up to 20 existing holds via MusicBrainz release links with zero Spotify searches. It verifies the disc and track on Spotify, then runs the same recording gates and requires the preview digest to append. This does not consume a normal retry for the matcher revision.
