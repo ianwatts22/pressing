@@ -5,7 +5,7 @@ import { internalAction } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { pairBinding, pairProviders } from '../engine/pairProviders'
-import { anchorFor, applyPair } from '../engine/pairSync'
+import { anchorFor, applyPair, pairDiff } from '../engine/pairSync'
 import { seal, unseal } from '../engine/privateGrant'
 import { governSearch, pauseSearch } from '../engine/searchGate'
 import { retryDelay } from '../engine/operations'
@@ -35,6 +35,7 @@ export const run = internalAction({
       addedSpotify: 0,
       held: row.held,
       deferred: row.deferred,
+      cursor: row.cursor ?? 0,
       anchor: row.anchor,
     }
     async function execute(row: Doc<'playlistPairs'>) {
@@ -96,9 +97,7 @@ export const run = internalAction({
         return 'changed'
       if (incremental && lists.apple.length === previous.apple && lists.spotify.length === previous.spotify)
         return 'unchanged'
-      const plan = await provider.plan(lists)
-      result.held = plan.held
-      result.deferred = plan.deferred
+      const plan = await provider.plan(lists, row.cursor ?? 0)
       const after = await applyPair(lists, plan.additions, {
         read: provider.read,
         append: async (side, items) => {
@@ -107,6 +106,17 @@ export const run = internalAction({
           await provider.append(side, items)
         },
       })
+      result.deferred = plan.deferred + (plan.backlog ?? 0)
+      result.cursor = plan.cursor ?? 0
+      const diff = pairDiff(after)
+      result.held = Math.max(
+        0,
+        diff.toApple.held +
+          diff.toApple.eligible.length +
+          diff.toSpotify.held +
+          diff.toSpotify.eligible.length -
+          result.deferred,
+      )
       result.anchor = await anchorFor(after)
       result.addedApple = plan.additions.apple.length
       result.addedSpotify = plan.additions.spotify.length

@@ -71,13 +71,18 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
     if (apple.skipped || spotify.skipped || apple.degradedCatalog) throw Error('Incomplete playlist')
     return { apple: apple.tracks, spotify: spotify.tracks }
   }
-  async function plan(lists: Lists) {
+  async function plan(lists: Lists, skip = 0) {
     const session = createReadSession(signal)
-    return planPair(lists, async (side, t) => {
-      if (side === 'spotify') return spotifyMatches(token, t, signal, true, new Map(), true)
-      const result = await appleCandidates(t, developer, user, session)
-      return result.incomplete ? [] : result.tracks
-    })
+    return planPair(
+      lists,
+      async (side, t) => {
+        if (side === 'spotify') return spotifyMatches(token, t, signal, true, new Map(), true)
+        const result = await appleCandidates(t, developer, user, session)
+        return result.incomplete ? [] : result.tracks
+      },
+      40,
+      skip,
+    )
   }
   async function append(side: Side, items: Track[]) {
     const apple = side === 'apple'

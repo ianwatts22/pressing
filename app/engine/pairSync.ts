@@ -1,3 +1,4 @@
+import { choosePlaylistSync } from './sync'
 import { SearchPaused } from './searchGate'
 import { matchedPositions } from './coverage'
 import { code, words, isCompilation, sameFeature } from './matcher'
@@ -97,13 +98,16 @@ function compatible(t: Track, p: Track) {
   return true
 }
 export function verifiedCandidate(t: Track, picks: Track[]) {
+  if (t.explicit === null) return choosePlaylistSync(t, picks)
+  if (picks.some((p) => code(p) === code(t) && p.explicit !== null && p.explicit !== t.explicit)) return
+
   const candidates = picks.filter((p) => compatible(t, p))
   const exact = candidates.filter((p) => !!album(t) && album(t) === album(p))
   if (exact.length === 1) return exact[0]
   if (candidates.length === 1 && !isCompilation(candidates[0]!)) return candidates[0]
 }
 export type Lookup = (side: Side, t: Track) => Promise<Track[]>
-export async function planPair(lists: Lists, lookup: Lookup, limit = 40) {
+export async function planPair(lists: Lists, lookup: Lookup, limit = 40, skip = 0) {
   const { toApple, toSpotify, shared } = pairDiff(lists)
   const additions: Lists = { apple: [], spotify: [] }
   const reasons: Record<string, number> = {}
@@ -112,6 +116,8 @@ export async function planPair(lists: Lists, lookup: Lookup, limit = 40) {
   }
   for (const side of [toApple, toSpotify])
     for (const [why, count] of Object.entries(side.holds)) hold(why, count)
+  let cursor = 0,
+    backlog = 0
   let deferred = 0,
     retryAt = 0
   let held = toApple.held + toSpotify.held
@@ -119,9 +125,14 @@ export async function planPair(lists: Lists, lookup: Lookup, limit = 40) {
     const { eligible } = side === 'apple' ? toApple : toSpotify
     const used = new Set(lists[side].map((t) => t.id))
     for (const t of eligible) {
-      if (limit-- <= 0) {
-        hold('Over the 40-lookup limit')
+      if (skip-- > 0) {
+        cursor++
         held++
+        hold('Previously reviewed')
+        continue
+      }
+      if (limit-- <= 0) {
+        backlog++
         continue
       }
       if (retryAt && side === 'spotify') {
@@ -150,6 +161,7 @@ export async function planPair(lists: Lists, lookup: Lookup, limit = 40) {
         continue
       }
       if (!pick || used.has(pick.id)) {
+        cursor++
         held++
         continue
       }
@@ -157,7 +169,17 @@ export async function planPair(lists: Lists, lookup: Lookup, limit = 40) {
       used.add(pick.id)
     }
   }
-  return { additions, reasons, held, deferred, retryAt, shared, repeats: toApple.repeats + toSpotify.repeats }
+  return {
+    additions,
+    reasons,
+    held,
+    deferred,
+    backlog,
+    cursor: deferred || backlog ? cursor : 0,
+    retryAt,
+    shared,
+    repeats: toApple.repeats + toSpotify.repeats,
+  }
 }
 
 export function matchesPrefix(tracks: Track[], prefix: Track[]) {

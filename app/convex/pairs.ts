@@ -10,6 +10,10 @@ const id = v.id('playlistPairs')
 const ticket = { id, generation: v.number() }
 const never = Number.MAX_SAFE_INTEGER
 const day = 86400000
+function nextCheck(cadence: string) {
+  const today = Math.floor((Date.now() - 18 * 3600000) / day) * day
+  return today + (cadence === 'weekly' ? 7 : 1) * day + 18 * 3600000
+}
 type Pair = Doc<'playlistPairs'>
 
 async function start(ctx: MutationCtx, row: Pair, manual = false) {
@@ -43,6 +47,8 @@ export const enroll = internalMutation({
   handler: async (ctx, args) => {
     if (((await ctx.db.query('browserWrite').unique())?.until ?? 0) > Date.now())
       throw Error('Write in progress')
+    if ((await ctx.db.query('playlistPairs').take(100)).length >= 100)
+      throw Error('Personal launcher supports up to 100 pairs')
     const a = await ctx.db
       .query('playlistPairs')
       .withIndex('by_apple', (q) => q.eq('apple', args.apple))
@@ -83,7 +89,7 @@ export const tick = internalMutation({
     const rows = await ctx.db
       .query('playlistPairs')
       .withIndex('by_due', (q) => q.lte('due', Date.now()))
-      .take(20)
+      .take(100)
     for (const row of rows) await start(ctx, row)
     return null
   },
@@ -134,7 +140,7 @@ export const control = internalMutation({
     if (row.phase === 'pending' || row.phase === 'changed') return false
     await ctx.db.patch(id, {
       cadence: command,
-      due: command === 'manual' ? never : Date.now() + (command === 'daily' ? 1 : 7) * day - 3600000,
+      due: command === 'manual' ? never : nextCheck(command),
     })
     return true
   },
@@ -172,19 +178,20 @@ export const finish = internalMutation({
     addedSpotify: v.number(),
     held: v.number(),
     deferred: v.number(),
+    cursor: v.number(),
   },
   handler: async (ctx, { id, generation, ...data }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.until) return
     const phase = row.phase === 'pending' && data.phase !== 'verified' ? 'pending' : data.phase
     const paused = ['changed', 'pending', 'reconnect'].includes(phase) || row.cadence === 'manual'
-    const due = paused ? never : Date.now() + (row.cadence === 'daily' ? 1 : 7) * day - 3600000
+    const due = paused ? never : nextCheck(row.cadence)
     await ctx.db.patch(id, {
       ...data,
       anchor: data.anchor ?? row.anchor,
       phase,
       due,
-      checked: Date.now(),
+      checked: ['verified', 'unchanged'].includes(phase) ? Date.now() : row.checked,
       until: 0,
     })
   },

@@ -6,6 +6,7 @@ import { authorizeSpotify, pairGrant } from './auth'
 import { anchorFor, type Lists } from '../../engine/pairSync'
 
 type Preview = {
+  backlog: number
   reasons: Record<string, number>
   deferred: number
   retryAt: number
@@ -67,8 +68,9 @@ export function PairPanel({
       })
       const provider = pairProviders(binding, access, signal)
       const owners = await provider.owners()
-      const { additions, reasons, held, repeats, deferred, retryAt } = await provider.plan(lists)
+      const { additions, reasons, held, repeats, deferred, retryAt, backlog } = await provider.plan(lists)
       setPreview({
+        backlog,
         reasons,
         toApple: additions.apple.length,
         toSpotify: additions.spotify.length,
@@ -100,6 +102,7 @@ export function PairPanel({
           <p>
             {preview.held} for review · {preview.repeats} covered repeats
           </p>
+          {preview.backlog > 0 && <p>{preview.backlog} left for later batches</p>}
           {preview.deferred > 0 && (
             <p>
               {preview.deferred} waiting on Spotify search budget · earliest retry{' '}

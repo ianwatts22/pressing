@@ -65,3 +65,19 @@ it('aborts on drift or an unconfirmed first append before touching the second pl
   }
   expect(append).toHaveBeenCalledTimes(1)
 })
+it('checks the full rating set and album credits before accepting a non-explicit release', () => {
+  const source = { ...b, explicit: null, albumArtist: b.artist }
+  const safe = { ...b, albumArtist: b.artist }
+  expect(verifiedCandidate(source, [safe])).toBe(safe)
+  expect(verifiedCandidate(source, [safe, { ...safe, explicit: true }])).toBeUndefined()
+  expect(verifiedCandidate(source, [{ ...safe, albumArtist: 'Someone else' }])).toBeUndefined()
+})
+it('continues after held tracks at the lookup boundary', async () => {
+  const input = { apple: [a, b, c], spotify: [] }
+  const first = await planPair(input, async () => [], 2)
+  expect(first.backlog).toBe(1)
+  expect(first.cursor).toBe(2)
+  const second = await planPair(input, async (_, t) => [t], 2, first.cursor)
+  expect(second.additions.spotify).toEqual([c])
+  expect(second.cursor).toBe(0)
+})

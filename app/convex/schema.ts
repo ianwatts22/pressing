@@ -30,6 +30,7 @@ export default defineSchema({
     addedSpotify: v.number(),
     held: v.number(),
     deferred: v.number(),
+    cursor: v.optional(v.number()),
   })
     .index('by_due', ['due'])
     .index('by_apple', ['apple'])
