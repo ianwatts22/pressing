@@ -28,6 +28,7 @@ type State = {
     apple: number
     spotify: number
     matched: number
+    repeats?: number[]
     appleSeconds: number
     spotifySeconds: number
     planned: number
@@ -88,11 +89,19 @@ const when = (at: number) =>
   })
 function Gaps({ state }: { state: State }) {
   const gaps = recordingGaps(state)
-  if (!gaps?.missing) return null
+  if (!gaps) return null
+  const repeats = state.coverage?.repeats ?? []
+  if (!gaps.missing && !repeats.length) return null
   const { missing, queued, planned, review } = gaps
   return (
     <p className="coverageGaps">
       <strong>{missing} unmatched</strong>
+      {repeats.length > 0 && (
+        <span>
+          {' '}
+          · Already covered at repeat {repeats.length === 1 ? 'position' : 'positions'} {repeats.join(', ')}
+        </span>
+      )}
       {queued > 0 && <span> · {queued} queued</span>}
       {!queued && planned > 0 && <span> · {planned} proposed</span>}
       {review > 0 && review !== missing && <span> · {review} for review</span>}

@@ -50,9 +50,55 @@ async function daily(req, res) {
     body += part
     if (body.length > 24000) return end(413)
   }
-  const { command, source, market, target, grant, fingerprint, lease, delay } = JSON.parse(body)
+  const {
+    command,
+    source,
+    market,
+    target,
+    grant,
+    fingerprint,
+    lease,
+    delay,
+    cadence,
+    anchor,
+    id,
+    operation,
+  } = JSON.parse(body)
   let result
   switch (command) {
+    case 'pairBudget':
+      result = await runPrivate('searchBudget:status', {})
+      break
+    case 'pairs':
+      result = await runPrivate('pairs:list', {})
+      break
+    case 'link':
+      if (
+        typeof grant !== 'string' ||
+        !/^[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/.test(grant) ||
+        !/^p\.[\w-]{1,160}$/.test(source) ||
+        !/^\w{22}$/.test(target) ||
+        !['daily', 'weekly', 'manual'].includes(cadence) ||
+        !/^[a-f0-9]{64}$/.test(anchor?.digest) ||
+        ![anchor.apple, anchor.spotify].every((x) => Number.isSafeInteger(x) && x >= 0)
+      )
+        return end(400)
+      result = await runPrivate('pairs:enroll', {
+        grant,
+        apple: source,
+        spotify: target,
+        cadence,
+        anchor: { apple: anchor.apple, spotify: anchor.spotify, digest: anchor.digest },
+      })
+      break
+    case 'pairControl':
+      if (
+        !/^[a-zA-Z0-9]{1,64}$/.test(id) ||
+        !['daily', 'weekly', 'manual', 'sync', 'disconnect'].includes(operation)
+      )
+        return end(400)
+      result = await runPrivate('pairs:control', { id, command: operation })
+      break
     case 'search':
       result = await runPrivate('searchBudget:claim', {})
       break

@@ -1,4 +1,4 @@
-export async function dailyCommand(command: string, fields: Record<string, string> = {}) {
+export async function dailyCommand(command: string, fields: Record<string, unknown> = {}) {
   const response = await fetch('/daily', {
     method: 'POST',
     headers: { 'X-Audit': 'local', 'Content-Type': 'application/json' },

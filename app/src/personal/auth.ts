@@ -24,14 +24,29 @@ export function dailyCallback() {
     return false
   }
 }
-export async function authorizeSpotify(clientId: string, sync = false, publicId?: string, daily = false) {
-  const requested = daily
-    ? ['playlist-modify-public']
-    : sync
-      ? publicId
-        ? publicScopes
-        : syncScopes
-      : scopes
+type PairScope = 'public' | 'private'
+const pairScopes = (visibility: PairScope) => ['playlist-read-private', 'playlist-modify-' + visibility]
+let pairRefresh: string | undefined
+export function pairGrant(spki: string, client: string, user: string, details: object) {
+  if (!pairRefresh || !user) throw Error('Reconnect both services')
+  return encryptGrant(spki, { ...details, client, user, refresh: pairRefresh })
+}
+export async function authorizeSpotify(
+  clientId: string,
+  sync = false,
+  publicId?: string,
+  daily = false,
+  pair?: PairScope,
+) {
+  const requested = pair
+    ? pairScopes(pair)
+    : daily
+      ? ['playlist-modify-public']
+      : sync
+        ? publicId
+          ? publicScopes
+          : syncScopes
+        : scopes
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)))
   const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
@@ -46,21 +61,23 @@ export async function authorizeSpotify(clientId: string, sync = false, publicId?
   })
   sessionStorage.setItem(
     storageKey,
-    JSON.stringify({ state, verifier, sync, publicId, daily, at: Date.now() }),
+    JSON.stringify({ state, verifier, sync, publicId, daily, pair, at: Date.now() }),
   )
   location.assign('https://accounts.spotify.com/authorize?' + params)
 }
 export async function exchange(clientId: string, params: URLSearchParams, sync = false) {
   const pending = sessionStorage.getItem(storageKey)
   sessionStorage.removeItem(storageKey)
-  const { state, verifier, at, publicId, daily } = JSON.parse(pending || '{}')
-  const requested = daily
-    ? ['playlist-modify-public']
-    : sync
-      ? publicId
-        ? publicScopes
-        : syncScopes
-      : scopes
+  const { state, verifier, at, publicId, daily, pair } = JSON.parse(pending || '{}')
+  const requested = pair
+    ? pairScopes(pair)
+    : daily
+      ? ['playlist-modify-public']
+      : sync
+        ? publicId
+          ? publicScopes
+          : syncScopes
+        : scopes
   const code = params.get('code')
   if (
     sync !== (JSON.parse(pending || '{}').sync === true) ||
@@ -94,6 +111,7 @@ export async function exchange(clientId: string, params: URLSearchParams, sync =
     !requested.every((s) => data.scope?.split(' ').includes(s))
   )
     throw Error('Spotify permissions are incomplete. Reconnect to continue.')
+  if (pair) pairRefresh = data.refresh_token
   if (sync) {
     granted = requested
     refresh = data.refresh_token

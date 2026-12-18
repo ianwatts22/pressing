@@ -15,6 +15,26 @@ export default defineSchema({
   }).index('by_video', ['videoId']),
   searchBudget: defineTable({ hits: v.array(v.number()), providerUntil: v.number() }),
   browserWrite: defineTable({ until: v.number() }),
+  playlistPairs: defineTable({
+    apple: v.string(),
+    spotify: v.string(),
+    grant: v.string(),
+    cadence: v.union(v.literal('daily'), v.literal('weekly'), v.literal('manual')),
+    anchor: v.object({ apple: v.number(), spotify: v.number(), digest: v.string() }),
+    phase: v.string(),
+    due: v.number(),
+    generation: v.number(),
+    until: v.number(),
+    checked: v.number(),
+    addedApple: v.number(),
+    addedSpotify: v.number(),
+    held: v.number(),
+    deferred: v.number(),
+    cursor: v.optional(v.number()),
+  })
+    .index('by_due', ['due'])
+    .index('by_apple', ['apple'])
+    .index('by_spotify', ['spotify']),
   dailySync: defineTable({
     name: v.string(),
     source: v.string(),

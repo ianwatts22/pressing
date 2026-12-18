@@ -121,11 +121,11 @@ export function PlaylistSync({ client, spotify, apple, busy, error, ready, signI
         return
       }
       note('Verifying the source and Spotify track order…')
-      if (publicId && adds) {
-        lease = await dailyCommand('reserve', { target: publicId })
+      if (result.spotify.id && adds) {
+        lease = await dailyCommand('reserve', { target: result.spotify.id })
         if (!lease)
           throw Error(
-            'This playlist is managed by daily sync or another write is in progress. Use Sync now for dial.',
+            'This playlist is managed by daily sync or another write is in progress. Use Sync now on the linked playlist.',
           )
       }
       const deadline = lease ? AbortSignal.any([signal, AbortSignal.timeout(5 * 60 * 1000)]) : signal

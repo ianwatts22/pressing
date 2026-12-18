@@ -58,6 +58,12 @@ Check changes against development first. Publish backend changes separately thro
 The repository's docs/ directory contains a frozen legacy Pages build. Its origin holds editing keys for earlier links. Preserve it for existing users. Do not copy the Vercel build into docs/. The offline build script at the repository root does not publish the site.
 
 
+### Two-way additions for existing playlists
+
+In the private launcher at [Your music](http://127.0.0.1:4357/?home=1), compare a pair and preview the merge. Confirm Spotify visibility and edit access, reconnect Apple Music and choose Start two-way sync. That first run is immediate. Manual, daily and weekly pairs share a daily Convex dispatch at 18:10 UTC for due automatic runs. Sync now also rechecks held matches. The existing dial task remains separate.
+
+Only the private launcher can enroll or disconnect pairs. Each enrollment stores the two playlist IDs, an encrypted connection for both services, an ordered playlist digest, counts and scheduling state in Convex. Disconnect deletes that row. The worker requires an editable Apple playlist and an owned, non-collaborative Spotify playlist. It appends verified recordings in source order, preserves existing repeats, covers and descriptions, and re-reads after each append. Neither side supports an atomic transaction across providers. An unconfirmed write stops automatic retries. A reorder or removal pauses the pair. Inspect both playlists before disconnecting and comparing again.
+
 ### Optional private playlist writes
 
 The default audit stays read-only. Only the local launcher serves these opt-in flows.

@@ -22,6 +22,8 @@ import type * as http from '../http.js'
 import type * as mcp from '../mcp.js'
 import type * as mcpTools from '../mcpTools.js'
 import type * as musicKit from '../musicKit.js'
+import type * as pairRunner from '../pairRunner.js'
+import type * as pairs from '../pairs.js'
 import type * as preferences from '../preferences.js'
 import type * as searchBudget from '../searchBudget.js'
 import type * as shares from '../shares.js'
@@ -45,6 +47,8 @@ declare const fullApi: ApiFromModules<{
   mcp: typeof mcp
   mcpTools: typeof mcpTools
   musicKit: typeof musicKit
+  pairRunner: typeof pairRunner
+  pairs: typeof pairs
   preferences: typeof preferences
   searchBudget: typeof searchBudget
   shares: typeof shares

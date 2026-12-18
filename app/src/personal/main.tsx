@@ -317,6 +317,7 @@ function App() {
     if (daily) return dailyPanel
     return (
       <Dashboard
+        client={client}
         spotify={spotify}
         apple={apple}
         developer={developer}

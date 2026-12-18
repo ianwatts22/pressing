@@ -223,6 +223,7 @@ try {
       }
       if (path === '/daily') {
         const { command } = request.postDataJSON()
+        if (command === 'pairs') return ok({ result: [] })
         if (command === 'sync') {
           syncs++
           return ok({ result: 'queued' })
