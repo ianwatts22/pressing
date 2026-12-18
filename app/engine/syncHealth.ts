@@ -5,13 +5,20 @@ type Status = {
   enabled: boolean
   spotifyPauseUntil?: number
   recoveryAt?: number
-  coverage?: { apple: number; matched: number; planned: number; at: number; spotify: number }
+  coverage?: {
+    apple: number
+    matched: number
+    repeats?: number[]
+    planned: number
+    at: number
+    spotify: number
+  }
 }
 
 export function recordingGaps(state: Status) {
   const c = state.coverage
   if (!c || state.pending) return null
-  const missing = Math.max(0, c.apple - c.matched)
+  const missing = Math.max(0, c.apple - c.matched - (c.repeats?.length ?? 0))
   const queued = state.recoveryAt && state.enabled ? Math.min(c.planned, missing) : 0
   const planned = !queued && state.outcome === 'preview' ? Math.min(c.planned, missing) : 0
   return { missing, queued, planned, review: missing - queued - planned }

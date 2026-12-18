@@ -17,6 +17,7 @@ import { matchNewTracks } from '../engine/sync'
 import { retryDelay } from '../engine/operations'
 import { beginRequest, monitorSync, quotaExceeded } from '../engine/syncDiagnostics'
 import { reconcile } from './dialData'
+import { coveredRepeats } from '../engine/pairSync'
 import { coveredPositions } from '../engine/coverage'
 import { code, identity, words } from '../engine/matcher'
 import type { Track } from '../engine/types'
@@ -240,7 +241,9 @@ export const run = internalAction({
       if (!repair && fresh.length > 25) return 'batch'
       if (fresh.length && row.seen.some((key) => !next.includes(key))) return 'changed'
       const fingerprint = (list: Track[]) =>
-        JSON.stringify(list.map((t) => [identity(t), t.available, t.isSingle, t.releaseSlot, t.barcode, t.barcodeSlot]))
+        JSON.stringify(
+          list.map((t) => [identity(t), t.available, t.isSingle, t.releaseSlot, t.barcode, t.barcodeSlot]),
+        )
       const before = fingerprint(tracks)
       const excluded = new Set(repair ? protectedPositions : [])
       const approved = repair?.apply ? row.preview : undefined
@@ -319,11 +322,13 @@ export const run = internalAction({
       const summarize = (destination: Track[], planned = 0) => {
         const present = coveredPositions(tracks, destination)
         const matched = present.length
+        const repeats = coveredRepeats(tracks, present)
         return {
           at: Date.now(),
           apple: tracks.length,
           spotify: destination.length,
           matched,
+          repeats,
           appleSeconds: count(tracks),
           spotifySeconds: count(destination),
           planned,
@@ -336,7 +341,7 @@ export const run = internalAction({
           reasons: [...reasons]
             .map(([label, positions]) => ({
               label,
-              positions: positions.filter((n) => !present.includes(n)),
+              positions: positions.filter((n) => !present.includes(n) && !repeats.includes(n)),
             }))
             .filter((g) => g.positions.length),
         }
@@ -421,15 +426,16 @@ export const run = internalAction({
             reviewSearches,
             linksOnly: links,
             allowOtherRelease: barcodes && !!repair?.positions,
-            alternateCodes: barcodes && !reviewedTrack
-              ? async (source) => {
-                  const isrc = code(source)
-                  const hit = await ctx.runQuery(internal.catalog.lookup, {
-                    isrc,
-                  })
-                  return relatedCodes(source, recordingEvidence(source, hit))
-                }
-              : undefined,
+            alternateCodes:
+              barcodes && !reviewedTrack
+                ? async (source) => {
+                    const isrc = code(source)
+                    const hit = await ctx.runQuery(internal.catalog.lookup, {
+                      isrc,
+                    })
+                    return relatedCodes(source, recordingEvidence(source, hit))
+                  }
+                : undefined,
             fallback: reviewSearches ? fallback : undefined,
             assess: (source, { recording, release }, evidence) => {
               const position = tracks.indexOf(source) + 1

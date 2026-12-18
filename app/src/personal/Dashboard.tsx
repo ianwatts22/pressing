@@ -1,3 +1,4 @@
+import { PairPanel, PairControls } from './PairPanel'
 import { SoundCloud } from './SoundCloud'
 import { Header, ServiceIcon } from './Header'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -8,6 +9,7 @@ import { appleTracks, createReadSession, spotifyTracks } from '../../engine/read
 import './dashboard.css'
 
 type Props = {
+  client: string
   children: ReactNode
   spotify: string
   apple: string
@@ -69,7 +71,8 @@ function PairName({ list, apple = false }: { list: PlaylistName; apple?: boolean
   )
 }
 
-function Comparisons({ targets, sources, apple, spotify, developer, activeTarget, paused }: Props) {
+function Comparisons({ targets, sources, apple, spotify, developer, activeTarget, paused, client }: Props) {
+  const access = { developer, user: apple, token: spotify }
   const [checks, setChecks] = useState<Check[]>([])
   const [reading, setReading] = useState('')
   const [error, setError] = useState('')
@@ -253,6 +256,19 @@ function Comparisons({ targets, sources, apple, spotify, developer, activeTarget
                           (result.spotify - result.matched) +
                           ' on Spotify'}
                   </p>
+                  {total > 0 && (
+                    <PairPanel
+                      client={client}
+                      binding={{
+                        apple: apple.id,
+                        spotify: spotify.id,
+                        appleName: apple.name,
+                        spotifyName: spotify.name,
+                      }}
+                      access={access}
+                      lists={{ apple: apple.tracks!, spotify: spotify.tracks! }}
+                    />
+                  )}
                 </div>
               </div>
             )
@@ -271,6 +287,7 @@ export function Dashboard(props: Props) {
       <Header home />
       <h1>Your music</h1>
       {children}
+      <PairControls client={props.client} apple={apple} sources={props.sources} targets={props.targets} />
       <section className="suggestions">
         <h2>Suggested pairs</h2>
         {apple && spotify && !busy && !error ? (

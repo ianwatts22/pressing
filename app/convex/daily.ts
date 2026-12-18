@@ -81,6 +81,13 @@ export const reserve = internalMutation({
     const lease = await reservation(ctx)
     if (lease && lease.until > Date.now()) return null
     if ((await current(ctx))?.target === target) return null
+    if (
+      await ctx.db
+        .query('playlistPairs')
+        .withIndex('by_spotify', (q) => q.eq('spotify', target))
+        .first()
+    )
+      return null
     if (lease) await ctx.db.delete(lease._id)
     return await ctx.db.insert('browserWrite', { until: Date.now() + 10 * 60 * 1000 })
   },
@@ -99,6 +106,13 @@ export const connect = internalMutation({
   returns: v.boolean(),
   handler: async (ctx, data) => {
     if (((await reservation(ctx))?.until ?? 0) > Date.now()) return false
+    if (
+      await ctx.db
+        .query('playlistPairs')
+        .withIndex('by_spotify', (q) => q.eq('spotify', data.target))
+        .first()
+    )
+      return false
     const row = await current(ctx)
     if (row) {
       if (

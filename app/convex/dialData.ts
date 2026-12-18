@@ -5,6 +5,7 @@ export const coverage = v.object({
   apple: v.number(),
   spotify: v.number(),
   matched: v.number(),
+  repeats: v.optional(v.array(v.number())),
   appleSeconds: v.number(),
   spotifySeconds: v.number(),
   reasons: v.array(v.object({ label: v.string(), positions: v.array(v.number()) })),
