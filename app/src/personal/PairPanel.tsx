@@ -71,7 +71,11 @@ export function PairPanel({
         claim: async () =>
           available-- > 0
             ? dailyCommand('search')
-            : { ok: false, reason: 'budget', waitMs: Math.max(1000, budget.resetAt - Date.now()) },
+            : {
+                ok: false,
+                reason: 'budget',
+                waitMs: Math.max(1000, budget.resetAt - Date.now()),
+              },
         block: (ms) => dailyCommand('searchPause', { delay: String(ms) }),
       })
       const provider = pairProviders(binding, access, signal)
@@ -154,7 +158,7 @@ function Frequencies() {
     </>
   )
 }
-type Linked = {
+export type Linked = {
   id: string
   apple: string
   spotify: string
@@ -181,14 +185,21 @@ export function PairControls({
   apple,
   sources,
   targets,
+  linked = [],
+  onLinked,
+  unavailable,
+  setUnavailable,
 }: {
   client: string
   apple: string
   sources: Playlist[]
   targets: Playlist[]
+  linked?: Linked[]
+  onLinked: (rows: Linked[]) => void
+  unavailable: boolean
+  setUnavailable: (failed: boolean) => void
 }) {
   const [pending, setPending] = useState(pendingPair)
-  const [linked, setLinked] = useState<Linked[]>([])
   const [message, note] = useState('')
   const [busy, setBusy] = useState(false)
   const [revision, refresh] = useState(0)
@@ -199,11 +210,13 @@ export function PairControls({
     async function load() {
       try {
         const rows = await dailyCommand('pairs')
-        if (stopped || !Array.isArray(rows)) return
-        setLinked(rows)
+        if (stopped) return
+        if (!Array.isArray(rows)) throw Error()
+        setUnavailable(false)
+        onLinked(rows)
         if (rows.some((r) => r.phase === 'checking')) timer = window.setTimeout(load, 10000)
       } catch {
-        if (!stopped) note('Linked playlists unavailable.')
+        if (!stopped) setUnavailable(true)
       }
     }
     void load()
@@ -211,7 +224,7 @@ export function PairControls({
       stopped = true
       window.clearTimeout(timer)
     }
-  }, [client, revision])
+  }, [client, revision, onLinked, setUnavailable])
   function clear() {
     sessionStorage.removeItem(pendingKey)
     setPending(null)
@@ -252,7 +265,7 @@ export function PairControls({
     if (result) clear()
     return result
   }
-  if (!pending && !linked.length && !message) return null
+  if (!pending && !linked.length && !message && !unavailable) return null
   return (
     <section className="suggestions">
       <h2>Linked playlists</h2>
@@ -267,7 +280,7 @@ export function PairControls({
             Convex saves encrypted connections.
           </p>
           {apple ? (
-            <button disabled={busy} onClick={() => void act(link)}>
+            <button disabled={busy || unavailable} onClick={() => void act(link)}>
               Start two-way sync
             </button>
           ) : (
@@ -306,19 +319,19 @@ export function PairControls({
             <div>
               <select
                 aria-label={'Frequency for ' + name}
-                disabled={busy}
+                disabled={busy || unavailable}
                 value={row.cadence}
                 onChange={(e) => control(e.target.value)}
               >
                 <Frequencies />
               </select>
               <button
-                disabled={busy || ['pending', 'checking', 'changed'].includes(row.phase)}
+                disabled={busy || unavailable || ['pending', 'checking', 'changed'].includes(row.phase)}
                 onClick={() => control('sync')}
               >
                 Sync now
               </button>
-              <button disabled={busy} className="light" onClick={() => control('disconnect')}>
+              <button disabled={busy || unavailable} className="light" onClick={() => control('disconnect')}>
                 Disconnect
               </button>
             </div>
@@ -326,6 +339,17 @@ export function PairControls({
         )
       })}
       {message && <p role="status">{message}</p>}
+      {unavailable && <p role="status">Linked playlists unavailable.</p>}
+      {unavailable && (
+        <button
+          className="light"
+          onClick={() => {
+            refresh((n) => n + 1)
+          }}
+        >
+          Try again
+        </button>
+      )}
     </section>
   )
 }

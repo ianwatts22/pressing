@@ -16,6 +16,9 @@ try {
   let pending = false
   let validatedEvents = 0
   let syncs = 0
+  let scheduleGate
+  let verifyRefresh = false
+  let pairLoads = 0
   const videoId = 'abcdefghij2'
   const revision = 'a'.repeat(64)
   const expiresAt = Date.now() + 3600000
@@ -223,7 +226,23 @@ try {
       }
       if (path === '/daily') {
         const { command } = request.postDataJSON()
-        if (command === 'pairs') return ok({ result: [] })
+        if (command === 'pairs') {
+          if (!verifyRefresh) return ok({ result: [] })
+          pairLoads++
+          if (pairLoads === 2) return route.fulfill({ status: 503 })
+          return ok({
+            result: [
+              {
+                id: 'linked',
+                apple: 'p.other',
+                spotify: 'reserved',
+                phase: pairLoads === 1 ? 'checking' : 'verified',
+                cadence: 'daily',
+              },
+            ],
+          })
+        }
+        if (command === 'status' && scheduleGate) await scheduleGate.promise
         if (command === 'sync') {
           syncs++
           return ok({ result: 'queued' })
@@ -386,6 +405,70 @@ try {
   expect(calls).toHaveLength(6)
   expect(unexpected).toEqual([])
   expect(syncs).toBe(1)
+  // Search combines directories locally. Multiple picks create separate comparisons.
+  data['/v1/me/library/playlists'].data.push({ id: 'p.sunrise', attributes: { name: 'Sunrise' } })
+  const playlistId = '1234567890abcdefghijkl'
+  spotifyDirectory.total++
+  spotifyDirectory.items.push({ id: playlistId, name: 'Rain' })
+  data['/v1/playlists/' + playlistId + '/items'] = data['/v1/playlists/night/items']
+  data['/v1/me/library/playlists'].data.push({
+    id: 'p.rain',
+    attributes: { name: 'Rain', playParams: { globalId: 'pl.u-rain' } },
+  })
+  data['/v1/me/library/playlists/p.rain/tracks'] = data['/v1/me/library/playlists/p.other/tracks']
+  scheduleGate = Promise.withResolvers()
+  verifyRefresh = true
+  await button('Connect Spotify').click()
+  await button('Connect Apple Music').click()
+  await expect(page.getByText('Checking existing syncs…')).toBeVisible()
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  scheduleGate.resolve()
+  const search = page.getByRole('searchbox')
+  await search.fill('Moon')
+  await expect(page.getByText(/No available playlist/)).toBeVisible()
+  await search.fill('https://music.apple.com/us/playlist/rain/pl.u-rain?ls=1')
+  await search.press('Enter')
+  await expect(page.getByText('1 selected · 1 pair to check')).toBeVisible()
+  await search.fill('https://open.spotify.com/playlist/' + playlistId + '?si=test')
+  await search.press('Enter')
+  await expect(page.getByText('2 selected · 1 pair to check')).toBeVisible()
+  await search.fill('Night')
+  const options = page.getByRole('group', { name: 'Connected playlists' })
+  await expect(options.getByRole('button')).toHaveCount(2)
+  await options.getByRole('button', { name: /Spotify/ }).click()
+  await button('Done').click()
+  await expect(page.getByText('3 selected · 2 pairs to check')).toBeVisible()
+  expect(calls).toHaveLength(8)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  if (process.env.SCREEN_DIR)
+    await page
+      .locator('section.suggestions')
+      .filter({ has: search })
+      .screenshot({ path: join(process.env.SCREEN_DIR, 'selection.png') })
+  await button('Compare 2 pairs').click()
+  await expect(button('Preview merge')).toHaveCount(2)
+  expect(calls).toHaveLength(12)
+  await button('Clear checks').click()
+  await button('Clear selection').click()
+  await search.fill('Night (transfer)')
+  await search.press('Enter')
+  await search.fill('Sunrise')
+  await options.getByRole('button', { name: /Spotify/ }).click()
+  await button('Done').click()
+  await expect(button('Compare 2 pairs')).toBeVisible()
+  await button('Find matches by tracks').click()
+  await expect(page.getByText('3 shared recordings', { exact: true })).toBeVisible()
+  await button('Review').click()
+  await expect(page.getByText('All recordings overlap')).toBeVisible()
+  await expect(button('Try again')).toBeVisible({ timeout: 15000 })
+  await expect(button('Preview merge')).toBeDisabled()
+  await button('Try again').click()
+  await expect(button('Preview merge')).toBeEnabled()
+  await expect(page.getByText('All recordings overlap')).toBeVisible()
+  verifyRefresh = false
+  expect(calls).toHaveLength(14)
+  expect(syncs).toBe(1)
+  expect(unexpected).toEqual([])
   await page.getByRole('link', { name: 'Identify a DJ set' }).click()
   await page.getByText('Paste your own tracklist').click()
   await page.getByLabel('Tracklist', { exact: true }).fill('00:00 Artist - Track\n04:31 ID - ID')

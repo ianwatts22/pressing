@@ -275,7 +275,7 @@ progress::-moz-progress-bar {
   flex-shrink: 0;
   fill: #138145;
 }
-.pairName:first-child svg {
+.pairName svg[fill='#ff6078'] {
   fill: #ee3152;
 }
 .pairName strong {
@@ -389,4 +389,103 @@ progress::-moz-progress-bar {
 }
 .choosePair label:first-child svg {
   fill: #ee3152;
+}
+
+.playlistPicker {
+  margin: 16px 0;
+}
+.searchLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+.searchLine > svg {
+  position: absolute;
+  left: 15px;
+  pointer-events: none;
+  color: var(--muted);
+}
+.searchLine input {
+  min-width: 0;
+  padding-left: 43px;
+  min-height: 50px;
+  font-size: 16px;
+}
+.playlistResults {
+  max-height: min(35vh, 300px);
+  overflow: auto;
+  margin-top: 6px;
+  border-radius: 12px;
+  background: #fffef9;
+  border: 1px solid var(--edge);
+}
+.playlistResults button {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  width: 100%;
+  text-align: left;
+  justify-content: start;
+  color: var(--ink);
+  padding: 10px 16px;
+  gap: 13px;
+}
+.playlistResults button[aria-pressed='true'],
+.playlistResults button:enabled:hover {
+  background: #e6f1e6;
+  color: var(--green);
+}
+.playlistResults button svg:last-child {
+  margin-left: auto;
+}
+.playlistPicker svg {
+  flex-shrink: 0;
+}
+.playlistPicker span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.playlistResults small {
+  display: block;
+  color: var(--muted);
+  font:
+    normal 13px/1.4 'Archivo Variable',
+    sans-serif;
+}
+.playlistResults p {
+  padding: 15px;
+  margin: 0;
+}
+.picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.picked button.light {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 22px;
+  font-size: 14px;
+}
+.picked button:last-child {
+  border: 0;
+  font-weight: 500;
+}
+.selectionSummary {
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+
+.syncHint {
+  font-size: 14px;
+}
+
+.pairWorkspace {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
 }

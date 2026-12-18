@@ -108,7 +108,9 @@ With the personal launcher running, use `node tests/catalog-editions.mjs --catal
 
 ### Private sync dashboard and set lookup
 
-[Your music](http://127.0.0.1:4357/?home=1) shows the last verified coverage and next check. Connecting both accounts for suggestions reads playlist names in parallel. Only Compare reads the selected playlists. Ambiguous names are skipped. The two-way comparison and edition cleanup are previews, with no write or deletion propagation.
+[Your music](http://127.0.0.1:4357/?home=1) shows the last verified coverage and next check. Connect both accounts to load the Apple Music and Spotify playlist directories in parallel. Search by name or paste a direct playlist link. Links resolve against the connected directories in this tab. Apple shared links require a global ID in the directory. Playlists in existing two-way syncs and the scheduled Spotify destination stay out of the picker.
+
+Select one or more playlists. The picker prioritizes selected pairs and searches the other account for each remaining match. **Compare** checks a pair or a batch, reading both sides concurrently for each pair. For unclear names, **Find matches by tracks** reads just your selection and proposes unique overlaps with at least three distinct recordings covering 70% of the longer playlist. Choose a match manually if needed. These steps are read-only. Preview and confirm each two-way sync separately. Both covers and existing order stay intact.
 
 The Convex rate limiter spaces Spotify search permits one second apart. The rolling ledger allows at most 50 permits per 24 hours across the personal launcher and daily worker. These are app settings. Retries and title fallbacks also need a permit. Search throttling is distinct from provider cooldowns. Effect handles interruptible waits for a permit. The scheduled daily mutation, leased action, explicit cooldown retry and readback already handle the single pair. A separate Workflow would duplicate those steps. A request with an unknown write result always stops.
 
