@@ -140,3 +140,19 @@ node ../recognition/audd.mjs DIRECTORY evals/djPilot.json --group unknown --send
 ```
 
 For a different set use the JSON preview from `verify.mjs` instead of the pilot file and omit --group. The CLI uses your Convex CLI login and targets production only with --send. Audio is a base64 argument to a local subprocess. Run on a trusted Mac. The budget limits one invocation. A provider failure stops the batch and may still consume a request. Refresh the plan after reporting a mismatch.
+
+## Passkey preview
+
+The account page is separate from Studio and the personal launcher. It creates an empty user row. It has no access to the owner’s grants, daily jobs or playback data. Each account needs its own music authorization before connected sync can go online.
+
+In a fresh checkout with a disposable local Convex deployment, run `CONVEX_AGENT_MODE=anonymous pnpm exec convex dev`. Verify the local URL in .env.local. In another terminal run:
+
+```sh
+pnpm exec convex env set PASSKEY_RP_ID localhost
+pnpm exec convex env set PASSKEY_ORIGIN http://localhost:4349
+VITE_ACCOUNT_PREVIEW=true pnpm dev
+```
+
+Open [the account preview](http://localhost:4349/account) or run `CHROME_CHANNEL=chrome node tests/passkeys.mjs` against that local server. The test creates disposable accounts with a virtual authenticator. Username and passkey are the only credentials. Add a second passkey before losing access to the first.
+
+Keep VITE_ACCOUNT_PREVIEW off on the public build until Ian approves the account screen and audience. Remove the preview switch after that rollout. Registration also requires both Convex settings. Set them to the final hostname and exact HTTPS origin before any hosted enrollments. Local passkeys cannot sign in on a different domain.

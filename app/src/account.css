@@ -1,0 +1,70 @@
+.accountPage {
+  width: min(390px, 90vw);
+  margin: 0 auto;
+  padding: clamp(34px, 13vh, 150px) 0 48px;
+  overflow-wrap: anywhere;
+}
+.accountPage .brand {
+  width: fit-content;
+  margin-bottom: 48px;
+}
+.accountPage h1 {
+  font:
+    730 46px/1.1 Archivo,
+    sans-serif;
+  letter-spacing: -0.055em;
+  margin-bottom: 14px;
+}
+.accountPage p {
+  color: var(--gray);
+  font-size: 17px;
+  margin-bottom: 22px;
+}
+.accountPage label {
+  font-weight: 600;
+  display: block;
+}
+.accountPage input,
+.accountPage button {
+  font: inherit;
+  font-size: 17px;
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 16px;
+  border-radius: 12px;
+}
+.accountPage input {
+  margin: 7px 0 16px;
+  background: white;
+  color: var(--ink);
+  border: 1px solid #aaa99e;
+}
+.accountPage button {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  background: var(--green);
+  color: white;
+  font-weight: 650;
+}
+.accountPage button:disabled {
+  opacity: 0.65;
+}
+.accountPage button.leave {
+  margin-top: 10px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.accountPage small {
+  display: block;
+  text-align: center;
+  color: var(--gray);
+  font-size: 14px;
+  margin-top: 16px;
+}
+.accountPage [role='alert'] {
+  color: var(--accent);
+  font-size: 15px;
+}

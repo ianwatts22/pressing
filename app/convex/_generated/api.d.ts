@@ -8,53 +8,61 @@
  * @module
  */
 
-import type * as adjudicate from '../adjudicate.js'
-import type * as audd from '../audd.js'
-import type * as catalog from '../catalog.js'
-import type * as catalogData from '../catalogData.js'
-import type * as crons from '../crons.js'
-import type * as daily from '../daily.js'
-import type * as dialData from '../dialData.js'
-import type * as dialRunner from '../dialRunner.js'
-import type * as dj from '../dj.js'
-import type * as djData from '../djData.js'
-import type * as http from '../http.js'
-import type * as mcp from '../mcp.js'
-import type * as mcpTools from '../mcpTools.js'
-import type * as musicKit from '../musicKit.js'
-import type * as pairRunner from '../pairRunner.js'
-import type * as pairs from '../pairs.js'
-import type * as preferences from '../preferences.js'
-import type * as searchBudget from '../searchBudget.js'
-import type * as shares from '../shares.js'
-import type * as soundcloud from '../soundcloud.js'
-import type * as youtube from '../youtube.js'
+import type * as adjudicate from "../adjudicate.js";
+import type * as audd from "../audd.js";
+import type * as auth from "../auth.js";
+import type * as catalog from "../catalog.js";
+import type * as catalogData from "../catalogData.js";
+import type * as crons from "../crons.js";
+import type * as daily from "../daily.js";
+import type * as dialData from "../dialData.js";
+import type * as dialRunner from "../dialRunner.js";
+import type * as dj from "../dj.js";
+import type * as djData from "../djData.js";
+import type * as http from "../http.js";
+import type * as mcp from "../mcp.js";
+import type * as mcpTools from "../mcpTools.js";
+import type * as musicKit from "../musicKit.js";
+import type * as pairRunner from "../pairRunner.js";
+import type * as pairs from "../pairs.js";
+import type * as preferences from "../preferences.js";
+import type * as searchBudget from "../searchBudget.js";
+import type * as shares from "../shares.js";
+import type * as soundcloud from "../soundcloud.js";
+import type * as users from "../users.js";
+import type * as youtube from "../youtube.js";
 
-import type { ApiFromModules, FilterApi, FunctionReference } from 'convex/server'
+import type {
+  ApiFromModules,
+  FilterApi,
+  FunctionReference,
+} from "convex/server";
 
 declare const fullApi: ApiFromModules<{
-  adjudicate: typeof adjudicate
-  audd: typeof audd
-  catalog: typeof catalog
-  catalogData: typeof catalogData
-  crons: typeof crons
-  daily: typeof daily
-  dialData: typeof dialData
-  dialRunner: typeof dialRunner
-  dj: typeof dj
-  djData: typeof djData
-  http: typeof http
-  mcp: typeof mcp
-  mcpTools: typeof mcpTools
-  musicKit: typeof musicKit
-  pairRunner: typeof pairRunner
-  pairs: typeof pairs
-  preferences: typeof preferences
-  searchBudget: typeof searchBudget
-  shares: typeof shares
-  soundcloud: typeof soundcloud
-  youtube: typeof youtube
-}>
+  adjudicate: typeof adjudicate;
+  audd: typeof audd;
+  auth: typeof auth;
+  catalog: typeof catalog;
+  catalogData: typeof catalogData;
+  crons: typeof crons;
+  daily: typeof daily;
+  dialData: typeof dialData;
+  dialRunner: typeof dialRunner;
+  dj: typeof dj;
+  djData: typeof djData;
+  http: typeof http;
+  mcp: typeof mcp;
+  mcpTools: typeof mcpTools;
+  musicKit: typeof musicKit;
+  pairRunner: typeof pairRunner;
+  pairs: typeof pairs;
+  preferences: typeof preferences;
+  searchBudget: typeof searchBudget;
+  shares: typeof shares;
+  soundcloud: typeof soundcloud;
+  users: typeof users;
+  youtube: typeof youtube;
+}>;
 
 /**
  * A utility for referencing Convex functions in your app's public API.
@@ -64,7 +72,10 @@ declare const fullApi: ApiFromModules<{
  * const myFunctionReference = api.myModule.myFunction;
  * ```
  */
-export declare const api: FilterApi<typeof fullApi, FunctionReference<any, 'public'>>
+export declare const api: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "public">
+>;
 
 /**
  * A utility for referencing Convex functions in your app's internal API.
@@ -74,8 +85,14 @@ export declare const api: FilterApi<typeof fullApi, FunctionReference<any, 'publ
  * const myFunctionReference = internal.myModule.myFunction;
  * ```
  */
-export declare const internal: FilterApi<typeof fullApi, FunctionReference<any, 'internal'>>
+export declare const internal: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "internal">
+>;
 
 export declare const components: {
-  rateLimiter: import('@convex-dev/rate-limiter/_generated/component.js').ComponentApi<'rateLimiter'>
-}
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+  auth: import("@convex-dev/auth/_generated/component.js").ComponentApi<"auth">;
+  authPasskey: import("@convex-dev/auth/components/passkey/_generated/component.js").ComponentApi<"authPasskey">;
+  authUsername: import("@convex-dev/auth/components/username/_generated/component.js").ComponentApi<"authUsername">;
+};
