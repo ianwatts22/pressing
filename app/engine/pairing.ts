@@ -2,7 +2,13 @@ import { coveredPositions } from './coverage'
 import { code } from './matcher'
 import type { Track } from './types'
 
-export type PlaylistName = { id: string; name: string; count?: number; tracks?: Track[] }
+export type PlaylistName = {
+  id: string
+  name: string
+  sharedId?: string
+  count?: number
+  tracks?: Track[]
+}
 export type Pair = {
   apple: PlaylistName
   spotify: PlaylistName
@@ -73,7 +79,10 @@ function byContent(apple: PlaylistName[], spotify: PlaylistName[]) {
       for (const list of [a, s]) counts.set(list, (counts.get(list) ?? 0) + 1)
     }
   }
-  return { counts, pairs: pairs.filter((p) => counts.get(p.apple) === 1 && counts.get(p.spotify) === 1) }
+  return {
+    counts,
+    pairs: pairs.filter((p) => counts.get(p.apple) === 1 && counts.get(p.spotify) === 1),
+  }
 }
 
 function unique(lists: PlaylistName[]) {
@@ -94,23 +103,38 @@ function difference(pair: Pair) {
 const priority = (p: Pair) =>
   p.evidence === 'recordings' ? 0 : p.exact ? 1 : p.evidence === 'format' ? 3 : 2
 
-export function suggestPairs(apple: PlaylistName[], spotify: PlaylistName[]): Pair[] {
+export function suggestPairs(
+  apple: PlaylistName[],
+  spotify: PlaylistName[],
+  selection?: { apple: Set<string>; spotify: Set<string> },
+): Pair[] {
   const sources = unique(apple)
   const targets = unique(spotify)
   const { counts, pairs } = byContent(sources, targets)
-  const destinations = index(targets)
-  for (const [name, source] of index(sources)) {
-    const target = destinations.get(name)
-    if (!source || !target || counts.has(source) || counts.has(target)) continue
-    if (source.tracks && target.tracks) continue
-    const pair: Pair = {
-      apple: source,
-      spotify: target,
-      exact: normalize(source.name) === normalize(target.name),
+  // Explicit picks can resolve duplicate names, but never break a recording tie.
+  function addNames(left: PlaylistName[], right: PlaylistName[]) {
+    const destinations = index(right)
+    for (const [name, source] of index(left)) {
+      const target = destinations.get(name)
+      if (!source || !target || counts.has(source) || counts.has(target)) continue
+      if (source.tracks && target.tracks) continue
+      const pair: Pair = {
+        apple: source,
+        spotify: target,
+        exact: normalize(source.name) === normalize(target.name),
+      }
+      if (baseName(source.name) !== baseName(target.name)) pair.evidence = 'format'
+      pairs.push(pair)
+      counts.set(source, 1)
+      counts.set(target, 1)
     }
-    if (baseName(source.name) !== baseName(target.name)) pair.evidence = 'format'
-    pairs.push(pair)
   }
+  if (selection)
+    addNames(
+      sources.filter((l) => selection.apple.has(l.id)),
+      targets.filter((l) => selection.spotify.has(l.id)),
+    )
+  addNames(sources, targets)
   return pairs.sort(
     (a, b) =>
       priority(a) - priority(b) ||

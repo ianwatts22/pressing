@@ -71,7 +71,11 @@ export function PairPanel({
         claim: async () =>
           available-- > 0
             ? dailyCommand('search')
-            : { ok: false, reason: 'budget', waitMs: Math.max(1000, budget.resetAt - Date.now()) },
+            : {
+                ok: false,
+                reason: 'budget',
+                waitMs: Math.max(1000, budget.resetAt - Date.now()),
+              },
         block: (ms) => dailyCommand('searchPause', { delay: String(ms) }),
       })
       const provider = pairProviders(binding, access, signal)
@@ -154,7 +158,7 @@ function Frequencies() {
     </>
   )
 }
-type Linked = {
+export type Linked = {
   id: string
   apple: string
   spotify: string
@@ -181,14 +185,17 @@ export function PairControls({
   apple,
   sources,
   targets,
+  linked = [],
+  onLinked,
 }: {
   client: string
   apple: string
   sources: Playlist[]
   targets: Playlist[]
+  linked?: Linked[]
+  onLinked: (rows: Linked[] | null) => void
 }) {
   const [pending, setPending] = useState(pendingPair)
-  const [linked, setLinked] = useState<Linked[]>([])
   const [message, note] = useState('')
   const [busy, setBusy] = useState(false)
   const [revision, refresh] = useState(0)
@@ -199,11 +206,15 @@ export function PairControls({
     async function load() {
       try {
         const rows = await dailyCommand('pairs')
-        if (stopped || !Array.isArray(rows)) return
-        setLinked(rows)
+        if (stopped) return
+        if (!Array.isArray(rows)) throw Error()
+        onLinked(rows)
         if (rows.some((r) => r.phase === 'checking')) timer = window.setTimeout(load, 10000)
       } catch {
-        if (!stopped) note('Linked playlists unavailable.')
+        if (!stopped) {
+          onLinked(null)
+          note('Linked playlists unavailable.')
+        }
       }
     }
     void load()
@@ -211,7 +222,7 @@ export function PairControls({
       stopped = true
       window.clearTimeout(timer)
     }
-  }, [client, revision])
+  }, [client, revision, onLinked])
   function clear() {
     sessionStorage.removeItem(pendingKey)
     setPending(null)
@@ -326,6 +337,17 @@ export function PairControls({
         )
       })}
       {message && <p role="status">{message}</p>}
+      {message === 'Linked playlists unavailable.' && (
+        <button
+          className="light"
+          onClick={() => {
+            note('')
+            refresh((n) => n + 1)
+          }}
+        >
+          Try again
+        </button>
+      )}
     </section>
   )
 }
