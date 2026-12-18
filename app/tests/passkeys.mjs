@@ -18,22 +18,24 @@ try {
   })
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable')
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  })
+  const device = () =>
+    cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        transport: 'internal',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    })
+  const primary = await device()
   const username = page.getByLabel('Username')
-  const login = async (name) => {
+  const login = async (name, count = 1) => {
     await username.fill(name)
     await page.getByRole('button', { name: 'Continue with passkey' }).click()
     await page.getByText(name, { exact: true }).waitFor()
-    await page.getByText('1 passkey registered').waitFor()
+    await page.getByText(count === 1 ? '1 passkey registered' : '2 passkeys registered').waitFor()
   }
   const logout = async () => {
     await page.getByRole('button', { name: 'Sign out' }).click()
@@ -52,6 +54,16 @@ try {
     assert.equal(await page.getByText(user, { exact: true }).count(), 0)
     await logout()
     await login(user)
+    // Approve with the original key, then enroll a different device.
+    cdp.once('WebAuthn.credentialAsserted', async () => {
+      await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: primary.authenticatorId })
+      await device()
+    })
+    await page.getByRole('button', { name: 'Add a passkey' }).click()
+    await page.getByText('2 passkeys registered').waitFor()
+    await logout()
+    await login(user, 2)
+    console.log('Backup enrollment and login passed')
     await logout()
     console.log('Passkey registration, reload, account isolation, sign-out and returning sign-in passed.')
   } catch (error) {
