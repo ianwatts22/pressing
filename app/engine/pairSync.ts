@@ -1,7 +1,7 @@
 import { choosePlaylistSync } from './sync'
 import { SearchPaused } from './searchGate'
 import { matchedPositions } from './coverage'
-import { code, words, isCompilation, sameFeature } from './matcher'
+import { identity, code, words, isCompilation, sameFeature } from './matcher'
 import type { Track } from './types'
 
 export type Lists = { apple: Track[]; spotify: Track[] }
@@ -189,20 +189,39 @@ export function matchesPrefix(tracks: Track[], prefix: Track[]) {
   )
 }
 
+export class WriteDeclined extends Error {
+  constructor(readonly status: number) {
+    super('Provider declined write')
+  }
+}
+
 export async function applyPair(
   before: Lists,
   additions: Lists,
   io: {
     read: () => Promise<Lists>
     append: (side: Side, items: Track[]) => Promise<void>
+    confirmed?: (side: Side, lists: Lists) => Promise<void>
   },
 ) {
   let expected = before
-  const verify = async () => {
-    const current = await io.read()
-    for (const side of ['apple', 'spotify'] as const) {
-      if (current[side].length !== expected[side].length || !matchesPrefix(current[side], expected[side]))
-        throw Error('Playlist changed')
+  const matches = (current: Lists, wanted: Lists) =>
+    (['apple', 'spotify'] as const).every((side) => {
+      const tracks = current[side]
+      return (
+        tracks.length === wanted[side].length &&
+        matchesPrefix(tracks, wanted[side]) &&
+        before[side].every(
+          (t, i) => t.available === tracks[i]!.available && identity(t) === identity(tracks[i]!),
+        )
+      )
+    })
+  const verify = async (previous?: Lists) => {
+    for (let i = 0; ; i++) {
+      const current = await io.read()
+      if (matches(current, expected)) return
+      if (!previous || i >= 3 || !matches(current, previous)) throw Error('Playlist changed')
+      await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** i))
     }
   }
   if (!additions.apple.length && !additions.spotify.length) return before
@@ -211,8 +230,10 @@ export async function applyPair(
     const items = additions[side]
     if (!items.length) continue
     await io.append(side, items)
+    const previous = expected
     expected = { ...expected, [side]: [...expected[side], ...items] }
-    await verify()
+    await verify(previous)
+    await io.confirmed?.(side, expected)
   }
   return expected
 }

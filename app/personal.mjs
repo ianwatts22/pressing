@@ -66,6 +66,9 @@ async function daily(req, res) {
   } = JSON.parse(body)
   let result
   switch (command) {
+    case 'pairBudget':
+      result = await runPrivate('searchBudget:status', {})
+      break
     case 'pairs':
       result = await runPrivate('pairs:list', {})
       break

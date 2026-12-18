@@ -14,6 +14,7 @@ type Preview = {
   toSpotify: number
   held: number
   repeats: number
+  appleVisibility: string
   public: boolean
   owner: string
 }
@@ -22,6 +23,7 @@ type Pending = {
   binding: Binding
   cadence: string
   owner: string
+  appleVisibility: string
   public: boolean
   anchor: Awaited<ReturnType<typeof anchorFor>>
   expires: number
@@ -44,6 +46,7 @@ export function PairPanel({
       cadence,
       owner: preview.owner,
       public: preview.public,
+      appleVisibility: preview.appleVisibility,
       anchor: await anchorFor(lists),
       expires: Date.now() + 1800000,
     }
@@ -62,8 +65,13 @@ export function PairPanel({
     note('Verifying both catalogs…')
     try {
       const signal = controller.signal
+      const budget = await dailyCommand('pairBudget')
+      let available = Math.floor(budget.remaining / 2)
       governSearch(signal, {
-        claim: () => dailyCommand('search'),
+        claim: async () =>
+          available-- > 0
+            ? dailyCommand('search')
+            : { ok: false, reason: 'budget', waitMs: Math.max(1000, budget.resetAt - Date.now()) },
         block: (ms) => dailyCommand('searchPause', { delay: String(ms) }),
       })
       const provider = pairProviders(binding, access, signal)
@@ -96,8 +104,8 @@ export function PairPanel({
       {preview ? (
         <>
           <p>
-            Verified · +{preview.toApple} Apple Music · +{preview.toSpotify} Spotify{' '}
-            {preview.public ? '(public)' : '(private)'}
+            Verified · +{preview.toApple} Apple Music ({preview.appleVisibility}) · +{preview.toSpotify}{' '}
+            Spotify {preview.public ? '(public)' : '(private)'}
           </p>
           <p>
             {preview.held} for review · {preview.repeats} covered repeats
@@ -105,7 +113,7 @@ export function PairPanel({
           {preview.backlog > 0 && <p>{preview.backlog} left for later batches</p>}
           {preview.deferred > 0 && (
             <p>
-              {preview.deferred} waiting on Spotify search budget · earliest retry{' '}
+              {preview.deferred} held for the worker to check · preview budget refresh{' '}
               {new Date(preview.retryAt).toLocaleString()}
             </p>
           )}
@@ -232,6 +240,7 @@ export function PairControls({
       binding,
       owner,
       public: visible,
+      appleVisibility: pending.appleVisibility,
     })
     const result = await dailyCommand('link', {
       source: binding.apple,
@@ -253,8 +262,9 @@ export function PairControls({
             {pending.binding.appleName} ↔ {pending.binding.spotifyName}
           </strong>
           <p>
-            {pending.cadence} · Spotify {pending.public ? 'public' : 'private'} · verified additions only.
-            Keep both covers and order. Convex saves encrypted connections.
+            {pending.cadence} · Apple Music {pending.appleVisibility} · Spotify{' '}
+            {pending.public ? 'public' : 'private'} · verified additions only. Keep both covers and order.
+            Convex saves encrypted connections.
           </p>
           {apple ? (
             <button disabled={busy} onClick={() => void act(link)}>

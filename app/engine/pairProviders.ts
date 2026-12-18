@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { appleCandidates, appleTracks, createReadSession, spotifyTracks } from './readers'
 import { spotifyMatches } from './spotifySync'
-import { planPair, type Lists, type Side } from './pairSync'
+import { WriteDeclined, planPair, type Lists, type Side } from './pairSync'
 import { retryDelay } from './operations'
 import { pauseSearch } from './searchGate'
 import type { Track } from './types'
@@ -41,6 +41,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
               attributes: z.object({
                 name: z.literal(pair.appleName),
                 canEdit: z.literal(true),
+                isPublic: z.boolean().optional(),
                 isCollaborative: z.literal(false).optional(),
               }),
             }),
@@ -60,7 +61,12 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
       .safeParse(s)
     if (!owned.success || owned.data.owner.id !== me.id)
       throw Error('Spotify did not confirm a playlist you own.')
-    return { owner: owned.data.owner.id, public: owned.data.public }
+    const visible = attrs.data.data[0]!.attributes.isPublic
+    return {
+      owner: owned.data.owner.id,
+      public: owned.data.public,
+      appleVisibility: visible === undefined ? 'unknown' : visible ? 'public' : 'private',
+    }
   }
   async function read(): Promise<Lists> {
     const session = createReadSession(signal)
@@ -104,6 +110,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
       ),
     })
     if (!apple && response.status === 429) await pauseSearch(signal, retryDelay(response, 60000))
+    if ([401, 403, 429].includes(response.status)) throw new WriteDeclined(response.status)
     if (!response.ok) throw Error('Unconfirmed append')
   }
   return { owners, read, plan, append }

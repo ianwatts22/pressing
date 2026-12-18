@@ -116,7 +116,12 @@ export const list = internalQuery({
         apple,
         spotify,
         cadence,
-        phase: until && until < Date.now() && phase === 'checking' ? 'interrupted' : phase,
+        phase:
+          until > Date.now() && phase === 'pending'
+            ? 'checking'
+            : until && until < Date.now() && phase === 'checking'
+              ? 'interrupted'
+              : phase,
         checked,
         addedApple,
         addedSpotify,
@@ -167,6 +172,11 @@ export const checkpoint = internalMutation({
       throw Error('Inactive')
     if (grant) await ctx.db.patch(id, { grant })
     if (pending) await ctx.db.patch(id, { phase: 'pending', due: never })
+    if (pending === false)
+      await ctx.db.patch(id, {
+        phase: 'checking',
+        due: row.cadence === 'manual' ? never : nextCheck(row.cadence),
+      })
   },
 })
 export const finish = internalMutation({
@@ -183,7 +193,10 @@ export const finish = internalMutation({
   handler: async (ctx, { id, generation, ...data }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.until) return
-    const phase = row.phase === 'pending' && data.phase !== 'verified' ? 'pending' : data.phase
+    const phase =
+      row.phase === 'pending' && !['verified', 'cooldown', 'reconnect'].includes(data.phase)
+        ? 'pending'
+        : data.phase
     const paused = ['changed', 'pending', 'reconnect'].includes(phase) || row.cadence === 'manual'
     const due = paused ? never : nextCheck(row.cadence)
     await ctx.db.patch(id, {

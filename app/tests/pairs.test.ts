@@ -7,7 +7,7 @@ import { seal } from '../engine/privateGrant'
 import { anchorFor } from '../engine/pairSync'
 import { demo } from '../engine/sample'
 import { SearchPaused } from '../engine/searchGate'
-import { planPair } from '../engine/pairSync'
+import { planPair, WriteDeclined } from '../engine/pairSync'
 
 const providers = vi.hoisted(() => vi.fn())
 vi.mock('../engine/pairProviders', async (importOriginal) => ({
@@ -40,6 +40,7 @@ async function setup() {
     binding,
     owner: 'me',
     public: true,
+    appleVisibility: 'private',
     client: 'client',
     refresh: 'refresh',
     user: 'apple',
@@ -48,7 +49,7 @@ async function setup() {
   const lists = { apple: [a!, b!], spotify: [c!, a!] }
   const anchor = await anchorFor(lists)
   const provider = {
-    owners: vi.fn(async () => ({ owner: 'me', public: true })),
+    owners: vi.fn(async () => ({ owner: 'me', appleVisibility: 'private', public: true })),
     read: vi.fn(async () => structuredClone(lists)),
     plan: vi.fn(async () => ({ additions: { apple: [c!], spotify: [b!] }, held: 0, deferred: 0 })),
     append: vi.fn(async (side: 'apple' | 'spotify', items: typeof lists.apple) => {
@@ -98,7 +99,7 @@ it('blocks automatic retries when the first write might have succeeded', async (
 })
 it('holds writes on ownership or visibility change, and disconnect erases the connection', async () => {
   const { t, provider, id, run } = await setup()
-  provider.owners.mockResolvedValueOnce({ owner: 'me', public: false })
+  provider.owners.mockResolvedValueOnce({ owner: 'me', appleVisibility: 'private', public: false })
   expect(await run()).toMatchObject({ phase: 'failed' })
   expect(provider.append).not.toHaveBeenCalled()
   expect(await t.mutation(api.control, { id, command: 'disconnect' })).toBe(true)
@@ -113,4 +114,20 @@ it('preserves one side of a preview when the other is budget limited', async () 
   expect(plan.additions.apple).toHaveLength(1)
   expect(plan.additions.spotify).toEqual([])
   expect(plan.deferred).toBe(1)
+})
+it('checks both visibility settings before making changes', async () => {
+  const { provider, run } = await setup()
+  provider.owners.mockResolvedValueOnce({ owner: 'me', public: true, appleVisibility: 'public' })
+  expect(await run()).toMatchObject({ phase: 'failed' })
+  expect(provider.append).not.toHaveBeenCalled()
+})
+it('records a definitive refusal after a confirmed Apple write without replaying it', async () => {
+  const { provider, run, lists } = await setup()
+  provider.append
+    .mockImplementationOnce(async (side, items) => {
+      lists[side].push(...items)
+    })
+    .mockRejectedValueOnce(new WriteDeclined(429))
+  expect(await run()).toMatchObject({ phase: 'cooldown', addedApple: 1, addedSpotify: 0 })
+  expect(provider.append).toHaveBeenCalledTimes(2)
 })

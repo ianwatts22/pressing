@@ -5,7 +5,7 @@ import { internalAction } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { pairBinding, pairProviders } from '../engine/pairProviders'
-import { anchorFor, applyPair, pairDiff } from '../engine/pairSync'
+import { anchorFor, applyPair, pairDiff, WriteDeclined } from '../engine/pairSync'
 import { seal, unseal } from '../engine/privateGrant'
 import { governSearch, pauseSearch } from '../engine/searchGate'
 import { retryDelay } from '../engine/operations'
@@ -18,6 +18,7 @@ const grantSchema = z.object({
   user: z.string().min(1),
   owner: z.string().min(1),
   public: z.boolean(),
+  appleVisibility: z.enum(['public', 'private', 'unknown']).optional(),
 })
 export const run = internalAction({
   args: { id: v.id('playlistPairs'), generation: v.number(), incremental: v.boolean() },
@@ -78,9 +79,15 @@ export const run = internalAction({
         { developer: signDeveloperToken(false), user: grant.user, token: token.access_token },
         signal,
       )
+      if (token.refresh_token) grant.refresh = token.refresh_token
       const check = async () => {
         const actual = await provider.owners()
         if (actual.owner !== grant.owner || actual.public !== grant.public) throw Error('Ownership changed')
+        if (grant.appleVisibility === undefined && row.checked) {
+          grant.appleVisibility = z.enum(['public', 'private', 'unknown']).parse(actual.appleVisibility)
+          await ctx.runMutation(internal.pairs.checkpoint, { ...ticket, grant: seal(grant) })
+        }
+        if (actual.appleVisibility !== grant.appleVisibility) throw Error('Visibility changed')
       }
       await check()
       const lists = await provider.read()
@@ -97,9 +104,19 @@ export const run = internalAction({
         return 'changed'
       if (incremental && lists.apple.length === previous.apple && lists.spotify.length === previous.spotify)
         return 'unchanged'
-      const plan = await provider.plan(lists, row.cursor ?? 0)
+      const unchanged = lists.apple.length === previous.apple && lists.spotify.length === previous.spotify
+      const plan = await provider.plan(lists, unchanged ? (row.cursor ?? 0) : 0)
       const after = await applyPair(lists, plan.additions, {
         read: provider.read,
+        confirmed: async (side, current) => {
+          result.anchor = await anchorFor(current)
+          if (side === 'apple') result.addedApple = plan.additions.apple.length
+          else result.addedSpotify = plan.additions.spotify.length
+          result.cursor = 0
+          result.deferred =
+            plan.deferred + (plan.backlog ?? 0) + (side === 'apple' ? plan.additions.spotify.length : 0)
+          await ctx.runMutation(internal.pairs.checkpoint, { ...ticket, pending: false })
+        },
         append: async (side, items) => {
           await check()
           await ctx.runMutation(internal.pairs.checkpoint, { ...ticket, pending: true })
@@ -122,7 +139,9 @@ export const run = internalAction({
       result.addedSpotify = plan.additions.spotify.length
       return 'verified'
     }
-    const phase = await execute(row).catch(() => 'failed')
+    const phase = await execute(row).catch((e) =>
+      e instanceof WriteDeclined ? (e.status === 429 ? 'cooldown' : 'reconnect') : 'failed',
+    )
     await ctx.runMutation(internal.pairs.finish, { ...ticket, ...result, phase })
     return null
   },

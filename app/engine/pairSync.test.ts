@@ -81,3 +81,27 @@ it('continues after held tracks at the lookup boundary', async () => {
   expect(second.additions.spotify).toEqual([c])
   expect(second.cursor).toBe(0)
 })
+it('rechecks rating and credits before appending even if recording IDs still match', async () => {
+  const append = vi.fn(async () => {})
+  await expect(
+    applyPair(
+      lists,
+      { apple: [c], spotify: [] },
+      { read: async () => ({ ...lists, spotify: [{ ...c, explicit: true }, a] }), append },
+    ),
+  ).rejects.toThrow('Playlist changed')
+  expect(append).not.toHaveBeenCalled()
+})
+it('retries only the read when a successful write is slow to appear', async () => {
+  let reads = 0
+  const append = vi.fn(async () => {})
+  const after = { ...lists, apple: [a, b, c] }
+  await expect(
+    applyPair(
+      lists,
+      { apple: [c], spotify: [] },
+      { read: async () => (++reads < 3 ? lists : after), append },
+    ),
+  ).resolves.toEqual(after)
+  expect(append).toHaveBeenCalledTimes(1)
+})
