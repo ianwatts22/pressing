@@ -482,3 +482,10 @@ progress::-moz-progress-bar {
 .syncHint {
   font-size: 14px;
 }
+
+.pairWorkspace {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}

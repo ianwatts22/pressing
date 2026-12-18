@@ -29,6 +29,7 @@ type Props = {
   connect: () => void
   ready: boolean
   paused: boolean
+  scheduleReady: boolean
   activeTarget?: string
 }
 
@@ -139,7 +140,12 @@ function Comparisons({
     picks.some((l) => !l.tracks) &&
     picks.some((l) => l.side === 'apple') &&
     picks.some((l) => l.side === 'spotify') &&
-    remaining.length > 0
+    (remaining.length > 0 ||
+      pairs.some(
+        (pair) =>
+          !selected.includes(choiceKey(pair.apple, 'apple')) ||
+          !selected.includes(choiceKey(pair.spotify, 'spotify')),
+      ))
   async function compare(batch: Check[], scan: Choice[] = []) {
     if (active.current || paused) return
     const controller = new AbortController()
@@ -411,15 +417,18 @@ function Comparisons({
 
 export function Dashboard(props: Props) {
   const { children, spotify, apple, ready, connect, busy, error } = props
-  const [linked, setLinked] = useState<Linked[] | null>()
+  const [linked, setLinked] = useState<Linked[]>()
+  const [unavailable, setUnavailable] = useState(false)
   return (
     <div className="syncHome">
       <Header home />
       <h1>Your music</h1>
       {children}
       <PairControls
-        linked={linked ?? undefined}
+        linked={linked}
         onLinked={setLinked}
+        unavailable={unavailable}
+        setUnavailable={setUnavailable}
         client={props.client}
         apple={apple}
         sources={props.sources}
@@ -428,13 +437,15 @@ export function Dashboard(props: Props) {
       <section className="suggestions">
         <h2>Find playlists</h2>
         {apple && spotify && !busy && !error ? (
-          linked ? (
-            <Comparisons
-              key={JSON.stringify([props.activeTarget, linked.map((r) => r.id)])}
-              {...props}
-              linked={linked ?? undefined}
-            />
-          ) : linked === null ? null : (
+          linked && props.scheduleReady ? (
+            <fieldset className="pairWorkspace" disabled={unavailable}>
+              <Comparisons
+                key={JSON.stringify([props.activeTarget, linked.map((r) => r.id).sort()])}
+                {...props}
+                linked={linked}
+              />
+            </fieldset>
+          ) : unavailable ? null : (
             <p>Checking existing syncs…</p>
           )
         ) : (

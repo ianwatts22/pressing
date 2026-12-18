@@ -76,3 +76,11 @@ it('does not propose a name when a track match is ambiguous outside the selectio
   ]
   expect(planSelection(a, s, ['apple:a', 'spotify:a']).pairs).toHaveLength(0)
 })
+it('resolves a duplicate only on the picked side', () => {
+  const copies = names('Night', 'Night'),
+    single = names('Night')
+  expect(planSelection(copies, single, ['apple:1']).pairs[0]?.apple.id).toBe('1')
+  expect(planSelection(single, copies, ['spotify:1']).pairs[0]?.spotify.id).toBe('1')
+  expect(planSelection(copies, single, ['apple:0', 'apple:1']).pairs).toEqual([])
+  expect(planSelection(copies, single, ['spotify:0']).pairs).toEqual([])
+})

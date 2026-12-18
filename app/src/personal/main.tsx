@@ -92,7 +92,7 @@ function App() {
   const [targets, setTargets] = useState<Playlist[]>([])
   const [source, setSource] = useState('')
   const [target, setTarget] = useState('')
-  const [scheduled, setScheduled] = useState<{ target: string; retryAt: number } | null>(null)
+  const [scheduled, setScheduled] = useState<{ target: string; retryAt: number } | null>()
   const [saving, setSaving] = useState(false)
   const [busy, status] = useState('Preparing connections…')
   const [error, fail] = useState('')
@@ -322,6 +322,7 @@ function App() {
         apple={apple}
         developer={developer}
         sources={sources}
+        scheduleReady={scheduled !== undefined}
         activeTarget={scheduled?.target}
         paused={(scheduled?.retryAt ?? 0) > Date.now()}
         targets={targets}

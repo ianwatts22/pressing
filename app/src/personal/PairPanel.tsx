@@ -187,13 +187,17 @@ export function PairControls({
   targets,
   linked = [],
   onLinked,
+  unavailable,
+  setUnavailable,
 }: {
   client: string
   apple: string
   sources: Playlist[]
   targets: Playlist[]
   linked?: Linked[]
-  onLinked: (rows: Linked[] | null) => void
+  onLinked: (rows: Linked[]) => void
+  unavailable: boolean
+  setUnavailable: (failed: boolean) => void
 }) {
   const [pending, setPending] = useState(pendingPair)
   const [message, note] = useState('')
@@ -208,13 +212,11 @@ export function PairControls({
         const rows = await dailyCommand('pairs')
         if (stopped) return
         if (!Array.isArray(rows)) throw Error()
+        setUnavailable(false)
         onLinked(rows)
         if (rows.some((r) => r.phase === 'checking')) timer = window.setTimeout(load, 10000)
       } catch {
-        if (!stopped) {
-          onLinked(null)
-          note('Linked playlists unavailable.')
-        }
+        if (!stopped) setUnavailable(true)
       }
     }
     void load()
@@ -222,7 +224,7 @@ export function PairControls({
       stopped = true
       window.clearTimeout(timer)
     }
-  }, [client, revision, onLinked])
+  }, [client, revision, onLinked, setUnavailable])
   function clear() {
     sessionStorage.removeItem(pendingKey)
     setPending(null)
@@ -263,7 +265,7 @@ export function PairControls({
     if (result) clear()
     return result
   }
-  if (!pending && !linked.length && !message) return null
+  if (!pending && !linked.length && !message && !unavailable) return null
   return (
     <section className="suggestions">
       <h2>Linked playlists</h2>
@@ -278,7 +280,7 @@ export function PairControls({
             Convex saves encrypted connections.
           </p>
           {apple ? (
-            <button disabled={busy} onClick={() => void act(link)}>
+            <button disabled={busy || unavailable} onClick={() => void act(link)}>
               Start two-way sync
             </button>
           ) : (
@@ -317,19 +319,19 @@ export function PairControls({
             <div>
               <select
                 aria-label={'Frequency for ' + name}
-                disabled={busy}
+                disabled={busy || unavailable}
                 value={row.cadence}
                 onChange={(e) => control(e.target.value)}
               >
                 <Frequencies />
               </select>
               <button
-                disabled={busy || ['pending', 'checking', 'changed'].includes(row.phase)}
+                disabled={busy || unavailable || ['pending', 'checking', 'changed'].includes(row.phase)}
                 onClick={() => control('sync')}
               >
                 Sync now
               </button>
-              <button disabled={busy} className="light" onClick={() => control('disconnect')}>
+              <button disabled={busy || unavailable} className="light" onClick={() => control('disconnect')}>
                 Disconnect
               </button>
             </div>
@@ -337,11 +339,11 @@ export function PairControls({
         )
       })}
       {message && <p role="status">{message}</p>}
-      {message === 'Linked playlists unavailable.' && (
+      {unavailable && <p role="status">Linked playlists unavailable.</p>}
+      {unavailable && (
         <button
           className="light"
           onClick={() => {
-            note('')
             refresh((n) => n + 1)
           }}
         >
