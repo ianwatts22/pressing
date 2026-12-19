@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [{ "source": "/__clerk/:path*", "destination": "/api/clerk" }],
+  "rewrites": [
+    { "source": "/__clerk", "destination": "/api/clerk" },
+    { "source": "/__clerk/(.*)", "destination": "/api/clerk" }
+  ],
   "headers": [
     {
       "source": "/(.*)",

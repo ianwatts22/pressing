@@ -1,7 +1,9 @@
+// @ts-check
 import { clerkFrontendApiProxy, matchProxyPath } from '@clerk/backend/proxy'
 
 export default {
-  async fetch(request: Request): Promise<Response> {
+  /** @param {Request} request */
+  async fetch(request) {
     const url = new URL(request.url)
     const publishableKey = process.env.VITE_CLERK_PUBLISHABLE_KEY
     const secretKey = process.env.CLERK_SECRET_KEY
