@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ClerkProvider, SignIn, SignUp, UserButton, useAuth, useUser } from '@clerk/react'
 import { ConvexProviderWithClerk } from 'convex/react-clerk'
-import { ConvexReactClient, useConvexAuth, useMutation, useQuery } from 'convex/react'
+import { ConvexReactClient, useConvexAuth, useMutation } from 'convex/react'
 import { ArrowUpRight } from 'lucide-react'
 import { api } from '../convex/_generated/api'
 import { Brand } from './parts'
@@ -9,11 +9,10 @@ import './account.css'
 
 function Retry() {
   return (
-    <section className="accountCard">
+    <>
       <p role="alert">We couldn’t open your account.</p>
       <a href="/account">Try again</a>
-      <UserButton />
-    </section>
+    </>
   )
 }
 
@@ -24,10 +23,10 @@ function Pending() {
     return () => window.clearTimeout(timer)
   }, [])
   return expired ? (
-    <section className="accountCard">
+    <>
       <p role="status">Still connecting to your account…</p>
       <a href="/account">Retry connection</a>
-    </section>
+    </>
   ) : (
     <p role="status">Checking your account…</p>
   )
@@ -35,26 +34,24 @@ function Pending() {
 
 function Profile() {
   const { user } = useUser()
-  const account = useQuery(api.users.current)
   const ensure = useMutation(api.users.ensure)
-  const [failed, setFailed] = useState(false)
+  const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
   useEffect(() => {
-    if (account === null) void ensure({}).catch(() => setFailed(true))
-  }, [account, ensure])
+    void ensure({}).then(
+      () => setStatus('ready'),
+      () => setStatus('failed'),
+    )
+  }, [ensure])
 
-  if (failed) return <Retry />
-  if (!account) return <Pending />
+  if (status === 'failed') return <Retry />
+  if (status === 'pending') return <Pending />
   return (
-    <section className="accountCard">
-      <div className="line">
-        <h1>Your account</h1>
-        <UserButton />
-      </div>
+    <>
       <p>{user?.primaryEmailAddress?.emailAddress ?? user?.fullName}</p>
       <a href="/studio">
         Open studio <ArrowUpRight size={18} />
       </a>
-    </section>
+    </>
   )
 }
 
@@ -69,8 +66,15 @@ function Session() {
       <SignIn routing="hash" signUpUrl="/account?signup=1" forceRedirectUrl="/account" />
     )
   }
-  if (isLoading) return <Pending />
-  return isAuthenticated ? <Profile key={userId} /> : <Retry />
+  return (
+    <section className="accountCard">
+      <div className="line">
+        <h1>Your account</h1>
+        <UserButton />
+      </div>
+      {isLoading ? <Pending /> : isAuthenticated ? <Profile key={userId} /> : <Retry />}
+    </section>
+  )
 }
 
 export default function Account() {
