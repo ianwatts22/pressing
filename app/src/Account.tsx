@@ -89,6 +89,7 @@ export default function Account() {
       <Brand />
       <ClerkProvider
         publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY}
+        proxyUrl={origin?.endsWith('.vercel.app') ? origin + '/__clerk' : undefined}
         afterSignOutUrl="/account"
         appearance={{ variables: { colorPrimary: '#146048', fontFamily: 'Archivo, sans-serif' } }}
       >
