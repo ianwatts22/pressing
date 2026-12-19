@@ -1,0 +1,40 @@
+.accountPage {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 32px;
+  padding: clamp(28px, 9vh, 96px) 12px;
+}
+.accountPage .brand {
+  margin: 0 auto;
+  color: var(--ink);
+  text-decoration: none;
+}
+.accountCard {
+  width: min(400px, 100%);
+  background: #fffef9;
+  padding: clamp(18px, 5vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.accountCard h1 {
+  font-size: 27px;
+  letter-spacing: -0.04em;
+}
+.accountCard p {
+  margin: 10px 0 24px;
+  overflow-wrap: anywhere;
+  color: var(--gray);
+}
+.accountCard > a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: white;
+  background: var(--green);
+  font-weight: 650;
+  text-decoration: none;
+  padding: 14px;
+  border-radius: 10px;
+}

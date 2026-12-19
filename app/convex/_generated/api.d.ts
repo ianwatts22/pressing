@@ -28,6 +28,7 @@ import type * as preferences from '../preferences.js'
 import type * as searchBudget from '../searchBudget.js'
 import type * as shares from '../shares.js'
 import type * as soundcloud from '../soundcloud.js'
+import type * as users from '../users.js'
 import type * as youtube from '../youtube.js'
 
 import type { ApiFromModules, FilterApi, FunctionReference } from 'convex/server'
@@ -53,6 +54,7 @@ declare const fullApi: ApiFromModules<{
   searchBudget: typeof searchBudget
   shares: typeof shares
   soundcloud: typeof soundcloud
+  users: typeof users
   youtube: typeof youtube
 }>
 

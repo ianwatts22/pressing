@@ -4,7 +4,7 @@ The TypeScript engine runs locally in the browser so a listener never has to upl
 
 ## Run
 
-Use Node 24 and pnpm 11. From this directory run `pnpm install --frozen-lockfile`, then `pnpm exec convex dev` against a **new development project** or a local deployment. Confirm `.env.local` sets VITE_CONVEX_URL to that deployment. In a second terminal run `pnpm dev` and open [the local app](http://127.0.0.1:4349/).
+Use Node 24 and pnpm 11. From this directory run `pnpm install --frozen-lockfile`, then `pnpm exec convex dev` against a **new development project** or a local deployment. Confirm `.env.local` sets VITE_CONVEX_URL to that deployment. For a fresh deployment, set `pnpm exec convex env set CLERK_JWT_ISSUER_DOMAIN disabled` in a second terminal to run without accounts. Run `pnpm dev` and open [the local app](http://127.0.0.1:4349/).
 
 ## Check
 
@@ -140,3 +140,12 @@ node ../recognition/audd.mjs DIRECTORY evals/djPilot.json --group unknown --send
 ```
 
 For a different set use the JSON preview from `verify.mjs` instead of the pilot file and omit --group. The CLI uses your Convex CLI login and targets production only with --send. Audio is a base64 argument to a local subprocess. Run on a trusted Mac. The budget limits one invocation. A provider failure stops the batch and may still consume a request. Refresh the plan after reporting a mismatch.
+
+## Accounts
+
+Clerk handles sign-up, sign-in and account management. Convex stores only the verified issuer and subject in the user’s token identifier. Signing in grants no access to the private launcher, existing provider grants or scheduled jobs.
+
+1. In the matching Clerk instance, enable the Convex integration. Configure email verification and any social sign-in providers there.
+2. Set `CLERK_JWT_ISSUER_DOMAIN` in the target Convex deployment to the exact Clerk Frontend API origin and deploy the backend. Use `disabled` for a deployment without accounts. Keep development issuers out of production.
+3. Set `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_CONVEX_URL` for the same environment. Production Vercel builds also require `VITE_ACCOUNT_ORIGIN`, the canonical HTTPS app origin without a trailing slash. A build without a public key omits the account page and links. Never add a Clerk secret to the client.
+4. On the verified app domain, open `/account`, sign up, reload, sign out and sign back in. Confirm a single Convex user row for this identity. The studio remains available without signing in.

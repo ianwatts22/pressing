@@ -6,6 +6,7 @@ import { v } from 'convex/values'
 export const mode = v.union(v.literal('snapshot'), v.literal('sync'))
 
 export default defineSchema({
+  users: defineTable({ tokenIdentifier: v.string() }).index('by_token', ['tokenIdentifier']),
   djSets: defineTable({
     videoId: v.string(),
     expires: v.number(),
