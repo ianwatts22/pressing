@@ -149,3 +149,9 @@ Clerk handles sign-up, sign-in and account management. Convex stores only the ve
 2. Set `CLERK_JWT_ISSUER_DOMAIN` in the target Convex deployment to the exact Clerk Frontend API origin and deploy the backend. Use `disabled` for a deployment without accounts. Keep development issuers out of production.
 3. Set `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_CONVEX_URL` for the same environment. Production Vercel builds also require `VITE_ACCOUNT_ORIGIN`, the canonical HTTPS app origin without a trailing slash. A build without a public key omits the account page and links. Never add a Clerk secret to the client.
 4. On the verified app domain, open `/account`, sign up, reload, sign out and sign back in. Confirm a single Convex user row for this identity. The studio remains available without signing in.
+
+### Vercel-hosted Clerk domain
+
+For a production origin ending in `.vercel.app`, configure Clerk’s proxy URL as the exact app origin followed by `/__clerk`. Set `CLERK_SECRET_KEY` as a sensitive production variable on Vercel only. The server function forwards same-host requests with Clerk's SDK. Leave the secret out of all Vite variables and preview builds.
+
+After deployment, verify the proxy in Clerk and compare the issuer in the proxy’s `/.well-known/openid-configuration` to the Convex issuer. Test sign-in at [Account](https://passtheset.vercel.app/account). Configure OAuth credentials separately for each production social connection.

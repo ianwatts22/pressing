@@ -80,6 +80,7 @@ function Session() {
 export default function Account() {
   const [client] = useState(() => new ConvexReactClient(import.meta.env.VITE_CONVEX_URL))
   const origin = import.meta.env.VITE_ACCOUNT_ORIGIN
+  const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
   useEffect(() => {
     if (origin && location.origin !== origin) location.replace(origin + '/account')
   }, [origin])
@@ -88,7 +89,12 @@ export default function Account() {
     <main className="accountPage">
       <Brand />
       <ClerkProvider
-        publishableKey={import.meta.env.VITE_CLERK_PUBLISHABLE_KEY}
+        publishableKey={publishableKey}
+        proxyUrl={
+          publishableKey.startsWith('pk_live_') && origin?.endsWith('.vercel.app')
+            ? origin + '/__clerk'
+            : undefined
+        }
         afterSignOutUrl="/account"
         appearance={{ variables: { colorPrimary: '#146048', fontFamily: 'Archivo, sans-serif' } }}
       >

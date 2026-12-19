@@ -16,6 +16,7 @@
     "check": "vite build && tsc --noEmit && vitest run"
   },
   "dependencies": {
+    "@clerk/backend": "3.41.0",
     "@clerk/react": "^6.22.3",
     "@convex-dev/rate-limiter": "^0.4.3",
     "@fontsource-variable/archivo": "5.3.1",
