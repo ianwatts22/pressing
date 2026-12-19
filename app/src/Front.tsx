@@ -179,9 +179,15 @@ export function Front({ preview = false }: { preview?: boolean }) {
           <a className="jump" href="#faq">
             FAQ
           </a>
-          <a className="open" href="/studio">
-            Open studio <ArrowUpRight size={17} />
-          </a>
+          {import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ? (
+            <a className="open" href={(import.meta.env.VITE_ACCOUNT_ORIGIN || '') + '/account'}>
+              Account <ArrowUpRight size={17} />
+            </a>
+          ) : (
+            <a className="open" href="/studio">
+              Open studio <ArrowUpRight size={17} />
+            </a>
+          )}
         </div>
         <div className="pitch">
           <div className="intro">

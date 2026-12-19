@@ -1,4 +1,7 @@
 import type { AuthConfig } from 'convex/server'
-import { convexAuthProvider } from '@convex-dev/auth/server'
+import { env } from './_generated/server'
 
-export default { providers: [convexAuthProvider()] } satisfies AuthConfig
+const domain = env.CLERK_JWT_ISSUER_DOMAIN
+export default {
+  providers: domain === 'disabled' ? [] : [{ domain, applicationID: 'convex' }],
+} satisfies AuthConfig

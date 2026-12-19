@@ -3,14 +3,24 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig(({ mode }) => {
-  const preview = loadEnv(mode, process.cwd(), 'VITE_').VITE_ACCOUNT_PREVIEW === 'true'
+  const {
+    VITE_CLERK_PUBLISHABLE_KEY: key,
+    VITE_ACCOUNT_ORIGIN: origin,
+    VITE_CONVEX_URL: backend,
+  } = loadEnv(mode, process.cwd(), 'VITE_')
+  if (key && !backend) throw Error('Accounts require a Convex URL')
+  if (key && process.env.VERCEL_ENV === 'production') {
+    if (!key.startsWith('pk_live_') || !origin?.startsWith('https://') || new URL(origin).origin !== origin) {
+      throw Error('Production accounts require a live Clerk key and canonical HTTPS origin')
+    }
+  }
   return {
     plugins: [
       tanstackStart({
         prerender: {
           enabled: true,
           crawlLinks: false,
-          filter: ({ path }) => preview || path !== '/account',
+          filter: ({ path }) => Boolean(key) || path !== '/account',
         },
       }),
       react(),

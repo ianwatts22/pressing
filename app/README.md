@@ -4,7 +4,7 @@ The TypeScript engine runs locally in the browser so a listener never has to upl
 
 ## Run
 
-Use Node 24 and pnpm 11. From this directory run `pnpm install --frozen-lockfile`, then `pnpm exec convex dev` against a **new development project** or a local deployment. Confirm `.env.local` sets VITE_CONVEX_URL to that deployment. In a second terminal run `pnpm dev` and open [the local app](http://127.0.0.1:4349/).
+Use Node 24 and pnpm 11. From this directory run `pnpm install --frozen-lockfile`, then `pnpm exec convex dev` against a **new development project** or a local deployment. Confirm `.env.local` sets VITE_CONVEX_URL to that deployment. For a fresh deployment, set `pnpm exec convex env set CLERK_JWT_ISSUER_DOMAIN disabled` in a second terminal to run without accounts. Run `pnpm dev` and open [the local app](http://127.0.0.1:4349/).
 
 ## Check
 
@@ -141,18 +141,11 @@ node ../recognition/audd.mjs DIRECTORY evals/djPilot.json --group unknown --send
 
 For a different set use the JSON preview from `verify.mjs` instead of the pilot file and omit --group. The CLI uses your Convex CLI login and targets production only with --send. Audio is a base64 argument to a local subprocess. Run on a trusted Mac. The budget limits one invocation. A provider failure stops the batch and may still consume a request. Refresh the plan after reporting a mismatch.
 
-## Passkey preview
+## Accounts
 
-The account page is separate from Studio and the personal launcher. It creates an empty user row. It has no access to the owner’s grants, daily jobs or playback data. Each account needs its own music authorization before connected sync can go online.
+Clerk handles sign-up, sign-in and account management. Convex stores only the verified issuer and subject in the user’s token identifier. Signing in grants no access to the private launcher, existing provider grants or scheduled jobs.
 
-In a fresh checkout with a disposable local Convex deployment, run `CONVEX_AGENT_MODE=anonymous pnpm exec convex dev`. Verify the local URL in .env.local. In another terminal run:
-
-```sh
-pnpm exec convex env set PASSKEY_RP_ID localhost
-pnpm exec convex env set PASSKEY_ORIGIN http://localhost:4349
-VITE_ACCOUNT_PREVIEW=true pnpm dev
-```
-
-Open [the account preview](http://localhost:4349/account) or run `CHROME_CHANNEL=chrome node tests/passkeys.mjs` against that local server. The test creates disposable accounts with a virtual authenticator. Username and passkey are the only credentials. Add a second passkey before losing access to the first.
-
-Keep VITE_ACCOUNT_PREVIEW off on the public build until Ian approves the account screen and audience. Remove the preview switch after that rollout. Registration also requires both Convex settings. Set them to the final hostname and exact HTTPS origin before any hosted enrollments. Local passkeys cannot sign in on a different domain.
+1. In the matching Clerk instance, enable the Convex integration. Configure email verification and any social sign-in providers there.
+2. Set `CLERK_JWT_ISSUER_DOMAIN` in the target Convex deployment to the exact Clerk Frontend API origin and deploy the backend. Use `disabled` for a deployment without accounts. Keep development issuers out of production.
+3. Set `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_CONVEX_URL` for the same environment. Production Vercel builds also require `VITE_ACCOUNT_ORIGIN`, the canonical HTTPS app origin without a trailing slash. A build without a public key omits the account page and links. Never add a Clerk secret to the client.
+4. On the verified app domain, open `/account`, sign up, reload, sign out and sign back in. Confirm a single Convex user row for this identity. The studio remains available without signing in.

@@ -1,7 +1,7 @@
 import { ClientOnly, createFileRoute, notFound } from '@tanstack/react-router'
 import { lazy, Suspense } from 'react'
 
-const Account = import.meta.env.VITE_ACCOUNT_PREVIEW === 'true' ? lazy(() => import('../Account')) : null
+const Account = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ? lazy(() => import('../Account')) : null
 
 export const Route = createFileRoute('/account')({
   beforeLoad: () => {

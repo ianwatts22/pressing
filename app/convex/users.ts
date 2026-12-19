@@ -1,24 +1,32 @@
-import { getAuthUserId } from '@convex-dev/auth/server'
 import { v } from 'convex/values'
-import { components } from './_generated/api'
-import { env, internalMutation, query } from './_generated/server'
+import { mutation, query, type QueryCtx } from './_generated/server'
 
-export const createUser = internalMutation({
-  args: { method: v.object({ name: v.literal('usernamePasskey'), profile: v.object({}) }) },
+function account(ctx: QueryCtx, tokenIdentifier: string) {
+  return ctx.db
+    .query('users')
+    .withIndex('by_token', (q) => q.eq('tokenIdentifier', tokenIdentifier))
+    .unique()
+}
+
+export const ensure = mutation({
+  args: {},
   returns: v.id('users'),
   handler: async (ctx) => {
-    // Registration stays closed until this deployment has its own passkey domain.
-    if (!env.PASSKEY_ORIGIN || !env.PASSKEY_RP_ID) throw Error('Passkey registration is closed')
-    return ctx.db.insert('users', {})
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) throw Error('Sign in required')
+    const { tokenIdentifier } = identity
+    const existing = await account(ctx, tokenIdentifier)
+    if (existing) return existing._id
+    return ctx.db.insert('users', { tokenIdentifier })
   },
 })
 
 export const current = query({
   args: {},
-  returns: v.union(v.string(), v.null()),
-  handler: async (ctx): Promise<string | null> => {
-    const userId = await getAuthUserId(ctx)
-    if (!userId || !(await ctx.db.get('users', userId))) return null
-    return ctx.runQuery(components.authUsername.public.getUsername, { userId })
+  returns: v.union(v.id('users'), v.null()),
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity()
+    if (!identity) return null
+    return (await account(ctx, identity.tokenIdentifier))?._id ?? null
   },
 })

@@ -215,6 +215,9 @@ export function Studio() {
         )}
         <footer>
           Preview only · No account changes
+          {import.meta.env.VITE_CLERK_PUBLISHABLE_KEY && (
+            <a href={(import.meta.env.VITE_ACCOUNT_ORIGIN || '') + '/account'}>Account</a>
+          )}
           <a href="https://github.com/ianwatts22/pressing" target="_blank" rel="noreferrer">
             GitHub
           </a>
