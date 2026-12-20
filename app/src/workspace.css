@@ -1,0 +1,181 @@
+.reviewDesk .sampleNotice {
+  align-items: center;
+  font-size: 13px;
+  gap: 6px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.reviewDesk .sampleNotice a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 4px;
+  text-decoration: none;
+}
+.reviewDesk .sampleNotice a:hover {
+  text-decoration: underline;
+}
+.reviewDesk .hero {
+  margin: 26px 0;
+}
+.reviewDesk .hero .actions {
+  gap: 4px;
+}
+.reviewDesk .actions button,
+.reviewDesk .tools nav button,
+.reviewDesk .controls button,
+.reviewDesk summary,
+.reviewDesk .modal .bare {
+  min-height: 44px;
+}
+.reviewDesk .actions .text {
+  text-decoration: underline;
+}
+.reviewDesk .tools {
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.reviewDesk .tools nav {
+  flex-wrap: wrap;
+  gap: 0 14px;
+  overflow: visible;
+}
+.reviewDesk .tools nav button {
+  gap: 4px;
+  padding: 8px 0;
+}
+.reviewDesk .tools nav span {
+  font-size: 12px;
+  padding: 1px 4px;
+}
+.reviewDesk .tools .search {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 138px;
+}
+.reviewDesk .track {
+  scroll-margin-block: 104px 18px;
+}
+.reviewDesk .track .info b {
+  letter-spacing: -0.015em;
+}
+.reviewDesk aside .option {
+  border-color: var(--line);
+  margin-bottom: 6px;
+  padding: 12px;
+}
+.reviewDesk aside .option[aria-pressed='true'] {
+  border-color: #66987d;
+}
+.reviewDesk summary {
+  padding: 12px 0;
+}
+.reviewDesk .controls {
+  border-top: 1px solid var(--line);
+  margin-top: 0;
+  padding-top: 8px;
+}
+.reviewDesk aside .controls button {
+  font-size: 14px;
+}
+@media (max-width: 900px) {
+  .reviewDesk .tools .search {
+    max-width: none;
+  }
+}
+@media (max-width: 800px) {
+  .reviewDesk .hero {
+    margin: 20px 0 12px;
+    gap: 14px;
+    grid-template-columns: min(18vw, 86px) minmax(0, 1fr);
+  }
+  .reviewDesk .sleeve {
+    width: 100%;
+  }
+  .reviewDesk .actions .buttonRow button {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .reviewDesk .actions .text {
+    font-size: 13px;
+  }
+  .reviewDesk .queue {
+    overflow: visible;
+    max-height: none;
+  }
+  .reviewDesk .queue .tools {
+    z-index: 1;
+    background: #f8f6ee;
+  }
+  .reviewDesk .tools nav {
+    position: static;
+    gap: 0 12px;
+  }
+  .reviewDesk .tools nav button {
+    gap: 3px;
+  }
+  .reviewDesk .tools nav button span {
+    padding: 1px 3px;
+  }
+  .reviewDesk .track {
+    gap: 10px;
+    padding: 9px 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .reviewDesk .track[aria-pressed='true']:not(:active) {
+    background: transparent;
+  }
+  .reviewDesk .track .lucide {
+    display: block;
+    visibility: visible;
+    color: var(--gray);
+    width: 14px;
+  }
+  .reviewDesk .track .status {
+    font-size: 12px;
+    padding: 3px 7px;
+  }
+  .reviewDesk .workspace > aside {
+    display: none;
+  }
+}
+.reviewDesk .workspace dialog {
+  width: min(94vw, 480px);
+  overscroll-behavior: contain;
+}
+.reviewDesk .workspace .modal > .line {
+  position: sticky;
+  top: 0;
+  background: #fffef9;
+  border-bottom: 1px solid var(--line);
+}
+.reviewDesk .workspace .modal .bare {
+  width: 44px;
+}
+.reviewDesk .modal aside {
+  position: static;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+}
+.reviewDesk .modal aside > .line {
+  display: none;
+}
+@media (max-width: 375px) {
+  .reviewDesk .sampleNotice {
+    font-size: 12px;
+  }
+  .reviewDesk .tools nav {
+    gap: 0 8px;
+  }
+  .reviewDesk .actions button svg {
+    display: none;
+  }
+}
+@media (max-height: 450px) {
+  .reviewDesk .queue .tools {
+    position: static;
+  }
+}

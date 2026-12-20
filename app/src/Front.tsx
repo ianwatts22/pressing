@@ -1,3 +1,4 @@
+import { MusicHome } from './MusicHome'
 import { useEffect, useState } from 'react'
 import {
   ArrowRight,
@@ -25,7 +26,7 @@ function Service({ icon, label }: { icon: SimpleIcon; label: string }) {
 export const faq = [
   [
     'Can I sync Spotify and Apple Music playlists?',
-    'You can compare exports and download a sync plan. The public studio doesn’t connect to streaming accounts or change your playlists automatically.',
+    'You can compare exports and download a sync plan. See existing syncs in My account. Starting a new automatic sync isn’t available here yet.',
   ],
   [
     'How do you catch duplicates and wrong versions?',
@@ -37,7 +38,7 @@ export const faq = [
   ],
   [
     'Can I share a playlist or DJ set?',
-    'Yes. Share a snapshot or publish updates to the same link. Anyone with the link can read and copy the tracklist for 30 days. You can revoke it sooner from Links in the same browser.',
+    'Yes. Share a snapshot or publish updates to the same link. Anyone with the link can read and copy the tracklist for 30 days. You can revoke it sooner from Saved links in the same browser.',
   ],
   [
     'Who can see my library?',
@@ -151,6 +152,30 @@ export function Front({ preview = false }: { preview?: boolean }) {
       ),
     )
   }, [preview])
+  if (!preview)
+    return (
+      <>
+        <MusicHome />
+        <section className="front">
+          <div className="frame">
+            <div id="faq" className="questions">
+              <h2>FAQ</h2>
+              <div>
+                {faq.map(([q, a]) => (
+                  <details key={q}>
+                    <summary>
+                      {q}
+                      <Plus size={20} />
+                    </summary>
+                    <p>{a}</p>
+                  </details>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      </>
+    )
   const { name, icon: Mark, style } = brands[version]!
   return (
     <div className={'front ' + style}>
@@ -184,7 +209,7 @@ export function Front({ preview = false }: { preview?: boolean }) {
               Account <ArrowUpRight size={17} />
             </a>
           ) : (
-            <a className="open" href="/studio">
+            <a className="open" href="/studio?demo=playlist">
               Open studio <ArrowUpRight size={17} />
             </a>
           )}
@@ -204,12 +229,12 @@ export function Front({ preview = false }: { preview?: boolean }) {
               <a className="start" href="/studio?new=1">
                 Compare playlists <ArrowRight size={18} />
               </a>
-              <a href="/studio">
+              <a href="/studio?demo=playlist">
                 Try the demo <ArrowUpRight size={17} />
               </a>
             </div>
           </div>
-          <a href="/studio" className="art" aria-label="Explore the After hours playlist demo">
+          <a href="/studio?demo=playlist" className="art" aria-label="Explore the After hours playlist demo">
             <div className="art-stage" aria-hidden>
               <Artwork style={style} />
             </div>
@@ -249,7 +274,7 @@ export function Front({ preview = false }: { preview?: boolean }) {
             <div className="release-example">
               <Disc3 size={20} /> Bar Mitzvah Party Hits <span>Compilation</span>
             </div>
-            <a href="/studio">
+            <a href="/studio?demo=playlist">
               See this match <ArrowUpRight size={17} />
             </a>
           </div>
@@ -276,7 +301,7 @@ export function Front({ preview = false }: { preview?: boolean }) {
           <a href="https://github.com/ianwatts22/pressing">
             Source code <ArrowUpRight size={16} />
           </a>
-          <a href="/studio">
+          <a href="/studio?demo=playlist">
             Open studio <ArrowUpRight size={16} />
           </a>
         </div>

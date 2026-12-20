@@ -1,7 +1,7 @@
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
 import { convexTest } from 'convex-test'
 import schema from '../convex/schema'
-import { api } from '../convex/_generated/api'
+import { api, internal } from '../convex/_generated/api'
 
 const modules = import.meta.glob('../convex/**/*.ts')
 
@@ -25,4 +25,70 @@ it('binds one account to the issuer and subject, even with the same email', asyn
   expect(await first.query(api.users.current)).toBe(id)
   expect(await t.query(api.users.current)).toBeNull()
   expect(await t.run((ctx) => ctx.db.query('users').collect())).toHaveLength(2)
+})
+
+it('exposes only job status to the linked account and drops disconnected jobs', async () => {
+  const issuer = 'https://issuer.example'
+  vi.stubEnv('CLERK_JWT_ISSUER_DOMAIN', issuer)
+  try {
+    const t = convexTest(schema, modules)
+    const identity = { issuer, subject: 'user_a', email: 'a@example.org' }
+    const viewer = t.withIdentity(identity)
+    const other = t.withIdentity({ ...identity, subject: 'user_b' })
+    const foreign = t.withIdentity({ ...identity, issuer: 'https://other.example' })
+    await other.mutation(api.users.ensure)
+    const pair = await t.run((ctx) =>
+      ctx.db.insert('playlistPairs', {
+        apple: 'apple',
+        spotify: 'spotify',
+        grant: 'private',
+        cadence: 'weekly',
+        anchor: { apple: 0, spotify: 0, digest: 'private' },
+        phase: 'unchanged',
+        due: 0,
+        generation: 1,
+        until: 0,
+        checked: 123,
+        addedApple: 0,
+        addedSpotify: 0,
+        held: 2,
+        deferred: 0,
+      }),
+    )
+    await t.mutation(internal.daily.connect, {
+      source: 'test',
+      market: 'us',
+      target: 'destination',
+      owner: 'test',
+      grant: 'private',
+      seen: [],
+    })
+    const args = { subject: identity.subject, pair, dailyTarget: 'destination', pairName: 'Friends' }
+    await expect(t.mutation(internal.users.linkPersonalSyncs, args)).rejects.toThrow(
+      'Account has not signed in',
+    )
+    await viewer.mutation(api.users.ensure)
+    await expect(
+      t.mutation(internal.users.linkPersonalSyncs, { ...args, dailyTarget: 'wrong' }),
+    ).rejects.toThrow('targets')
+    expect(await viewer.query(api.users.syncStatus)).toEqual([])
+    const result = await t.mutation(internal.users.linkPersonalSyncs, args)
+    expect(result).toEqual([
+      {
+        name: 'dial',
+        cadence: 'daily',
+        twoWay: false,
+        checked: expect.any(Number),
+        state: 'connected',
+        held: 0,
+      },
+      { name: 'Friends', cadence: 'weekly', twoWay: true, checked: 123, state: 'unchanged', held: 2 },
+    ])
+    expect(await viewer.query(api.users.syncStatus)).toEqual(result)
+    for (const client of [other, foreign, t]) expect(await client.query(api.users.syncStatus)).toEqual([])
+    await t.run((ctx) => ctx.db.delete(pair))
+    expect(await viewer.query(api.users.syncStatus)).toEqual([result[0]])
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

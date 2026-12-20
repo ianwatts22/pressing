@@ -38,3 +38,90 @@
   padding: 14px;
   border-radius: 10px;
 }
+.syncList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 32px;
+}
+.syncList h2,
+.fileTitle,
+.syncList details {
+  grid-column: 1/-1;
+}
+.syncList h2,
+.musicHome .fileTitle {
+  font-size: 17px;
+  font-weight: 670;
+  letter-spacing: -0.025em;
+}
+.musicHome .fileTitle {
+  margin-bottom: 10px;
+}
+.syncList article {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fffef9;
+  padding: 18px;
+}
+.syncTitle,
+.syncRoute,
+.syncRoute .serviceName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.syncTitle {
+  justify-content: space-between;
+  gap: 10px;
+}
+.syncTitle h3 {
+  font-size: 21px;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.syncTitle span {
+  text-transform: capitalize;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--green);
+}
+.syncRoute {
+  gap: 10px;
+  font-size: 14px;
+  margin: 11px 0 17px;
+  flex-wrap: wrap;
+}
+.syncList p,
+.syncList summary {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.syncList summary {
+  color: var(--green);
+  cursor: pointer;
+  padding: 6px 0;
+}
+.syncList strong {
+  color: var(--amber);
+  font-weight: 600;
+}
+.syncList small {
+  font-size: 13px;
+  color: var(--gray);
+  display: block;
+  margin-top: 4px;
+}
+@media (max-width: 680px) {
+  .syncList {
+    grid-template-columns: 1fr;
+    gap: 9px;
+    margin-bottom: 24px;
+  }
+  .syncList article {
+    padding: 15px;
+  }
+  .syncRoute {
+    margin: 8px 0 11px;
+  }
+}
