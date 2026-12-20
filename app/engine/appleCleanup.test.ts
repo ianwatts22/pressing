@@ -73,7 +73,7 @@ it('reads Apple only, uses catalog batches without user credentials, and reports
     if (url.pathname.endsWith('/playlists'))
       return Response.json({
         data: [
-          { id: list.id, attributes: { name: list.name }, relationships: { tracks: { meta: { total: 2 } } } },
+          { id: list.id, attributes: { name: list.name }, relationships: { tracks: { meta: { total: 3 } } } },
         ],
       })
     if (url.pathname.endsWith('/storefront')) return Response.json({ data: [{ id: 'us' }] })
@@ -81,13 +81,17 @@ it('reads Apple only, uses catalog batches without user credentials, and reports
       expect(new Headers(options.headers).has('Music-User-Token')).toBe(false)
       return Response.json({ data: url.searchParams.has('ids') ? [catalog(compilation)] : [catalog(album)] })
     }
-    return Response.json({ data: [song] })
+    return Response.json({
+      data: url.pathname.endsWith('/tracks') ? [song, { type: 'music-videos' }] : [song],
+    })
   })
   vi.stubGlobal('fetch', calls)
   const report = await auditApple('dev', 'user', 'Transfer', new AbortController().signal, 10)
   expect(report).toMatchObject({
     library: 1,
     countMismatches: 1,
+    transferSize: 2,
+    playlistSkips: 1,
     impact: null,
     transferEntries: 1,
     catalogMatches: 1,
@@ -114,4 +118,10 @@ it('holds unknown ratings and recognizes a primary artist with a feature', () =>
   expect(
     compilationReview([{ ...compilation, artist }], [], list.id, [{ ...album, artist }])[0]!.status,
   ).toBe('catalog')
+})
+it('uses a unique catalog reference when a saved track has no library ID and never overrides conflicting IDs', () => {
+  const bare = { ...compilation, libraryId: undefined }
+  expect(compilationReview([bare], [list], list.id)[0]!.transfer).toBe(true)
+  expect(compilationReview([{ ...compilation, libraryId: 'i.b' }], [list], list.id)[0]!.transfer).toBe(false)
+  expect(compilationReview([bare, { ...bare }], [list], list.id).every((r) => !r.transfer)).toBe(true)
 })

@@ -63,9 +63,10 @@ function playlistPositions(saved: Track[], lists: PlaylistSnapshot[]) {
       } while (holes.has(position))
       const ref = track.libraryId ?? track.id
       if (repeated.has(ref)) continue
-      const source = unique.get(ref)
+      const source = unique.get(ref) ?? (repeated.has(track.id) ? undefined : unique.get(track.id))
       if (!source) continue
-      if (track.id !== source.id && track.id !== source.libraryId) continue
+      if (track.libraryId && source.libraryId && track.libraryId !== source.libraryId) continue
+      if (track.id !== source.id && track.id !== source.libraryId && source.id !== track.libraryId) continue
       const usage = places.get(source) ?? new Map<string, Set<number>>()
       const slots = usage.get(id) ?? new Set<number>()
       slots.add(position)
@@ -96,7 +97,10 @@ export function compilationReview(
         : (options.get(key) ?? []).filter((t) => alternative(source, t) && !unique.has(t.id))
       const families = new Set(candidates.filter((t) => !t.isSingle).map((t) => albumFamily(t.album)))
       const ambiguous =
-        families.size > 1 || repeated.has(source.id) || candidates.some((t) => repeated.has(t.id))
+        families.size > 1 ||
+        [source, ...candidates].some(
+          (t) => repeated.has(t.id) || (!!t.libraryId && repeated.has(t.libraryId)),
+        )
       const target = candidates.length && !ambiguous ? preferredCopy(candidates) : null
       const refs = places.get(source) ?? new Map<string, Set<number>>()
       return {
@@ -156,7 +160,8 @@ export async function auditApple(
   }))
   const impact = cleanupImpact(choices, lists, complete)
   // Even when playlist coverage is partial, show independently verified recording pairs for review.
-  const recordingCheck = impact ?? cleanupImpact(choices, [], true)
+  const recordingCheck = cleanupImpact(choices, [], true)
+  const transferList = lists.find((p) => p.id === transfer.id)!
   const usage = playlistPositions(saved, lists)
   function positions(refs?: Map<string, Set<number>>) {
     if (!refs) return []
@@ -178,7 +183,7 @@ export async function auditApple(
     skipped: library.skipped,
     degraded: library.degradedCatalog ?? 0,
     playlists: lists.length,
-    transferSize: lists.find((p) => p.id === transfer.id)!.tracks.length,
+    transferSize: transferList.tracks.length + transferList.skipped,
     countMismatches,
     playlistSkips: lists.reduce((n, p) => n + p.skipped, 0),
     duplicateGroups: groups.length,
