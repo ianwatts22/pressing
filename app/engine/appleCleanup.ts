@@ -1,6 +1,6 @@
 import { cleanupImpact, editionDuplicates, type PlaylistSnapshot } from './consolidate'
 import { preferredCopy, normalizeEdition, albumFamily } from './editions'
-import { albumCredit, code, eligibleForSuggestion, isCompilation, words } from './matcher'
+import { albumCredit, code, eligibleForSuggestion, isCompilation, songCredits, words } from './matcher'
 import { applePlaylists, appleTracks, appleReleases, createReadSession } from './readers'
 import type { Track } from './types'
 
@@ -15,11 +15,12 @@ function alternative(from: Track, to: Track) {
     !!code(from) &&
     code(from) === code(to) &&
     from.available &&
+    from.explicit !== null &&
     !!from.seconds &&
     !!to.seconds &&
     Math.abs(from.seconds - to.seconds) <= 1 &&
     !!albumCredit(to) &&
-    albumCredit(to) === words(to.artist.split(';')[0]!) &&
+    albumCredit(to) === songCredits(to).artist &&
     words(from.album) !== words(to.album) &&
     eligibleForSuggestion(normalizeEdition(from), normalizeEdition(to))
   )
@@ -37,37 +38,54 @@ function byCode(tracks: Track[]) {
   return index
 }
 
+function references(saved: Track[]) {
+  const unique = new Map<string, Track>()
+  const repeated = new Set<string>()
+  for (const t of saved) {
+    for (const ref of new Set([t.id, t.libraryId])) {
+      if (!ref) continue
+      if (unique.has(ref)) repeated.add(ref)
+      unique.set(ref, t)
+    }
+  }
+  return { unique, repeated }
+}
+
+function playlistPositions(saved: Track[], lists: PlaylistSnapshot[]) {
+  const { unique, repeated } = references(saved)
+  const places = new Map<Track, Map<string, Set<number>>>()
+  for (const { id, tracks, skippedPositions } of lists) {
+    const holes = new Set(skippedPositions)
+    let position = 0
+    for (const track of tracks) {
+      do {
+        position++
+      } while (holes.has(position))
+      const ref = track.libraryId ?? track.id
+      if (repeated.has(ref)) continue
+      const source = unique.get(ref)
+      if (!source) continue
+      if (track.id !== source.id && track.id !== source.libraryId) continue
+      const usage = places.get(source) ?? new Map<string, Set<number>>()
+      const slots = usage.get(id) ?? new Set<number>()
+      slots.add(position)
+      usage.set(id, slots)
+      places.set(source, usage)
+    }
+  }
+  return places
+}
+
 export function compilationReview(
   saved: Track[],
   lists: PlaylistSnapshot[],
   transferId: string,
   catalog: Track[] = [],
+  places = playlistPositions(saved, lists),
 ) {
   const library = byCode(saved)
   const options = byCode(catalog)
-  const ids = new Set<string>()
-  const repeated = new Set<string>()
-  for (const t of saved) {
-    if (ids.has(t.id)) repeated.add(t.id)
-    ids.add(t.id)
-  }
-  const places = new Map<string, Map<string, number[]>>()
-  for (const { id, tracks, skippedPositions } of lists) {
-    const holes = new Set(skippedPositions)
-    let position = 1
-    for (const track of tracks) {
-      while (holes.has(position)) position++
-      for (const ref of new Set([track.id, track.libraryId])) {
-        if (!ref) continue
-        const usage = places.get(ref) ?? new Map<string, number[]>()
-        const slots = usage.get(id) ?? []
-        slots.push(position)
-        usage.set(id, slots)
-        places.set(ref, usage)
-      }
-      position++
-    }
-  }
+  const { unique, repeated } = references(saved)
   return saved
     .filter(compilation)
     .map((source) => {
@@ -75,20 +93,12 @@ export function compilationReview(
       const savedOptions = (library.get(key) ?? []).filter((t) => alternative(source, t))
       const candidates = savedOptions.length
         ? savedOptions
-        : (options.get(key) ?? []).filter((t) => alternative(source, t) && !ids.has(t.id))
+        : (options.get(key) ?? []).filter((t) => alternative(source, t) && !unique.has(t.id))
       const families = new Set(candidates.filter((t) => !t.isSingle).map((t) => albumFamily(t.album)))
       const ambiguous =
         families.size > 1 || repeated.has(source.id) || candidates.some((t) => repeated.has(t.id))
       const target = candidates.length && !ambiguous ? preferredCopy(candidates) : null
-      const refs = new Map<string, Set<number>>()
-      for (const ref of [source.id, source.libraryId]) {
-        if (!ref) continue
-        for (const [id, slots] of places.get(ref) ?? []) {
-          const positions = refs.get(id) ?? new Set<number>()
-          for (const slot of slots) positions.add(slot)
-          refs.set(id, positions)
-        }
-      }
+      const refs = places.get(source) ?? new Map<string, Set<number>>()
       return {
         source,
         target,
@@ -98,11 +108,13 @@ export function compilationReview(
           ? 'missingCode'
           : ambiguous
             ? 'ambiguous'
-            : !target
-              ? 'unresolved'
-              : savedOptions.length
-                ? 'saved'
-                : 'catalog',
+            : source.explicit === null
+              ? 'unknownRating'
+              : !target
+                ? 'unresolved'
+                : savedOptions.length
+                  ? 'saved'
+                  : 'catalog',
       }
     })
     .sort((a, b) => Number(b.transfer) - Number(a.transfer))
@@ -123,21 +135,19 @@ export async function auditApple(
   const library = await appleTracks(developer, user, null, () => {}, session)
   const saved = library.tracks
   const lists: PlaylistSnapshot[] = []
+  let countMismatches = 0
   const pending = [transfer, ...names.filter((n) => n.id !== transfer.id)]
   async function read() {
     for (let list = pending.shift(); list; list = pending.shift()) {
       const result = await appleTracks(developer, user, list.id, () => {}, session)
+      if (list.count !== undefined && list.count !== result.tracks.length + result.skipped) countMismatches++
       lists.push({ id: list.id, name: list.name, ...result })
     }
   }
   await Promise.all([read(), read()])
-  const complete = !library.skipped && !library.degradedCatalog && lists.length === names.length
-  const ids = new Set<string>()
-  const repeated = new Set<string>()
-  for (const t of saved) {
-    if (ids.has(t.id)) repeated.add(t.id)
-    ids.add(t.id)
-  }
+  const complete =
+    !countMismatches && !library.skipped && !library.degradedCatalog && lists.length === names.length
+  const { repeated } = references(saved)
   const groups = editionDuplicates(saved)
   const choices = groups.map((group) => ({
     group,
@@ -145,25 +155,41 @@ export async function auditApple(
     repeated: group.some((t) => repeated.has(t.id)),
   }))
   const impact = cleanupImpact(choices, lists, complete)
-  const initial = compilationReview(saved, lists, transfer.id)
-  const keys = [...new Set(initial.filter((t) => t.status === 'unresolved').map((t) => code(t.source)))]
+  // Even when playlist coverage is partial, show independently verified recording pairs for review.
+  const recordingCheck = impact ?? cleanupImpact(choices, [], true)
+  const usage = playlistPositions(saved, lists)
+  function positions(refs?: Map<string, Set<number>>) {
+    if (!refs) return []
+    return lists.filter((p) => refs.has(p.id)).map((p) => ({ name: p.name, positions: [...refs.get(p.id)!] }))
+  }
+  const initial = compilationReview(saved, lists, transfer.id, [], usage)
+  const keys = [
+    ...new Set(
+      initial
+        .filter((t) => t.status === 'unresolved' && t.source.explicit !== null)
+        .map((t) => code(t.source)),
+    ),
+  ]
   const releases = await appleReleases(keys.slice(0, 500), developer, session)
-  const rows = compilationReview(saved, lists, transfer.id, releases)
+  const rows = compilationReview(saved, lists, transfer.id, releases, usage)
   const affected = new Set(rows.flatMap((r) => [...r.refs.keys()]))
   return {
     library: saved.length,
     skipped: library.skipped,
     degraded: library.degradedCatalog ?? 0,
     playlists: lists.length,
+    transferSize: lists.find((p) => p.id === transfer.id)!.tracks.length,
+    countMismatches,
     playlistSkips: lists.reduce((n, p) => n + p.skipped, 0),
     duplicateGroups: groups.length,
     repeatedIds: repeated.size,
     impact: impact
       ? { copies: impact.copies, slots: impact.slots, playlists: impact.playlists, held: impact.held.size }
       : null,
-    duplicateExamples: impact
+    recordingGroups: recordingCheck ? choices.length - recordingCheck.held.size : 0,
+    duplicateExamples: recordingCheck
       ? choices
-          .filter((_, i) => !impact.held.has(i))
+          .filter((_, i) => !recordingCheck.held.has(i))
           .slice(0, detailLimit)
           .map(({ group, keepId }) => {
             const keep = group.find((t) => t.id === keepId)!
@@ -172,7 +198,9 @@ export async function auditApple(
               title: keep.title,
               keep: keep.album,
               keepId,
-              other: group.filter((t) => t.id !== keepId).map((t) => ({ album: t.album, id: t.id })),
+              other: group
+                .filter((t) => t.id !== keepId)
+                .map((t) => ({ album: t.album, id: t.id, playlists: positions(usage.get(t)) })),
             }
           })
       : [],
@@ -185,6 +213,8 @@ export async function auditApple(
     transferredCatalog: rows.filter((r) => r.transfer && r.status === 'catalog').length,
     alreadySaved: rows.filter((r) => r.status === 'saved').length,
     catalogMatches: rows.filter((r) => r.status === 'catalog').length,
+    unknownRatings: rows.filter((r) => r.status === 'unknownRating').length,
+    ambiguous: rows.filter((r) => r.status === 'ambiguous').length,
     unresolved: rows.filter((r) => !r.target).length,
     details: rows.slice(0, detailLimit).map(({ source, target, status, transfer, refs }) => ({
       artist: source.artist,
@@ -195,9 +225,7 @@ export async function auditApple(
       status,
       to: target?.album ?? null,
       toId: target?.id ?? null,
-      playlists: lists
-        .filter((p) => refs.has(p.id))
-        .map((p) => ({ name: p.name, positions: [...refs.get(p.id)!].sort((a, b) => a - b) })),
+      playlists: positions(refs),
     })),
   }
 }

@@ -155,7 +155,7 @@ export const appleCleanup = internalAction({
     ctx,
     { id, transferName, detailLimit = 0 },
   ): Promise<Awaited<ReturnType<typeof auditApple>>> => {
-    if (!Number.isInteger(detailLimit) || detailLimit < 0 || detailLimit > 500)
+    if (!Number.isInteger(detailLimit) || detailLimit < 0 || detailLimit > 1000)
       throw Error('Invalid review size')
     const row = await ctx.runQuery(internal.pairs.forAppleAudit, { id })
     if (!row) throw Error('No active connection')

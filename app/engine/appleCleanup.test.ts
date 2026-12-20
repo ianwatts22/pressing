@@ -71,7 +71,11 @@ it('reads Apple only, uses catalog batches without user credentials, and reports
   }
   const calls = vi.fn(async (url: URL, options: RequestInit) => {
     if (url.pathname.endsWith('/playlists'))
-      return Response.json({ data: [{ id: list.id, attributes: { name: list.name } }] })
+      return Response.json({
+        data: [
+          { id: list.id, attributes: { name: list.name }, relationships: { tracks: { meta: { total: 2 } } } },
+        ],
+      })
     if (url.pathname.endsWith('/storefront')) return Response.json({ data: [{ id: 'us' }] })
     if (url.pathname.includes('/catalog/')) {
       expect(new Headers(options.headers).has('Music-User-Token')).toBe(false)
@@ -83,6 +87,8 @@ it('reads Apple only, uses catalog batches without user credentials, and reports
   const report = await auditApple('dev', 'user', 'Transfer', new AbortController().signal, 10)
   expect(report).toMatchObject({
     library: 1,
+    countMismatches: 1,
+    impact: null,
     transferEntries: 1,
     catalogMatches: 1,
     details: [{ fromId: '101', toId: '102', status: 'catalog' }],
@@ -92,4 +98,20 @@ it('reads Apple only, uses catalog batches without user credentials, and reports
       ([url, options]) => url.hostname === 'api.music.apple.com' && (options.method ?? 'GET') === 'GET',
     ),
   ).toBe(true)
+})
+
+it('does not charge a playlist slot to every copy of a shared catalog ID', () => {
+  const rows = compilationReview([compilation, { ...compilation, libraryId: 'i.b' }], [list], list.id)
+  expect(rows.map((r) => r.transfer)).toEqual([true, false])
+  expect(rows.every((r) => !r.target)).toBe(true)
+})
+it('holds unknown ratings and recognizes a primary artist with a feature', () => {
+  expect(
+    compilationReview([{ ...compilation, explicit: null }], [], list.id, [{ ...album, explicit: null }])[0]!
+      .target,
+  ).toBeNull()
+  const artist = 'T-Pain feat. Guest'
+  expect(
+    compilationReview([{ ...compilation, artist }], [], list.id, [{ ...album, artist }])[0]!.status,
+  ).toBe('catalog')
 })
