@@ -112,6 +112,12 @@ it('exposes only job status to the linked account and drops disconnected jobs', 
     const [renewed, expired] = await viewer.query(api.users.syncStatus)
     expect(renewed?.checked).toBe(123)
     expect(expired).toMatchObject({ cadence: 'paused', state: 'pending', checkingUntil: 123 })
+    for (const phase of ['unchanged', 'pending', 'changed']) {
+      await t.run((ctx) => ctx.db.patch(replacement, { cadence: 'manual', phase, until: 0 }))
+      expect((await viewer.query(api.users.syncStatus))[1]?.cadence).toBe(
+        phase === 'unchanged' ? 'manual' : 'paused',
+      )
+    }
   } finally {
     vi.unstubAllEnvs()
   }

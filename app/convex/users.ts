@@ -63,7 +63,12 @@ async function summary(ctx: QueryCtx, token: string) {
     rows.push({
       name: links.pairName,
       twoWay: true,
-      cadence: pair.cadence !== 'manual' && pair.due === Number.MAX_SAFE_INTEGER ? 'paused' : pair.cadence,
+      cadence:
+        pair.phase === 'changed' ||
+        pair.phase === 'pending' ||
+        (pair.cadence !== 'manual' && pair.due === Number.MAX_SAFE_INTEGER)
+          ? 'paused'
+          : pair.cadence,
       checked: pair.checked,
       checkingUntil: pair.until || undefined,
       state: pair.phase === 'checking' ? 'interrupted' : pair.phase,
