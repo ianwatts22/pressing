@@ -2,6 +2,7 @@ import { cleanupImpact, editionDuplicates, type PlaylistSnapshot } from './conso
 import { preferredCopy, normalizeEdition, albumFamily } from './editions'
 import { albumCredit, code, eligibleForSuggestion, isCompilation, songCredits, words } from './matcher'
 import { applePlaylists, appleTracks, appleReleases, createReadSession } from './readers'
+import { byCode, duplicateReview, reviewableRecording, references } from './duplicateReview'
 import type { Track } from './types'
 
 function compilation(t: Track) {
@@ -26,29 +27,27 @@ function alternative(from: Track, to: Track) {
   )
 }
 
-function byCode(tracks: Track[]) {
-  const index = new Map<string, Track[]>()
-  for (const t of tracks) {
-    const key = code(t)
-    if (!key) continue
-    const existing = index.get(key)
-    if (existing) existing.push(t)
-    else index.set(key, [t])
-  }
-  return index
+function possibleArtistRelease(source: Track, choice: Track) {
+  return (
+    source.id !== choice.id &&
+    (source.explicit === null || choice.explicit === null) &&
+    !!albumCredit(choice) &&
+    albumCredit(choice) === songCredits(choice).artist &&
+    !isCompilation(choice) &&
+    !!words(choice.album) &&
+    words(source.album) !== words(choice.album) &&
+    reviewableRecording(source, choice)
+  )
 }
 
-function references(saved: Track[]) {
-  const unique = new Map<string, Track>()
-  const repeated = new Set<string>()
-  for (const t of saved) {
-    for (const ref of new Set([t.id, t.libraryId])) {
-      if (!ref) continue
-      if (unique.has(ref)) repeated.add(ref)
-      unique.set(ref, t)
-    }
-  }
-  return { unique, repeated }
+function uniqueRelease(source: Track, candidates: Track[], repeated: Set<string>) {
+  const families = new Set(candidates.filter((t) => !t.isSingle).map((t) => albumFamily(t.album)))
+  const ratings = new Set(candidates.map((t) => t.explicit).filter((r) => r !== null))
+  const ambiguous =
+    families.size > 1 ||
+    ratings.size > 1 ||
+    [source, ...candidates].some((t) => repeated.has(t.id) || (!!t.libraryId && repeated.has(t.libraryId)))
+  return { ambiguous, target: candidates.length && !ambiguous ? preferredCopy(candidates) : null }
 }
 
 function playlistPositions(saved: Track[], lists: PlaylistSnapshot[]) {
@@ -91,26 +90,41 @@ export function compilationReview(
     .filter(compilation)
     .map((source) => {
       const key = code(source)
-      const savedOptions = (library.get(key) ?? []).filter((t) => alternative(source, t))
-      const candidates = savedOptions.length
-        ? savedOptions
-        : (options.get(key) ?? []).filter((t) => alternative(source, t) && !unique.has(t.id))
-      const families = new Set(candidates.filter((t) => !t.isSingle).map((t) => albumFamily(t.album)))
-      const ambiguous =
-        families.size > 1 ||
-        [source, ...candidates].some(
-          (t) => repeated.has(t.id) || (!!t.libraryId && repeated.has(t.libraryId)),
-        )
-      const target = candidates.length && !ambiguous ? preferredCopy(candidates) : null
+      const owned = library.get(key) ?? []
+      const found = (options.get(key) ?? []).filter((t) => !unique.has(t.id))
+      const savedOptions = owned.filter((t) => alternative(source, t))
+      const candidates = savedOptions.length ? savedOptions : found.filter((t) => alternative(source, t))
+      const { target, ambiguous } = uniqueRelease(source, candidates, repeated)
+      const reviewSaved = target || ambiguous ? [] : owned.filter((t) => possibleArtistRelease(source, t))
+      const reviewOptions =
+        target || ambiguous || reviewSaved.length
+          ? reviewSaved
+          : found.filter((t) => possibleArtistRelease(source, t))
+      const proposal = uniqueRelease(source, reviewOptions, repeated)
+      // An unrated copy must not connect known edits or incompatible runtimes.
+      const evidence = [...owned, ...found].filter(
+        (t) =>
+          t.available &&
+          t.seconds &&
+          songCredits(t).artist === songCredits(source).artist &&
+          songCredits(t).title === songCredits(source).title,
+      )
+      const durations = evidence.map((t) => t.seconds!)
+      const ratings = new Set(evidence.map((t) => t.explicit).filter((r) => r !== null))
+      const conflict = ratings.size > 1 || Math.max(...durations) - Math.min(...durations) > 1
+      const reviewBlocked = proposal.ambiguous || (reviewOptions.length > 0 && conflict)
+      const reviewTarget = reviewBlocked ? null : proposal.target
       const refs = places.get(source) ?? new Map<string, Set<number>>()
       return {
         source,
         target,
+        reviewTarget,
+        reviewOrigin: reviewTarget ? (reviewSaved.length ? 'saved' : 'catalog') : null,
         transfer: refs.has(transferId),
         refs,
         status: !key
           ? 'missingCode'
-          : ambiguous
+          : ambiguous || (!target && reviewBlocked)
             ? 'ambiguous'
             : source.explicit === null
               ? 'unknownRating'
@@ -167,12 +181,14 @@ export async function auditApple(
     if (!refs) return []
     return lists.filter((p) => refs.has(p.id)).map((p) => ({ name: p.name, positions: [...refs.get(p.id)!] }))
   }
+  const review = duplicateReview(saved, false).filter((row) => row.tier === 'review')
   const initial = compilationReview(saved, lists, transfer.id, [], usage)
   const keys = [
     ...new Set(
-      initial
-        .filter((t) => t.status === 'unresolved' && t.source.explicit !== null)
-        .map((t) => code(t.source)),
+      [
+        ...initial.filter((t) => t.status === 'unresolved'),
+        ...initial.filter((t) => t.status === 'unknownRating' && !t.reviewTarget),
+      ].map((t) => code(t.source)),
     ),
   ]
   const releases = await appleReleases(keys.slice(0, 500), developer, session)
@@ -209,6 +225,19 @@ export async function auditApple(
             }
           })
       : [],
+    reviewGroups: review.length,
+    reviewExamples: review.slice(0, detailLimit).map(({ keep, others, reason }) => ({
+      artist: keep.artist,
+      title: keep.title,
+      keep: keep.album,
+      keepId: keep.id,
+      reason,
+      other: others.map((t) => ({ album: t.album, id: t.id, playlists: positions(usage.get(t)) })),
+    })),
+    reviewSaved: rows.filter((r) => r.reviewOrigin === 'saved').length,
+    reviewCatalog: rows.filter((r) => r.reviewOrigin === 'catalog').length,
+    transferredReviewSaved: rows.filter((r) => r.transfer && r.reviewOrigin === 'saved').length,
+    transferredReviewCatalog: rows.filter((r) => r.transfer && r.reviewOrigin === 'catalog').length,
     compilationEntries: rows.length,
     transferEntries: rows.filter((r) => r.transfer).length,
     flagOnly: saved.filter((t) => isCompilation(t) && !compilation(t)).length,
@@ -221,16 +250,22 @@ export async function auditApple(
     unknownRatings: rows.filter((r) => r.status === 'unknownRating').length,
     ambiguous: rows.filter((r) => r.status === 'ambiguous').length,
     unresolved: rows.filter((r) => !r.target).length,
-    details: rows.slice(0, detailLimit).map(({ source, target, status, transfer, refs }) => ({
-      artist: source.artist,
-      title: source.title,
-      from: source.album,
-      fromId: source.id,
-      transfer,
-      status,
-      to: target?.album ?? null,
-      toId: target?.id ?? null,
-      playlists: positions(refs),
-    })),
+    details: rows
+      .slice(0, detailLimit)
+      .map(({ source, target, reviewTarget, reviewOrigin, status, transfer, refs }) => ({
+        artist: source.artist,
+        title: source.title,
+        from: source.album,
+        fromId: source.id,
+        transfer,
+        status,
+        reviewTo: reviewTarget?.album ?? null,
+        reviewToId: reviewTarget?.id ?? null,
+        reviewReason: reviewTarget ? 'Check the missing content rating.' : null,
+        reviewOrigin,
+        to: target?.album ?? null,
+        toId: target?.id ?? null,
+        playlists: positions(refs),
+      })),
   }
 }
