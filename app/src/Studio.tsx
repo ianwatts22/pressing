@@ -12,11 +12,14 @@ import {
   Bookmark,
 } from 'lucide-react'
 import { demo, identity, plan, manifest, suggest, type Batch, type Row, type State } from '../engine'
-import { Brand, Cover, Listen, Sleeve, ServiceName, facts } from './parts'
+import './workspace.css'
+import { Brand, Cover, Listen, Modal, Sleeve, ServiceName, facts } from './parts'
 import { date, download, load, saveLinks, setDemo, storedChoices, storedLinks } from './library'
 import { Links, Received, Share } from './Links'
 import { Import } from './Import'
 import { readHash, summarizeChange, type SavedLink } from './sharing'
+import { MusicHome } from './MusicHome'
+import { Duplicates } from './Duplicates'
 import { capture } from './analytics'
 
 type Panel = 'share' | 'links' | 'import' | 'library' | null
@@ -53,15 +56,23 @@ export function Studio() {
   const [hash, setHash] = useState(location.hash)
   const [comparison, compare] = useState<{
     id: string
+    destinationRole: Batch['destinationRole']
     destination: Batch['destination']
     scope: Batch['scope']
   }>()
-  const [current, setCurrent] = useState<Batch>(() =>
-    new URLSearchParams(location.search).get('demo') === 'dj' ? setDemo() : demo(),
+  const [params] = useState(() => new URLSearchParams(location.search))
+  const [current, setCurrent] = useState<Batch | null>(() =>
+    params.get('demo') === 'dj' ? setDemo() : params.get('demo') === 'playlist' ? demo() : null,
   )
   const [links, store] = useState(() => load<SavedLink[]>(storedLinks, []))
   const [panel, setPanel] = useState<Panel>(() =>
-    !location.hash && new URLSearchParams(location.search).has('new') ? 'import' : null,
+    location.hash
+      ? null
+      : params.has('links')
+        ? 'links'
+        : params.has('new') || params.has('share')
+          ? 'import'
+          : null,
   )
   const [notice, setNotice] = useState('')
   const [session, setSession] = useState(0)
@@ -106,7 +117,12 @@ export function Studio() {
   }
   function open(b: Batch) {
     compare(undefined)
-    history.replaceState(null, '', location.pathname + (b.scope[0] === 'demo-set' ? '?demo=dj' : ''))
+    history.replaceState(
+      null,
+      '',
+      location.pathname +
+        (b.scope[0] === 'demo-set' ? '?demo=dj' : b.scope[0] === 'sample' ? '?demo=playlist' : ''),
+    )
     setHash('')
     setCurrent(b)
     setSession((s) => s + 1)
@@ -125,7 +141,10 @@ export function Studio() {
     invalidShareCaptured.current = true
     capture('share_open_failed', { result: 'validation' })
   }, [invalidShare])
-  const close = () => setPanel(null)
+  const close = () => {
+    if (!current && !location.hash) history.replaceState(null, '', location.pathname)
+    setPanel(null)
+  }
   function render(batch: Batch, shared?: SavedLink) {
     const saved = links.find((l) => l.id === shared?.id)
     const view: Batch =
@@ -133,6 +152,7 @@ export function Studio() {
         ? {
             ...batch,
             destination: comparison.destination,
+            destinationRole: comparison.destinationRole,
             scope: [comparison.scope[0], batch.scope[1], comparison.scope[2], comparison.scope[3]],
           }
         : batch
@@ -174,6 +194,7 @@ export function Studio() {
                     id: shared.id,
                     scope: b.scope,
                     destination: b.destination,
+                    destinationRole: b.destinationRole,
                   })
                 : open(b)
             }
@@ -185,6 +206,23 @@ export function Studio() {
   }
   function reset() {
     if (confirm('Forget all saved match choices in this browser?')) save({})
+  }
+  if (!link && !invalidShare && !current) {
+    if (params.has('duplicates')) return <Duplicates />
+    return (
+      <>
+        <MusicHome onLinks={() => setPanel('links')} />
+        {panel === 'links' && <Links links={links} update={update} close={close} />}
+        {panel === 'import' && (
+          <Import
+            intent={params.has('share') ? 'share' : 'compare'}
+            close={close}
+            open={open}
+            reset={reset}
+          />
+        )}
+      </>
+    )
   }
   return (
     <>
@@ -211,7 +249,7 @@ export function Studio() {
             Incomplete share link. Ask for the full address, including the part after #.
           </div>
         ) : (
-          render(current)
+          current && render(current)
         )}
         <footer>
           Preview only · No account changes
@@ -274,7 +312,13 @@ function Workspace({
   const [baseline] = useState(shared?.revision)
   const [original] = useState(batch.source)
   const delta = useMemo(() => summarizeChange(original, batch.source), [original, batch.source])
-  const detail = useRef<HTMLElement>(null)
+  const [mobileTrack, setMobileTrack] = useState<string | null>(null)
+  useEffect(() => {
+    const small = matchMedia('(max-width: 800px)')
+    const reset = () => setMobileTrack(null)
+    small.addEventListener('change', reset)
+    return () => small.removeEventListener('change', reset)
+  }, [])
   const rows = useMemo(() => plan(batch, choices), [batch, choices])
   const lastComparison = useRef<{ destination: Batch['destination']; revision?: number } | null>(null)
   const isSet = batch.scope[1] === 'DJ set'
@@ -332,7 +376,10 @@ function Workspace({
   const index = visible.slice(0, limit).includes(selected) ? selected : visible[0]
   const current = index !== undefined ? rows[index] : undefined
   const suggestion = isSet && index !== undefined ? suggest(rows, index) : null
+  const inspecting = !!current && current.key === mobileTrack
+  const title = comparing ? 'Review match' : 'Track details'
   function decide(choice: string | null) {
+    setMobileTrack(null)
     if (!current) return
     const next = { ...choices }
     if (choice === null) delete next[current.key]
@@ -365,11 +412,75 @@ function Workspace({
   }
   function pick(i: number) {
     select(i)
-    if (matchMedia('(max-width: 800px)').matches) detail.current?.scrollIntoView({ block: 'start' })
+    if (matchMedia('(max-width: 800px)').matches) setMobileTrack(rows[i]!.key)
   }
+  const detail = (
+    <aside hidden={!current} aria-label="Selected track">
+      {current && (
+        <>
+          <div className="line">
+            <h2>{title}</h2>
+            {comparing ? (
+              <span className={'status ' + current.state}>{label[current.state]}</span>
+            ) : (
+              current.song.time && <span>{current.song.time}</span>
+            )}
+          </div>
+          <div className="source">
+            <Cover track={current.song} size={60} />
+            <div>
+              <b>{current.song.title}</b>
+              <small>{current.song.artist}</small>
+              <small>{[current.song.album, facts(current.song)].filter(Boolean).join(' · ')}</small>
+            </div>
+          </div>
+          {suggestion && (
+            <p className="reason">
+              Fits <strong>{suggestion.playlist}</strong> with{' '}
+              {suggestion.neighbors.slice(0, 2).join(' and ')}.
+            </p>
+          )}
+          {comparing ? (
+            <Releases key={current.key} row={current} to={batch.scope[2]} decide={decide} />
+          ) : (
+            <Listen song={current.song} />
+          )}
+          {(!shared || comparing) && (
+            <div className="controls">
+              {current.remembered && (
+                <button className="text" onClick={() => decide(null)}>
+                  Reset choice
+                </button>
+              )}
+              {current.state !== 'skip' && (
+                <button className="text" onClick={() => decide('skip')}>
+                  Skip track
+                </button>
+              )}
+            </div>
+          )}
+          {!comparing && shared && (
+            <p className="reason">
+              {shared.mode === 'sync'
+                ? 'Follow to save this link and see new versions.'
+                : 'This snapshot stays the same.'}{' '}
+            </p>
+          )}
+        </>
+      )}
+    </aside>
+  )
   const latest = shared && Math.max(baseline ?? 0, saved?.revision ?? 0) < shared.revision
   return (
-    <>
+    <div className="reviewDesk">
+      {sample && (
+        <div className="sampleNotice">
+          <span>Demo · Sample tracks only</span>
+          <a href="/">
+            Use your own music <ArrowRight size={15} />
+          </a>
+        </div>
+      )}
       <div className="hero">
         <Sleeve set={isSet} />
         <div className="overview">
@@ -385,12 +496,12 @@ function Workspace({
             {shared && <> · {shared.mode === 'sync' ? 'Sync v' + shared.revision : 'Snapshot'}</>}
           </div>
           <p>
-            {sample ? 'Demo · ' : ''}
-            {rows.length} tracks
+            {rows.length} {rows.length === 1 ? 'track' : 'tracks'}
             {comparing && (
               <>
-                {' '}
-                · {counts.review ? counts.review + ' to review' : 'Review complete'} · {batch.scope[3]}
+                {' · '}
+                {counts.review ? counts.review + ' to review' : 'Review complete'}
+                {batch.scope[3] && ' · ' + batch.scope[3]}
               </>
             )}
             {shared ? ' · Expires ' + date(shared.expiresAt) : ''}
@@ -400,7 +511,7 @@ function Workspace({
           <div className="buttonRow">
             {!shared ? (
               <button
-                className="bare"
+                className="primary"
                 disabled={omitted.size === rows.length}
                 onClick={() => {
                   capture('share_started', {
@@ -432,7 +543,7 @@ function Workspace({
             ) : (
               <button className="export" onClick={exportFile}>
                 <Download />
-                {comparing ? 'Export plan' : 'Tracklist'}
+                {comparing ? 'Export plan' : 'Download list'}
               </button>
             )}
           </div>
@@ -489,7 +600,7 @@ function Workspace({
               <input
                 aria-label="Search tracks"
                 type="search"
-                placeholder="Search"
+                placeholder="Search tracks"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value)
@@ -532,63 +643,16 @@ function Workspace({
           )}
           {visible.length > limit && <button onClick={() => setLimit((n) => n + 100)}>Show more</button>}
         </section>
-        <aside ref={detail} hidden={!current} aria-label="Selected track">
-          {current && (
-            <>
-              <div className="line">
-                <h2>{comparing ? 'Release match' : 'Track details'}</h2>
-                {comparing ? (
-                  <span className={'status ' + current.state}>{label[current.state]}</span>
-                ) : (
-                  current.song.time && <span>{current.song.time}</span>
-                )}
-              </div>
-              <div className="source">
-                <Cover track={current.song} size={60} />
-                <div>
-                  <b>{current.song.title}</b>
-                  <small>{current.song.artist}</small>
-                  <small>{[current.song.album, facts(current.song)].filter(Boolean).join(' · ')}</small>
-                </div>
-              </div>
-              {suggestion && (
-                <p className="reason">
-                  Fits <strong>{suggestion.playlist}</strong> with{' '}
-                  {suggestion.neighbors.slice(0, 2).join(' and ')}.
-                </p>
-              )}
-              {comparing ? (
-                <Releases row={current} to={batch.scope[2]} decide={decide} />
-              ) : (
-                <Listen song={current.song} />
-              )}
-              {(!shared || comparing) && (
-                <div className="controls">
-                  {current.remembered && (
-                    <button className="text" onClick={() => decide(null)}>
-                      Reset choice
-                    </button>
-                  )}
-                  {current.state !== 'skip' && (
-                    <button className="text" onClick={() => decide('skip')}>
-                      Skip track
-                    </button>
-                  )}
-                </div>
-              )}
-              {!comparing && shared && (
-                <p className="reason">
-                  {shared.mode === 'sync'
-                    ? 'Follow to save this link and see new versions.'
-                    : 'This snapshot stays the same.'}{' '}
-                </p>
-              )}
-            </>
-          )}
-        </aside>
+        {inspecting ? (
+          <Modal title={title} close={() => setMobileTrack(null)}>
+            {detail}
+          </Modal>
+        ) : (
+          detail
+        )}
       </div>
       {sharing && <Share {...book} batch={batch} omitted={omitted} />}
-    </>
+    </div>
   )
 }
 
@@ -596,7 +660,7 @@ function Releases({ row, to, decide }: { row: Row; to: string; decide: (c: strin
   return (
     <>
       <p className="reason">{row.reason}.</p>
-      <h3>{to} releases</h3>
+      {row.candidates.length > 0 && <h3>Choose a release on {to}</h3>}
       {row.candidates.map(({ track: t, reasons }) => (
         <button
           key={t.id}
@@ -629,7 +693,7 @@ function Releases({ row, to, decide }: { row: Row; to: string; decide: (c: strin
       ))}
       {!row.candidates.length && <Listen song={row.song} />}
       <details>
-        <summary>Track IDs & ISRCs</summary>
+        <summary>Recording &amp; track IDs</summary>
         {[row.song, ...row.candidates.map((c) => c.track)].map((t, i) => (
           <p key={i}>
             {t.album}

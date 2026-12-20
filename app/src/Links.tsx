@@ -361,7 +361,7 @@ export function Received({
       <div className="empty">
         <h1>Link unavailable</h1>
         <p>This link may be incomplete, expired or revoked. Ask the sender for a fresh link.</p>
-        <a href={location.pathname}>Try the demo</a>
+        <a href="/studio?demo=playlist">Try the demo</a>
       </div>
     )
   if (!loaded)
