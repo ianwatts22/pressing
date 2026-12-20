@@ -1,0 +1,134 @@
+import { expect, it } from 'vitest'
+import { compilationReview } from './appleCleanup'
+import { duplicateReview } from './duplicateReview'
+import { parseTracks } from './import'
+import { planConsolidation } from './consolidate'
+import type { Track } from './types'
+
+// Synthetic, labeled by expected review outcome before calculating either score.
+const artist: Track = {
+  id: '101',
+  title: 'Aurora',
+  artist: 'Jade',
+  album: 'Polar',
+  albumArtist: 'Jade',
+  isrc: 'ZZABC2600001',
+  explicit: true,
+  available: true,
+  seconds: 225,
+  version: '',
+  compilation: false,
+  library: true,
+  inPlaylist: false,
+  playlists: [],
+  time: '',
+}
+const hits: Track = {
+  ...artist,
+  id: '100',
+  album: 'Festival 2019',
+  albumArtist: 'Various Artists',
+  compilation: true,
+}
+
+type Case = [string, Partial<Track>, Partial<Track>]
+const exact: Case[] = [
+  ['Album', {}, {}],
+  ['Deluxe', {}, { album: 'Polar (Deluxe Version)' }],
+  ['Non-explicit', { explicit: false }, { explicit: false }],
+  ['Single', {}, { album: 'Aurora - Single', isSingle: true }],
+]
+const review: Case[] = [
+  ['Unknown on both', { explicit: null }, { explicit: null }],
+  ['One unknown album rating', {}, { explicit: null }],
+  ['One unknown compilation rating', { explicit: null }, {}],
+  ['Unrated to clean', { explicit: null }, { explicit: false }],
+  ['Unrated to deluxe', { explicit: null }, { album: 'Polar (Expanded Version)', explicit: null }],
+  ['Unrated duration rounding', { explicit: null }, { explicit: null, seconds: 225.65 }],
+  [
+    'Unrated credit punctuation',
+    { artist: 'Jade feat. Earth', explicit: null },
+    { title: 'Aurora (feat. Earth)', explicit: null },
+  ],
+  ['Unrated single', { explicit: null }, { album: 'Aurora - Single', isSingle: true, explicit: null }],
+]
+const reject: Case[] = [
+  ['Known clean vs explicit', {}, { explicit: false }],
+  ['Instrumental', { explicit: null }, { title: 'Aurora (Instrumental)' }],
+  ['Wrong artist', { explicit: null }, { artist: 'Another', albumArtist: 'Another' }],
+  ['Different song', { explicit: null }, { title: 'Auroras' }],
+  ['Edited version', { explicit: null }, { version: 'Radio Edit' }],
+  ['Remix hiding on album', { explicit: null }, { album: 'Polar Remix' }],
+  ['Unplayable source', { explicit: null, available: false }, {}],
+  ['Unplayable target', { explicit: null }, { available: false }],
+  ['Longer track', { explicit: null }, { seconds: 227 }],
+  ['Unverified duration', { explicit: null }, { seconds: null }],
+  ['No recording code', { explicit: null }, { isrc: '' }],
+  ['Another recording', { explicit: null }, { isrc: 'ZZABC2600002' }],
+  ['Repeated reference', { explicit: null }, { id: hits.id }],
+  ['Wrong feature', { title: 'Aurora (feat. Earth)', explicit: null }, { artist: 'Jade feat. Air' }],
+  ['Missing co-lead', { artist: 'Jade;Earth', explicit: null }, {}],
+  ['Live take', { explicit: null }, { title: 'Aurora (Live)' }],
+  ['Re-recorded master', { explicit: null }, { album: 'Polar Remastered' }],
+  ['Missing album', { explicit: null }, { album: '' }],
+]
+
+it('recovers 8 reviewable pairs over 4 strict matches without accepting any of 18 hard negatives', () => {
+  const result = { confirmed: 0, suggested: 0, rejected: 0 }
+  for (const [expected, fixtures] of [
+    ['exact', exact],
+    ['review', review],
+    ['reject', reject],
+  ] as const) {
+    for (const [label, from, to] of fixtures) {
+      const source = { ...hits, ...from }
+      const target = { ...artist, ...to }
+      const [row] = compilationReview([source], [], '', [target])
+      const [local] = duplicateReview([source, target])
+      expect(row!.target?.id ?? null, label).toBe(expected === 'exact' ? target.id : null)
+      expect(row!.reviewTarget?.id ?? null, label).toBe(expected === 'review' ? target.id : null)
+      expect(local?.tier ?? 'reject', label).toBe(expected)
+      if (row!.target) result.confirmed++
+      else if (row!.reviewTarget) result.suggested++
+      else result.rejected++
+      if (expected === 'review')
+        expect(
+          planConsolidation([source, target], target.id, [], true, false, true).replaceIds,
+          label,
+        ).toEqual([])
+    }
+  }
+  expect(result).toEqual({ confirmed: 4, suggested: 8, rejected: 18 })
+})
+it('does not use missing ratings or midpoint durations to bridge contradictory tracks', () => {
+  const source = { ...hits, explicit: null }
+  for (const patch of [{ explicit: false }, { album: 'Elsewhere' }]) {
+    const other = { ...artist, ...patch, id: '102' }
+    expect(duplicateReview([source, artist, other])).toEqual([])
+    expect(compilationReview([source, artist, other], [], '')[0]!.reviewTarget).toBeNull()
+  }
+  expect(
+    duplicateReview([{ ...source, seconds: 224 }, artist, { ...source, seconds: 226, id: '103' }]),
+  ).toEqual([])
+})
+it('prioritizes an owned artist release for review and leaves the target blank', () => {
+  const source = { ...hits, explicit: null }
+  expect(
+    compilationReview([source, artist], [], '', [{ ...artist, id: '102', album: 'Polar (Deluxe)' }])[0],
+  ).toMatchObject({
+    target: null,
+    reviewOrigin: 'saved',
+    reviewTarget: artist,
+    status: 'unknownRating',
+  })
+})
+it('surfaces identical text entries as review only, with no title-only guess for remixes', () => {
+  const rows = duplicateReview(parseTracks('Jade - Aurora\nJade - Aurora (Remix)\nJade - Aurora'))
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ tier: 'review', others: [{ id: 'local-row-3' }] })
+})
+it('only shows identical playlist repeats in the file review, never as library consolidations', () => {
+  expect(duplicateReview([artist, artist])).toMatchObject([{ tier: 'review', others: [artist] }])
+  expect(duplicateReview([artist, artist], false)).toEqual([])
+  expect(duplicateReview([artist, { ...artist, explicit: false }])).toEqual([])
+})

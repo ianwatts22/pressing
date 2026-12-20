@@ -47,12 +47,12 @@ it('holds conflicting codes, editions, ratings, runtimes and artist albums', () 
       .status,
   ).toBe('ambiguous')
 })
-it('reads Apple only, uses catalog batches without user credentials, and reports a missing artist release', async () => {
+it.each(['explicit', undefined])('isolates %s ratings in Apple catalog reads', async (contentRating) => {
   const a = {
     name: album.title,
     artistName: album.artist,
     durationInMillis: 227000,
-    contentRating: 'explicit',
+    contentRating,
   }
   const song = {
     type: 'library-songs',
@@ -73,13 +73,19 @@ it('reads Apple only, uses catalog batches without user credentials, and reports
     if (url.pathname.endsWith('/playlists'))
       return Response.json({
         data: [
-          { id: list.id, attributes: { name: list.name }, relationships: { tracks: { meta: { total: 3 } } } },
+          {
+            id: list.id,
+            attributes: { name: list.name },
+            relationships: { tracks: { meta: { total: 3 } } },
+          },
         ],
       })
     if (url.pathname.endsWith('/storefront')) return Response.json({ data: [{ id: 'us' }] })
     if (url.pathname.includes('/catalog/')) {
       expect(new Headers(options.headers).has('Music-User-Token')).toBe(false)
-      return Response.json({ data: url.searchParams.has('ids') ? [catalog(compilation)] : [catalog(album)] })
+      return Response.json({
+        data: url.searchParams.has('ids') ? [catalog(compilation)] : [catalog(album)],
+      })
     }
     return Response.json({
       data: url.pathname.endsWith('/tracks') ? [song, { type: 'music-videos' }] : [song],
@@ -94,8 +100,17 @@ it('reads Apple only, uses catalog batches without user credentials, and reports
     playlistSkips: 1,
     impact: null,
     transferEntries: 1,
-    catalogMatches: 1,
-    details: [{ fromId: '101', toId: '102', status: 'catalog' }],
+    catalogMatches: contentRating ? 1 : 0,
+    reviewCatalog: contentRating ? 0 : 1,
+    transferredReviewCatalog: contentRating ? 0 : 1,
+    details: [
+      {
+        fromId: '101',
+        toId: contentRating ? '102' : null,
+        reviewToId: contentRating ? null : '102',
+        status: contentRating ? 'catalog' : 'unknownRating',
+      },
+    ],
   })
   expect(
     calls.mock.calls.every(
