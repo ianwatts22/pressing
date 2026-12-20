@@ -1,0 +1,95 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { auditApple, compilationReview } from './appleCleanup'
+import { demo } from './sample'
+
+const album = { ...demo().source[0]!, library: true, id: '102', albumArtist: 'T-Pain' }
+const compilation = {
+  ...album,
+  id: '101',
+  libraryId: 'i.a',
+  album: 'Summer',
+  compilation: true,
+  albumArtist: 'Various Artists',
+}
+const list = {
+  id: 'p.t',
+  name: 'transfer',
+  tracks: [compilation, album, compilation],
+  skipped: 1,
+  skippedPositions: [2],
+}
+afterEach(() => vi.unstubAllGlobals())
+
+it('prioritizes a saved artist copy and preserves repeats and unreadable slots', () => {
+  const [row] = compilationReview(
+    [album, compilation],
+    [list, { ...list, id: 'p.y', tracks: [{ ...compilation, id: 'i.a' }] }],
+    'p.t',
+    [{ ...album, id: '104', album: 'Another' }],
+  )
+  expect(row).toMatchObject({ status: 'saved', target: album, transfer: true })
+  expect([...row!.refs.get('p.t')!]).toEqual([1, 4])
+  expect([...row!.refs.get('p.y')!]).toEqual([1])
+  expect(compilationReview([{ ...album, compilation: true }], [], 'p.t')).toEqual([])
+})
+it('holds conflicting codes, editions, ratings, runtimes and artist albums', () => {
+  for (const patch of [
+    { isrc: '' },
+    { explicit: false },
+    { seconds: album.seconds! + 3 },
+    { title: album.title + ' (Remix)' },
+    { albumArtist: '' },
+    { available: false },
+  ])
+    expect(compilationReview([compilation], [], 'p.t', [{ ...album, ...patch }])[0]!.target).toBeNull()
+  expect(
+    compilationReview([compilation], [], 'p.t', [album, { ...album, id: '103', album: 'Another' }])[0]!
+      .status,
+  ).toBe('ambiguous')
+})
+it('reads Apple only, uses catalog batches without user credentials, and reports a missing artist release', async () => {
+  const a = {
+    name: album.title,
+    artistName: album.artist,
+    durationInMillis: 227000,
+    contentRating: 'explicit',
+  }
+  const song = {
+    type: 'library-songs',
+    id: 'i.a',
+    attributes: { ...a, albumName: 'Summer', playParams: { id: 'i.a', catalogId: '101' } },
+  }
+  function catalog(t: typeof album) {
+    return {
+      type: 'songs',
+      id: t.id,
+      attributes: { ...a, albumName: t.album, playParams: { id: t.id }, isrc: t.isrc },
+      relationships: {
+        albums: { data: [{ attributes: { artistName: t.albumArtist, isCompilation: t.compilation } }] },
+      },
+    }
+  }
+  const calls = vi.fn(async (url: URL, options: RequestInit) => {
+    if (url.pathname.endsWith('/playlists'))
+      return Response.json({ data: [{ id: list.id, attributes: { name: list.name } }] })
+    if (url.pathname.endsWith('/storefront')) return Response.json({ data: [{ id: 'us' }] })
+    if (url.pathname.includes('/catalog/')) {
+      expect(new Headers(options.headers).has('Music-User-Token')).toBe(false)
+      return Response.json({ data: url.searchParams.has('ids') ? [catalog(compilation)] : [catalog(album)] })
+    }
+    return Response.json({ data: [song] })
+  })
+  vi.stubGlobal('fetch', calls)
+  const report = await auditApple('dev', 'user', 'Transfer', new AbortController().signal, 10)
+  expect(report).toMatchObject({
+    library: 1,
+    transferEntries: 1,
+    catalogMatches: 1,
+    details: [{ fromId: '101', toId: '102', status: 'catalog' }],
+  })
+  expect(
+    calls.mock.calls.every(
+      ([url, options]) => url.hostname === 'api.music.apple.com' && (options.method ?? 'GET') === 'GET',
+    ),
+  ).toBe(true)
+})

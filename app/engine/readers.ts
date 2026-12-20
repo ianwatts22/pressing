@@ -711,3 +711,24 @@ export async function enrichSharedTracks(
   const missing = await enrichApple(tracks, developer, auth(developer), session, () => {})
   if (missing) throw Error('Missing Apple metadata')
 }
+
+// Batch recording lookups for a read-only review. Only keep complete album credits.
+export async function appleReleases(keys: string[], developer: string, session: ReadSession) {
+  if (!keys.length) return []
+  const market = await session.storefront
+  if (!market) throw Error('Read the Apple library before looking up artist releases.')
+  const tracks: Track[] = []
+  for (let i = 0; i < keys.length; i += 20) {
+    const batch = keys.slice(i, i + 20)
+    const url = new URL(apple + 'catalog/' + market + '/songs')
+    url.searchParams.set('filter[isrc]', batch.join(','))
+    url.searchParams.set('include', 'albums')
+    for await (const { rows } of pages(url.href, auth(developer), session)) {
+      for (const row of rows) {
+        const t = catalogTrack(row)
+        if (t && batch.includes(code(t)) && albumCredit(t)) tracks.push(t)
+      }
+    }
+  }
+  return tracks
+}
