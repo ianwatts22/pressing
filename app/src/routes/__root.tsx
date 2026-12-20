@@ -13,7 +13,7 @@ function AnalyticsPage() {
         ? 'shared'
         : new URLSearchParams(window.location.search).has('new')
           ? 'new'
-          : new URLSearchParams(window.location.search).get('demo') === 'dj'
+          : new URLSearchParams(window.location.search).has('demo')
             ? 'demo'
             : 'direct'
       capture('studio_opened', { origin })

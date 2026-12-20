@@ -56,6 +56,7 @@ export function Studio() {
   const [hash, setHash] = useState(location.hash)
   const [comparison, compare] = useState<{
     id: string
+    destinationRole: Batch['destinationRole']
     destination: Batch['destination']
     scope: Batch['scope']
   }>()
@@ -151,6 +152,7 @@ export function Studio() {
         ? {
             ...batch,
             destination: comparison.destination,
+            destinationRole: comparison.destinationRole,
             scope: [comparison.scope[0], batch.scope[1], comparison.scope[2], comparison.scope[3]],
           }
         : batch
@@ -192,6 +194,7 @@ export function Studio() {
                     id: shared.id,
                     scope: b.scope,
                     destination: b.destination,
+                    destinationRole: b.destinationRole,
                   })
                 : open(b)
             }
@@ -657,7 +660,7 @@ function Releases({ row, to, decide }: { row: Row; to: string; decide: (c: strin
   return (
     <>
       <p className="reason">{row.reason}.</p>
-      <h3>{row.candidates.length ? `Choose a release on ${to}` : 'Search for this track'}</h3>
+      {row.candidates.length > 0 && <h3>Choose a release on {to}</h3>}
       {row.candidates.map(({ track: t, reasons }) => (
         <button
           key={t.id}

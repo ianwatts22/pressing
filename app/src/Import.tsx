@@ -20,6 +20,7 @@ export function Import({
   const [error, setError] = useState('')
   const [hasDestination, setHasDestination] = useState(false)
   const comparing = intent === 'compare'
+  const defaultRole = current?.destinationRole ?? (comparing ? 'playlist' : 'library')
   const [paste, setPaste] = useState(!comparing)
   const [busy, setBusy] = useState(false)
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -47,13 +48,15 @@ export function Import({
         throw Error('Use at most 10,000 tracks per playlist.')
       }
       let destination: Batch['destination'] = []
+      const mode = str('role')
+      const destinationRole = mode === 'playlist' || mode === 'catalog' ? mode : 'library'
       if (target?.size) {
         failure = 'decode'
         const decoded = await decodeFile(target)
         failure = 'validation'
-        const role = str('role') || 'library'
-        destination = parseTracks(decoded, role === 'catalog' ? 'catalog' : 'library')
-        if (role === 'playlist') destination = destination.map((track) => ({ ...track, inPlaylist: true }))
+        destination = parseTracks(decoded, destinationRole === 'catalog' ? 'catalog' : 'library')
+        if (destinationRole === 'playlist')
+          destination = destination.map((track) => ({ ...track, inPlaylist: true }))
       }
       const name =
         current?.name ?? (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
@@ -61,6 +64,7 @@ export function Import({
         name,
         source,
         destination,
+        destinationRole,
         scope: [
           current?.scope[0].startsWith('received/')
             ? current.scope[0]
@@ -90,7 +94,9 @@ export function Import({
     <Modal
       title={
         current
-          ? 'Compare with my library'
+          ? current.destination.length
+            ? 'Change destination'
+            : 'Compare with my library'
           : intent === 'share'
             ? 'Share a tracklist'
             : intent === 'compare'
@@ -137,7 +143,11 @@ export function Import({
         )}
         {intent !== 'share' && (
           <label>
-            {comparing ? 'Second playlist' : current ? 'Library file' : 'Compare with a library (optional)'}
+            {comparing
+              ? 'Second playlist'
+              : current
+                ? 'Destination file'
+                : 'Compare with a library (optional)'}
             <input
               type="file"
               onChange={(e) => setHasDestination(!!e.target.files?.length)}
@@ -204,7 +214,7 @@ export function Import({
               )}
               <label>
                 Compare against
-                <select name="role" defaultValue={comparing ? 'playlist' : 'library'}>
+                <select name="role" defaultValue={defaultRole}>
                   <option value="playlist">One playlist</option>
                   <option value="library">All saved songs</option>
                   <option value="catalog">Catalog with library and inPlaylist fields</option>
@@ -212,13 +222,22 @@ export function Import({
               </label>
               <label>
                 Storefront
-                <input name="market" pattern="[a-zA-Z]{2}" defaultValue="US" maxLength={2} />
+                <input
+                  name="market"
+                  pattern="[a-zA-Z]{2}"
+                  defaultValue={current?.scope[3] || 'US'}
+                  maxLength={2}
+                />
               </label>
             </>
           )}
           <label>
             Local profile
-            <input name="profile" maxLength={60} defaultValue="Personal" />
+            <input
+              name="profile"
+              maxLength={60}
+              defaultValue={current?.scope[0].startsWith('local/') ? current.scope[0].slice(6) : 'Personal'}
+            />
           </label>
           <button type="button" className="text" onClick={reset}>
             Forget all match choices

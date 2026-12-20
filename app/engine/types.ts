@@ -22,7 +22,13 @@ export type Track = {
 }
 
 export type Scope = [profile: string, from: string, to: string, storefront: string]
-export type Batch = { name: string; scope: Scope; source: Track[]; destination: Track[] }
+export type Batch = {
+  destinationRole?: 'library' | 'catalog' | 'playlist'
+  name: string
+  scope: Scope
+  source: Track[]
+  destination: Track[]
+}
 export type Candidate = {
   track: Track
   reasons: string[]

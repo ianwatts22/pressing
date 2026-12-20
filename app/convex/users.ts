@@ -37,6 +37,7 @@ const status = v.array(
     twoWay: v.boolean(),
     cadence: v.string(),
     checked: v.number(),
+    checkingUntil: v.optional(v.number()),
     state: v.string(),
     held: v.number(),
   }),
@@ -46,24 +47,28 @@ async function summary(ctx: QueryCtx, token: string) {
   const links = (await account(ctx, token))?.syncs
   if (!links) return []
   const [daily, pair] = await Promise.all([ctx.db.get(links.daily), ctx.db.get(links.pair)])
-  const now = Date.now()
   const rows = []
   if (daily)
     rows.push({
       name: daily.name,
       twoWay: false,
       cadence: daily.enabled ? 'daily' : 'paused',
-      checked: daily.checkedAt,
-      state: daily.runningUntil > now ? 'checking' : daily.runningUntil ? 'interrupted' : daily.outcome,
+      checked: daily.outcome === 'connected' ? 0 : daily.checkedAt,
+      checkingUntil: daily.runningUntil || undefined,
+      state: daily.pending ? 'unconfirmed' : daily.runningUntil ? 'interrupted' : daily.outcome,
       held: daily.held,
     })
   if (pair)
     rows.push({
       name: links.pairName,
       twoWay: true,
-      cadence: pair.cadence,
+      cadence:
+        ['changed', 'reconnect'].includes(pair.phase) || (pair.phase === 'pending' && !pair.until)
+          ? 'paused'
+          : pair.cadence,
       checked: pair.checked,
-      state: pair.until > now ? 'checking' : pair.phase === 'checking' ? 'interrupted' : pair.phase,
+      checkingUntil: pair.until || undefined,
+      state: pair.phase === 'checking' ? 'interrupted' : pair.phase,
       held: pair.held,
     })
   return rows
@@ -93,7 +98,11 @@ export const linkPersonalSyncs = internalMutation({
     const pair = await ctx.db.get(args.pair)
     if (!daily || daily.target !== args.dailyTarget || !pair || !args.pairName.trim())
       throw Error('Check the sync targets')
-    if (viewer.syncs && (viewer.syncs.daily !== daily._id || viewer.syncs.pair !== args.pair))
+    if (
+      viewer.syncs &&
+      ((viewer.syncs.daily !== daily._id && (await ctx.db.get(viewer.syncs.daily))) ||
+        (viewer.syncs.pair !== args.pair && (await ctx.db.get(viewer.syncs.pair))))
+    )
       throw Error('Different syncs already linked')
     await ctx.db.patch(viewer._id, {
       syncs: { daily: daily._id, pair: args.pair, pairName: args.pairName.trim() },

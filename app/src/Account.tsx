@@ -48,6 +48,18 @@ const states: Record<string, string> = {
   unconfirmed: 'Check recent additions',
   batch: 'More tracks to check',
   preview: 'Preview ready',
+  stale: 'Playlist has changed',
+  failed: 'Check failed',
+}
+
+function CheckState({ state, checkingUntil }: { state: string; checkingUntil?: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!checkingUntil || checkingUntil <= now) return
+    const timeout = window.setTimeout(() => setNow(Date.now()), Math.max(0, checkingUntil - Date.now()) + 20)
+    return () => clearTimeout(timeout)
+  }, [checkingUntil, now])
+  return <>{checkingUntil && checkingUntil > now ? states.checking : (states[state] ?? 'Check incomplete')}</>
 }
 
 function Syncs() {
@@ -63,7 +75,7 @@ function Syncs() {
     <>
       <section className="syncList" aria-label="Playlist syncs">
         <h2>Playlist syncs</h2>
-        {rows.map(({ name, twoWay, cadence, checked, state, held }, i) => {
+        {rows.map(({ name, twoWay, cadence, checked, state, held, checkingUntil }, i) => {
           const Direction = twoWay ? ArrowRightLeft : ArrowRight
           return (
             <article key={i}>
@@ -77,12 +89,12 @@ function Syncs() {
                 <ServiceName name="Spotify" />
               </div>
               <p>
-                {states[state] ?? 'Check incomplete'}
+                <CheckState state={state} checkingUntil={checkingUntil} />
                 {held > 0 && <strong> · {held} held back</strong>}
               </p>
               {checked > 0 && (
                 <small>
-                  Last check{' '}
+                  {twoWay ? 'Last successful check' : 'Last check'}{' '}
                   {new Date(checked).toLocaleString(undefined, {
                     month: 'short',
                     day: 'numeric',
@@ -118,8 +130,6 @@ function Profile() {
     )
   }, [ensure])
 
-  if (status === 'failed') return <Retry />
-  if (status === 'pending') return <Pending />
   return (
     <MusicHome
       profile={
@@ -129,7 +139,7 @@ function Profile() {
         </>
       }
     >
-      <Syncs />
+      {status === 'failed' ? <Retry /> : status === 'pending' ? <Pending /> : <Syncs />}
     </MusicHome>
   )
 }

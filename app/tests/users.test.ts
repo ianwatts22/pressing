@@ -78,7 +78,7 @@ it('exposes only job status to the linked account and drops disconnected jobs', 
         name: 'dial',
         cadence: 'daily',
         twoWay: false,
-        checked: expect.any(Number),
+        checked: 0,
         state: 'connected',
         held: 0,
       },
@@ -86,8 +86,19 @@ it('exposes only job status to the linked account and drops disconnected jobs', 
     ])
     expect(await viewer.query(api.users.syncStatus)).toEqual(result)
     for (const client of [other, foreign, t]) expect(await client.query(api.users.syncStatus)).toEqual([])
+    const replacement = await t.run(async (ctx) => {
+      const row = (await ctx.db.get(pair))!
+      const { _id, _creationTime, ...data } = row
+      return ctx.db.insert('playlistPairs', { ...data, phase: 'reconnect' })
+    })
+    const relink = { ...args, pair: replacement }
+    await expect(t.mutation(internal.users.linkPersonalSyncs, relink)).rejects.toThrow('Different syncs')
     await t.run((ctx) => ctx.db.delete(pair))
     expect(await viewer.query(api.users.syncStatus)).toEqual([result[0]])
+    expect((await t.mutation(internal.users.linkPersonalSyncs, relink))[1]).toMatchObject({
+      cadence: 'paused',
+      state: 'reconnect',
+    })
   } finally {
     vi.unstubAllEnvs()
   }
