@@ -209,3 +209,11 @@ export const finish = internalMutation({
     })
   },
 })
+
+export const forAppleAudit = internalQuery({
+  args: { id },
+  handler: async (ctx, { id }) => {
+    const row = await ctx.db.get(id)
+    return row ? { apple: row.apple, spotify: row.spotify, grant: row.grant } : null
+  },
+})

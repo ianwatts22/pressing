@@ -9,6 +9,7 @@ import { anchorFor, applyPair, pairDiff, WriteDeclined } from '../engine/pairSyn
 import { seal, unseal } from '../engine/privateGrant'
 import { governSearch, pauseSearch } from '../engine/searchGate'
 import { retryDelay } from '../engine/operations'
+import { auditApple } from '../engine/appleCleanup'
 import { signDeveloperToken } from './musicKit'
 
 const grantSchema = z.object({
@@ -144,5 +145,29 @@ export const run = internalAction({
     )
     await ctx.runMutation(internal.pairs.finish, { ...ticket, ...result, phase })
     return null
+  },
+})
+
+// Operator-only, one-off inspection of a personal connection. Never scheduled by sync.
+export const appleCleanup = internalAction({
+  args: { id: v.id('playlistPairs'), transferName: v.string(), detailLimit: v.optional(v.number()) },
+  handler: async (
+    ctx,
+    { id, transferName, detailLimit = 0 },
+  ): Promise<Awaited<ReturnType<typeof auditApple>>> => {
+    if (!Number.isInteger(detailLimit) || detailLimit < 0 || detailLimit > 1000)
+      throw Error('Invalid review size')
+    const row = await ctx.runQuery(internal.pairs.forAppleAudit, { id })
+    if (!row) throw Error('No active connection')
+    const grant = grantSchema.parse(unseal(row.grant))
+    if (grant.binding.apple !== row.apple || grant.binding.spotify !== row.spotify)
+      throw Error('Connection changed')
+    return auditApple(
+      signDeveloperToken(false),
+      grant.user,
+      transferName,
+      AbortSignal.timeout(510000),
+      detailLimit,
+    )
   },
 })

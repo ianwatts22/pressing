@@ -155,3 +155,11 @@ Clerk handles sign-up, sign-in and account management. Convex stores only the ve
 For a production origin ending in `.vercel.app`, configure Clerk’s proxy URL as the exact app origin followed by `/__clerk`. Set `CLERK_SECRET_KEY` as a sensitive production variable on Vercel only. The server function forwards same-host requests with Clerk's SDK. Leave the secret out of all Vite variables and preview builds.
 
 After deployment, verify the proxy in Clerk and compare the issuer in the proxy’s `/.well-known/openid-configuration` to the Convex issuer. Test sign-in at [Account](https://passtheset.vercel.app/account). Configure OAuth credentials separately for each production social connection.
+
+### Private Apple Music cleanup review
+
+For an authorized personal audit, select the existing pair ID from `pairs:list` and run
+`pnpm exec convex run --prod pairRunner:appleCleanup '{"id":"PAIR_ID","transferName":"liked (transfer)"}'`.
+This internal action only reads Apple Music. It checks all saved songs and playlist positions, including repeated entries. It never runs on the daily schedule. No additional music data is written to Convex. Keep the optional `detailLimit` (0–1000) at zero unless the owner requested a private review.
+
+The strict duplicate summary is unavailable if playlist coverage is incomplete. The separate compilation review looks for Various Artists album credits, prioritizes entries seen in the named transfer playlist and checks saved releases before looking up at most 500 missing recording codes. A matching code alone is insufficient. Unknown ratings and suggested catalog releases always need review. Membership in the transfer playlist does not prove origin. Neither list authorizes deletion. Apple Music library removal can remove entries from playlists on every synced device.
