@@ -89,7 +89,7 @@ it('exposes only job status to the linked account and drops disconnected jobs', 
     const replacement = await t.run(async (ctx) => {
       const row = (await ctx.db.get(pair))!
       const { _id, _creationTime, ...data } = row
-      return ctx.db.insert('playlistPairs', { ...data, phase: 'reconnect' })
+      return ctx.db.insert('playlistPairs', { ...data, phase: 'reconnect', due: Number.MAX_SAFE_INTEGER })
     })
     const relink = { ...args, pair: replacement }
     await expect(t.mutation(internal.users.linkPersonalSyncs, relink)).rejects.toThrow('Different syncs')
@@ -99,6 +99,19 @@ it('exposes only job status to the linked account and drops disconnected jobs', 
       cadence: 'paused',
       state: 'reconnect',
     })
+    await t.mutation(internal.pairs.control, { id: replacement, command: 'daily' })
+    expect((await viewer.query(api.users.syncStatus))[1]?.cadence).toBe('daily')
+    await t.run(async (ctx) => {
+      await ctx.db.patch(replacement, { phase: 'pending', due: Number.MAX_SAFE_INTEGER, until: 123 })
+      const daily = await ctx.db.query('dailySync').unique()
+      await ctx.db.patch(daily!._id, {
+        checkedAt: 123,
+        recentRuns: [{ at: 123, mode: 'daily', requests: [], incidents: [], outcome: 'unchanged' }],
+      })
+    })
+    const [renewed, expired] = await viewer.query(api.users.syncStatus)
+    expect(renewed?.checked).toBe(123)
+    expect(expired).toMatchObject({ cadence: 'paused', state: 'pending', checkingUntil: 123 })
   } finally {
     vi.unstubAllEnvs()
   }

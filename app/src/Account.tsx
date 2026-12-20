@@ -3,6 +3,7 @@ import { ClerkProvider, SignIn, SignUp, UserButton, useAuth, useUser } from '@cl
 import { ConvexProviderWithClerk } from 'convex/react-clerk'
 import { ConvexReactClient, useConvexAuth, useMutation, useQuery } from 'convex/react'
 import { MusicHome } from './MusicHome'
+import type { FunctionReturnType } from 'convex/server'
 import { api } from '../convex/_generated/api'
 import { ArrowRight, ArrowRightLeft } from 'lucide-react'
 import { Brand, ServiceName } from './parts'
@@ -52,14 +53,46 @@ const states: Record<string, string> = {
   failed: 'Check failed',
 }
 
-function CheckState({ state, checkingUntil }: { state: string; checkingUntil?: number }) {
+type SyncRow = FunctionReturnType<typeof api.users.syncStatus>[number]
+
+function SyncCard({ row }: { row: SyncRow }) {
+  const { name, twoWay, cadence, checked, state, held, checkingUntil } = row
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!checkingUntil || checkingUntil <= now) return
     const timeout = window.setTimeout(() => setNow(Date.now()), Math.max(0, checkingUntil - Date.now()) + 20)
     return () => clearTimeout(timeout)
   }, [checkingUntil, now])
-  return <>{checkingUntil && checkingUntil > now ? states.checking : (states[state] ?? 'Check incomplete')}</>
+  const checking = !!checkingUntil && checkingUntil > now
+  const Direction = twoWay ? ArrowRightLeft : ArrowRight
+  return (
+    <article>
+      <div className="syncTitle">
+        <h3>{name}</h3>
+        <span>{checking ? 'Checking' : cadence}</span>
+      </div>
+      <div className="syncRoute">
+        <ServiceName name="Apple Music" />
+        <Direction size={16} aria-label={twoWay ? 'both ways' : 'to'} />
+        <ServiceName name="Spotify" />
+      </div>
+      <p>
+        {checking ? states.checking : (states[state] ?? 'Check incomplete')}
+        {held > 0 && <strong> · {held} held back</strong>}
+      </p>
+      {checked > 0 && (
+        <small>
+          {twoWay ? 'Last successful check' : 'Last check'}{' '}
+          {new Date(checked).toLocaleString(undefined, {
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+          })}
+        </small>
+      )}
+    </article>
+  )
 }
 
 function Syncs() {
@@ -75,37 +108,9 @@ function Syncs() {
     <>
       <section className="syncList" aria-label="Playlist syncs">
         <h2>Playlist syncs</h2>
-        {rows.map(({ name, twoWay, cadence, checked, state, held, checkingUntil }, i) => {
-          const Direction = twoWay ? ArrowRightLeft : ArrowRight
-          return (
-            <article key={i}>
-              <div className="syncTitle">
-                <h3>{name}</h3>
-                <span>{cadence}</span>
-              </div>
-              <div className="syncRoute">
-                <ServiceName name="Apple Music" />
-                <Direction size={16} aria-label={twoWay ? 'both ways' : 'to'} />
-                <ServiceName name="Spotify" />
-              </div>
-              <p>
-                <CheckState state={state} checkingUntil={checkingUntil} />
-                {held > 0 && <strong> · {held} held back</strong>}
-              </p>
-              {checked > 0 && (
-                <small>
-                  {twoWay ? 'Last successful check' : 'Last check'}{' '}
-                  {new Date(checked).toLocaleString(undefined, {
-                    month: 'short',
-                    day: 'numeric',
-                    hour: 'numeric',
-                    minute: '2-digit',
-                  })}
-                </small>
-              )}
-            </article>
-          )
-        })}
+        {rows.map((row) => (
+          <SyncCard key={row.twoWay ? 'pair' : 'daily'} row={row} />
+        ))}
         <details>
           <summary>How these syncs work</summary>
           <p>

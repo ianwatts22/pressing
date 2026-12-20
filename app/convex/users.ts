@@ -53,7 +53,8 @@ async function summary(ctx: QueryCtx, token: string) {
       name: daily.name,
       twoWay: false,
       cadence: daily.enabled ? 'daily' : 'paused',
-      checked: daily.outcome === 'connected' ? 0 : daily.checkedAt,
+      checked:
+        daily.outcome === 'connected' && !daily.recentRuns?.length && !daily.coverage ? 0 : daily.checkedAt,
       checkingUntil: daily.runningUntil || undefined,
       state: daily.pending ? 'unconfirmed' : daily.runningUntil ? 'interrupted' : daily.outcome,
       held: daily.held,
@@ -62,10 +63,7 @@ async function summary(ctx: QueryCtx, token: string) {
     rows.push({
       name: links.pairName,
       twoWay: true,
-      cadence:
-        ['changed', 'reconnect'].includes(pair.phase) || (pair.phase === 'pending' && !pair.until)
-          ? 'paused'
-          : pair.cadence,
+      cadence: pair.cadence !== 'manual' && pair.due === Number.MAX_SAFE_INTEGER ? 'paused' : pair.cadence,
       checked: pair.checked,
       checkingUntil: pair.until || undefined,
       state: pair.phase === 'checking' ? 'interrupted' : pair.phase,
