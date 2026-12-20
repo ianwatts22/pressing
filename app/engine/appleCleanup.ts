@@ -100,7 +100,20 @@ export function compilationReview(
         target || ambiguous || reviewSaved.length
           ? reviewSaved
           : found.filter((t) => possibleArtistRelease(source, t))
-      const reviewTarget = uniqueRelease(source, reviewOptions, repeated).target
+      const proposal = uniqueRelease(source, reviewOptions, repeated)
+      // An unrated copy must not connect known edits or incompatible runtimes.
+      const evidence = [...owned, ...found].filter(
+        (t) =>
+          t.available &&
+          t.seconds &&
+          songCredits(t).artist === songCredits(source).artist &&
+          songCredits(t).title === songCredits(source).title,
+      )
+      const durations = evidence.map((t) => t.seconds!)
+      const ratings = new Set(evidence.map((t) => t.explicit).filter((r) => r !== null))
+      const conflict = ratings.size > 1 || Math.max(...durations) - Math.min(...durations) > 1
+      const reviewBlocked = proposal.ambiguous || (reviewOptions.length > 0 && conflict)
+      const reviewTarget = reviewBlocked ? null : proposal.target
       const refs = places.get(source) ?? new Map<string, Set<number>>()
       return {
         source,
@@ -111,7 +124,7 @@ export function compilationReview(
         refs,
         status: !key
           ? 'missingCode'
-          : ambiguous
+          : ambiguous || (!target && reviewBlocked)
             ? 'ambiguous'
             : source.explicit === null
               ? 'unknownRating'

@@ -132,3 +132,20 @@ it('only shows identical playlist repeats in the file review, never as library c
   expect(duplicateReview([artist, artist], false)).toEqual([])
   expect(duplicateReview([artist, { ...artist, explicit: false }])).toEqual([])
 })
+it('holds group-wide conflicts before seeking additional catalog matches', () => {
+  const unrated = { ...hits, explicit: null }
+  for (const second of [
+    { ...artist, id: '2', album: 'Third album' },
+    { ...artist, id: '2', seconds: 226 },
+  ]) {
+    const first = { ...artist, seconds: 224 }
+    expect(compilationReview([unrated, first, second], [], '')[0]).toMatchObject({
+      reviewTarget: null,
+      status: 'ambiguous',
+    })
+  }
+  const clean = { ...hits, id: '3', explicit: false }
+  for (const row of compilationReview([hits, clean, { ...artist, explicit: null }], [], '')) {
+    expect(row).toMatchObject({ reviewTarget: null, status: 'ambiguous' })
+  }
+})
