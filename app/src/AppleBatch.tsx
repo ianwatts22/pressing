@@ -61,7 +61,7 @@ function Comparison({ item, preview = false }: { item: Copy; preview?: boolean }
         <ArrowRight size={20} aria-hidden />
         <div>
           <Sleeve src={item.toArt} />
-          <small>{preview && !item.saved ? 'Save' : 'Keep'}</small>
+          <small>{!preview ? 'Preferred' : item.saved ? 'Keep' : 'Save'}</small>
           <strong>{item.to}</strong>
         </div>
       </div>

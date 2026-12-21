@@ -61,3 +61,9 @@ it('defaults to at most 25 recommendations, leaving playlist repeats unchecked',
   expect(inputs[0]).not.toContain('checked')
   expect(inputs.filter((tag) => tag.includes('checked'))).toHaveLength(25)
 })
+
+it('avoids claiming the preferred version is saved after interrupted preparation', () => {
+  const paused = screen('paused')
+  expect(paused).toContain('<small>Preferred</small>')
+  expect(paused).not.toContain('<small>Keep</small>')
+})
