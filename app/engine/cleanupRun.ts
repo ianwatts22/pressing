@@ -54,10 +54,17 @@ export async function runCleanup(
   reads: Reads,
   provider: Provider,
   checkpoint: () => Promise<void>,
+  linked: Set<string>,
 ) {
   const { items, affected } = batch
   const originals = items.map((i) => i.source.id)
+  function checkLinks(inv: Inventory) {
+    const ids = new Set([...batch.affected.map((l) => l.id), batch.bin])
+    batch.shared = inv.names.flatMap((n) => (ids.has(n.id) && n.sharedId ? [n.sharedId] : []))
+    requireSafe(!batch.shared.some((id) => linked.has(id)), 'A playlist is now synced. Keep the originals.')
+  }
   const before = await reads.inventory()
+  checkLinks(before)
   const prior = checkLibrary(batch, before.rows.get('')!, !!batch.staged)
   const { remaining } = prior
   checkLocations(batch, before, remaining)
@@ -167,6 +174,7 @@ export async function runCleanup(
     })
   // Re-read membership, including playlists outside the plan, before showing destructive instructions.
   const final = await reads.inventory()
+  checkLinks(final)
   const check = checkLibrary(batch, final.rows.get('')!, false)
   requireSafe(!check.missing.length)
   checkLocations(batch, final, check.remaining)

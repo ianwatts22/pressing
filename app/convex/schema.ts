@@ -29,7 +29,9 @@ export default defineSchema({
     syncs: v.optional(
       v.object({ daily: v.id('dailySync'), pair: v.id('playlistPairs'), pairName: v.string() }),
     ),
-  }).index('by_token', ['tokenIdentifier']),
+  })
+    .index('by_token', ['tokenIdentifier'])
+    .index('by_cleanup', ['cleanup.purgeAt']),
   djSets: defineTable({
     videoId: v.string(),
     expires: v.number(),

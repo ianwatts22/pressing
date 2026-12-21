@@ -21,6 +21,7 @@ export type Batch = {
   name: string
   items: Pair[]
   affected: Affected[]
+  shared?: string[]
   bin?: string
   pending?: string
   staged?: boolean
@@ -155,6 +156,7 @@ export async function proposeBatch(inv: Inventory, proposals: RecoveryProposal[]
     batch.items.push({ source, target })
   }
   batch.affected = [...affected.values()]
+  batch.shared = inv.names.flatMap((n) => (affected.has(n.id) && n.sharedId ? [n.sharedId] : []))
   return batch.items.length ? batch : null
 }
 export function preview(batch: Batch, ticket: string): BatchView {

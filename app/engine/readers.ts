@@ -44,6 +44,11 @@ function wait(ms: number, signal?: AbortSignal) {
 }
 
 class TemporaryFailure extends Error {}
+export class AppleReadLimited extends Error {
+  constructor(readonly retryAfterMs: number) {
+    super('Apple Music has temporarily limited requests. Try again later.')
+  }
+}
 
 function provider(name: Provider, parallel: number, signal?: AbortSignal) {
   let free = parallel
@@ -75,6 +80,8 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
           await wait(remaining, signal)
           signal?.throwIfAborted()
         }
+        if (exhausted && name === 'Apple Music')
+          throw new AppleReadLimited(Math.max(1000, blockedUntil - Date.now()))
         if (exhausted) throw Error(name + ' has temporarily limited requests. Try again later.')
         if (signal && name === 'Spotify' && endpoint === 'search') await beforeSearch(signal)
         const timeout = AbortSignal.timeout(30000)
@@ -138,6 +145,7 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
         blockedUntil = Math.max(blockedUntil, Date.now() + ms)
         exhausted = exhausted || quota || ms > 30000 || attempt >= 2
         const delay = quota ? Math.max(ms, 60000) : ms
+        blockedUntil = Math.max(blockedUntil, Date.now() + delay)
         cooldown(name, delay)
         incident?.(response, quota ? 'quota' : 'rate_limit', delay, !exhausted)
         report(name, phase, quota ? 'quota' : 'rate_limit', delay, !exhausted)

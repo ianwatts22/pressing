@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { duplicateReview, type DuplicateReview } from '../engine/duplicateReview'
 import {
+  AppleReadLimited,
   spotifyTracks,
   appleTracks,
   applePlaylists,
@@ -213,20 +214,22 @@ type Reader = Lease & {
 }
 async function readConnected<T>(
   ctx: ActionCtx,
-  mode: boolean | 'plan',
+  mode: 'read' | 'spotify' | 'scan' | 'plan',
   read: (data: Reader) => Promise<T>,
   cleanupTicket?: string,
 ): Promise<T> {
-  const scan = !!mode
+  const scan = mode === 'scan' || mode === 'plan'
   const lease = await ctx.runMutation(internal.users.beginRead, {
     scan,
     planning: mode === 'plan',
+    spotifyOnly: mode === 'spotify',
     cleanupTicket,
   })
   const { id, until, linked } = lease
   const signal = AbortSignal.timeout(scan ? 510000 : 120000)
   let result: T
   let active = false
+  let retryAt: number | undefined
   try {
     const grant = grantSchema.parse(unseal(lease.grant))
     if (grant.binding.apple !== lease.apple || grant.binding.spotify !== lease.spotify)
@@ -243,6 +246,10 @@ async function readConnected<T>(
     })
   } catch (e) {
     if (e instanceof ConvexError) throw e
+    if (e instanceof AppleReadLimited) {
+      retryAt = Date.now() + e.retryAfterMs
+      throw new ConvexError({ code: 'cooldown' })
+    }
     const reason = e instanceof Error ? e.message : ''
     const code = reason.startsWith('Reconnect ')
       ? 'reconnect'
@@ -251,7 +258,7 @@ async function readConnected<T>(
         : 'unavailable'
     throw new ConvexError({ code })
   } finally {
-    active = await ctx.runMutation(internal.users.endRead, { id, until, scan })
+    active = await ctx.runMutation(internal.users.endRead, { id, until, scan, retryAt })
   }
   if (!active) throw new ConvexError({ code: 'denied' })
   return result
@@ -310,7 +317,10 @@ export const scan = action({
         1000,
         (tracks) => alternateCodes(ctx, tracks),
         async (inv, proposals) => {
-          for (const pair of linked) inv.writable.delete(pair.apple)
+          const synced = new Set(linked.map((p) => p.apple))
+          for (const list of inv.names)
+            if (synced.has(list.id) || (list.sharedId && synced.has(list.sharedId)))
+              inv.writable.delete(list.id)
           const batch = await proposeBatch(
             inv,
             proposals,
@@ -319,7 +329,7 @@ export const scan = action({
           if (!batch) return
           value = {
             view: batchPreview(batch, ticket),
-            protectedLists: batch.affected.map((list) => list.id),
+            protectedLists: [...batch.affected.map((list) => list.id), ...(batch.shared ?? [])],
             box: seal({ batch, account: linkedAccount(grant.user) }),
             retryAt: 0,
             purgeAt: Date.now() + day,
@@ -354,13 +364,14 @@ export const cleanup = action({
     if (step === 'dismiss') return ctx.runMutation(internal.users.dismissCleanup, { ticket })
     return readConnected(
       ctx,
-      true,
+      'scan',
       async ({ id, until, grant, credential, saved, developer, signal, linked }) => {
         if (!saved) throw new ConvexError({ code: 'changed' })
         const { batch, account } = unseal(saved.box) as { batch: Batch; account: string }
         if (account !== linkedAccount(grant.user)) throw new ConvexError({ code: 'changed' })
         const protectedLists = () => [
           ...batch.affected.map((list) => list.id),
+          ...(batch.shared ?? []),
           ...(batch.bin ? [batch.bin] : []),
         ]
         if (linked.some((pair) => protectedLists().includes(pair.apple)))
@@ -408,16 +419,18 @@ export const cleanup = action({
             cleanupReads(developer, grant.user, signal, batch),
             provider,
             checkpoint,
+            new Set(linked.map((pair) => pair.apple)),
           )
           view.remaining = remaining
           view.phase = !remaining ? 'done' : remaining === batch.items.length ? 'ready' : 'partial'
           view.expires = Date.now() + 900000
         } catch (e) {
           if (e instanceof ConvexError) throw e
-          if (e instanceof CleanupRateLimited) retryAt = Date.now() + e.retryAfterMs
+          if (e instanceof CleanupRateLimited || e instanceof AppleReadLimited)
+            retryAt = Date.now() + e.retryAfterMs
           view.phase = batch.staged ? 'blocked' : 'paused'
           view.reason =
-            e instanceof UnsafeBatch || e instanceof CleanupRateLimited
+            e instanceof UnsafeBatch || e instanceof CleanupRateLimited || e instanceof AppleReadLimited
               ? e.message
               : 'Apple couldn’t confirm every step. Keep the originals and try again later.'
         }
@@ -468,7 +481,7 @@ export const directory = action({
     ctx,
     { readOnly },
   ): Promise<{ apple: Item[]; spotify: Item[]; spotifyAccess: Visibility }> =>
-    readConnected(ctx, false, async (data) => {
+    readConnected(ctx, 'read', async (data) => {
       const token = await spotifyAccess(ctx, data)
       const session = createReadSession(data.signal)
       const allowed = readOnly ? readable(token.scope) : visibility(data.grant, token.scope)
@@ -506,7 +519,7 @@ export const preview = action({
   args: { apple: v.string(), spotify: v.string(), appleName: v.string(), spotifyName: v.string() },
   returns: previewResult,
   handler: async (ctx, args): Promise<typeof previewResult.type> =>
-    readConnected(ctx, false, async (data) => {
+    readConnected(ctx, 'read', async (data) => {
       const binding = pairBinding.parse(args)
       const { apple, spotify, appleName } = binding
       if (data.linked.some((p) => p.apple === apple || p.spotify === spotify))
@@ -560,7 +573,7 @@ export const library = action({
   args: {},
   returns: v.object({ songs: v.bytes(), market: v.string(), skipped: v.number(), degraded: v.number() }),
   handler: async (ctx): Promise<{ songs: ArrayBuffer; market: string; skipped: number; degraded: number }> =>
-    readConnected(ctx, true, async ({ developer, grant, signal }) => {
+    readConnected(ctx, 'scan', async ({ developer, grant, signal }) => {
       const session = createReadSession(signal)
       const library = await appleTracks(developer, grant.user, null, () => {}, session)
       const bytes = gzipSync(JSON.stringify(library.tracks))
@@ -580,7 +593,7 @@ export const playlistDuplicates = action({
     ctx,
     { side, id, name },
   ): Promise<{ count: number; rows: DuplicateReview[]; skipped: number; degraded: number }> =>
-    readConnected(ctx, false, async (data) => {
+    readConnected(ctx, side === 'spotify' ? 'spotify' : 'read', async (data) => {
       const session = createReadSession(data.signal)
       const { developer, grant } = data
       const invalid = () => {

@@ -443,6 +443,8 @@ it('returns a compressed private comparison without exposing credentials', async
 
 async function cleanupAccount(
   opts: {
+    preflight429?: boolean
+    shared?: boolean
     preflight?: boolean
     changedPair?: boolean
     throttle?: boolean
@@ -461,7 +463,13 @@ async function cleanupAccount(
   const playlist = (id: string) => ({
     id,
     type: 'library-playlists',
-    attributes: { name: names.get(id), canEdit: true, isPublic: false, isCollaborative: false },
+    attributes: {
+      name: names.get(id),
+      canEdit: true,
+      isPublic: false,
+      isCollaborative: false,
+      playParams: opts.shared && scanned ? { globalId: 'p.daily' } : undefined,
+    },
   })
   const song = (id: string, lib: boolean) => {
     const old = ['100', '300'].includes(id)
@@ -529,6 +537,8 @@ async function cleanupAccount(
     if (path === '/songs') return data(library.map((id) => song(id, true)))
     if (path === '/playlists') return data([...names.keys()].map(playlist))
     if (id && path.endsWith('/tracks')) return data(lists.get(id)!.map((id) => song(id, true)))
+    if (id && opts.preflight429 && ++privateReads === 2)
+      return new Response(null, { status: 429, headers: { 'Retry-After': '180' } })
     if (id && opts.preflight && ++privateReads === 2) return data([])
     if (id) return data([playlist(id)])
     throw Error('Unexpected request')
@@ -683,4 +693,59 @@ it('excludes active syncs both before and after the plan was generated', async (
   vi.advanceTimersByTime(31000)
   await viewer.action(client.pairRunner.scan, {})
   expect(await status()).toBeNull()
+})
+
+it('blocks personal launcher enrollments for affected playlists and the verified bin', async () => {
+  const { t, run, status } = await cleanupAccount()
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'ready' })
+  for (const apple of ['p.night', 'p.stage']) {
+    await expect(
+      t.mutation(api.enroll, {
+        apple,
+        spotify: 'c'.repeat(22),
+        grant: 'secret',
+        cadence: 'manual',
+        anchor: { apple: 2, spotify: 0, digest: 'a'.repeat(64) },
+      }),
+    ).rejects.toThrow(/busy/)
+  }
+  const other = await t.mutation(api.enroll, {
+    apple: 'p.other',
+    spotify: 'd'.repeat(22),
+    grant: 'secret',
+    cadence: 'manual',
+    anchor: { apple: 2, spotify: 0, digest: 'a'.repeat(64) },
+  })
+  await t.run(async (ctx) => ctx.db.patch(other, { apple: 'p.night' }))
+  await expect(run('recheck')).rejects.toThrow(/linked/)
+  expect(await status()).toMatchObject({ phase: 'blocked' })
+})
+it('detects the shared ID of the daily source during execution and planning', async () => {
+  const { viewer, run, posts, status } = await cleanupAccount({ shared: true })
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'paused' })
+  expect(posts).toEqual([])
+  await run('dismiss')
+  vi.advanceTimersByTime(31000)
+  await viewer.action(client.pairRunner.scan, {})
+  expect(await status()).toBeNull()
+})
+it('applies a preflight GET cooldown to all connected Apple reads and permits a safe retry later', async () => {
+  const { run, viewer, posts, status } = await cleanupAccount({ preflight429: true })
+  await run('prepare')
+  expect(await status()).toMatchObject({
+    phase: 'paused',
+    reason: expect.stringContaining('temporarily limited'),
+  })
+  expect(posts).toEqual(['save'])
+  vi.advanceTimersByTime(120000)
+  await expect(run('prepare')).rejects.toThrow(/cooldown/)
+  await expect(viewer.action(client.pairRunner.directory, {})).rejects.toThrow(/cooldown/)
+  await expect(
+    viewer.action(client.pairRunner.playlistDuplicates, { id: 'p.night', name: 'Night', side: 'apple' }),
+  ).rejects.toThrow(/cooldown/)
+  vi.advanceTimersByTime(61000)
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'ready' })
 })

@@ -1,3 +1,4 @@
+import type { QueryCtx } from './_generated/server'
 import { v } from 'convex/values'
 export const batchView = v.object({
   ticket: v.string(),
@@ -35,3 +36,34 @@ export const storedCleanup = v.object({
   retryAt: v.number(),
   purgeAt: v.number(),
 })
+
+export async function protectedByCleanup(ctx: QueryCtx, apple: string) {
+  const plans = await ctx.db
+    .query('users')
+    .withIndex('by_cleanup', (q) => q.gt('cleanup.purgeAt', Date.now()))
+    .take(101)
+  return (
+    plans.length > 100 ||
+    plans.some(
+      ({ cleanup }) =>
+        cleanup &&
+        !['preview', 'done'].includes(cleanup.view.phase) &&
+        cleanup.protectedLists?.includes(apple),
+    )
+  )
+}
+
+export async function linkedDuringCleanup(ctx: QueryCtx, lists: string[]) {
+  const daily = await ctx.db.query('dailySync').unique()
+  if (daily && lists.includes(daily.source)) return true
+  for (const list of lists) {
+    if (
+      await ctx.db
+        .query('playlistPairs')
+        .withIndex('by_apple', (q) => q.eq('apple', list))
+        .first()
+    )
+      return true
+  }
+  return false
+}
