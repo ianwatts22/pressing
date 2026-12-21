@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { ArrowLeft, CopyCheck } from 'lucide-react'
 import { decodeFile, parseTracks, type Track } from '../engine'
 import { duplicateReview, type DuplicateReview } from '../engine/duplicateReview'
+import { choice, choices, type Choice } from './duplicateChoice'
 import { Brand } from './parts'
 
 function release(track: Track) {
@@ -77,22 +78,24 @@ export function DuplicateResults({
   result: { rows: DuplicateReview[]; count: number }
   reset: () => void
 }) {
-  const [tier, setTier] = useState<'all' | 'exact' | 'review'>('all')
-  const visible = result?.rows.filter((row) => tier === 'all' || row.tier === tier) ?? []
+  const [tier, setTier] = useState<Choice | 'All'>('All')
+  const label = (row: DuplicateReview) => choice(row.tier === 'exact', row.advice)
+  const visible = result.rows.filter((row) => tier === 'All' || label(row) === tier)
   const [limit, more] = useState(25)
   return (
     <>
       <p role="status">
         {result.count.toLocaleString()} tracks checked ·{' '}
-        {result.rows.filter((r) => r.tier === 'exact').length} exact groups ·{' '}
-        {result.rows.filter((r) => r.tier === 'review').length} to review
+        {choices
+          .map((key) => result.rows.filter((row) => label(row) === key).length + ' ' + key.toLowerCase())
+          .join(' · ')}
       </p>
       <button className="text" onClick={reset}>
         Check another list
       </button>
       {result.rows.length > 0 && (
         <nav aria-label="Filter matches">
-          {(['all', 'exact', 'review'] as const).map((value) => (
+          {(['All', ...choices] as const).map((value) => (
             <button
               key={value}
               aria-pressed={tier === value}
@@ -101,23 +104,25 @@ export function DuplicateResults({
                 more(25)
               }}
             >
-              {{ all: 'All', exact: 'Same recording', review: 'Needs review' }[value]}
+              {value}
             </button>
           ))}
         </nav>
       )}
       {result.rows.length > 0 && !visible.length && <p>No groups in this category.</p>}
       {!result.rows.length && <p>No duplicate groups found in the tracks we could verify.</p>}
-      {visible.slice(0, limit).map(({ keep, others, tier, reason }, i) => (
+      {visible.slice(0, limit).map(({ keep, others, tier, reason, advice }, i) => (
         <article key={i} data-tier={tier}>
-          <small>{tier === 'exact' ? 'Same recording' : 'Needs review'}</small>
+          <small>{choice(tier === 'exact', advice)}</small>
           <h2>
             {keep.title} · {keep.artist}
           </h2>
-          <p>{reason}</p>
+          <p>{advice?.reason ?? reason}</p>
           {[keep, ...others].map((t, j) => (
             <div key={j}>
-              <strong>{tier === 'exact' && !j ? 'Preferred' : 'Copy ' + (j + 1)}</strong>{' '}
+              <strong>
+                {(tier === 'exact' || advice?.choice === 'prefer') && !j ? 'Preferred' : 'Copy ' + (j + 1)}
+              </strong>{' '}
               {t.title !== keep.title || t.artist !== keep.artist ? t.artist + ' — ' + t.title + ' · ' : ''}
               {release(t)}
             </div>

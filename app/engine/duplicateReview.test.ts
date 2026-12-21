@@ -149,3 +149,125 @@ it('holds group-wide conflicts before seeking additional catalog matches', () =>
     expect(row).toMatchObject({ reviewTarget: null, status: 'ambiguous' })
   }
 })
+
+const saved = { ...artist, explicit: null, releaseSlot: '2012-01-01/1/1' }
+const collection = { ...hits, explicit: null, releaseSlot: '2021-02-04/1/7' }
+it('picks an artist release without converting two missing ratings into a verified edit', () => {
+  const pair = [saved, collection]
+  expect(duplicateReview(pair, false)[0]).toMatchObject({
+    tier: 'review',
+    keep: saved,
+    advice: { choice: 'prefer' },
+  })
+  expect(compilationReview(pair, [], '')[0]).toMatchObject({
+    target: null,
+    reviewTarget: saved,
+    advice: { choice: 'prefer' },
+  })
+  expect(planConsolidation(pair, saved.id, [], true, false, true).replaceIds).toEqual([])
+  expect(pair.map((t) => t.explicit)).toEqual([null, null])
+})
+it.each([
+  ['unknown versus explicit', { explicit: true }],
+  ['missing release context', { releaseSlot: undefined }],
+  ['continuous mix', { album: 'Dawn Mixed by Captain' }],
+  ['unstable reference', { id: 'local-row-3' }],
+] as const)('keeps all copies for %s', (_, patch) => {
+  const pair = [saved, { ...collection, ...patch }]
+  expect(duplicateReview(pair, false)[0]).toMatchObject({ tier: 'review', advice: { choice: 'keepAll' } })
+  expect(compilationReview(pair, [], '')[0]).toMatchObject({ target: null, advice: { choice: 'keepAll' } })
+})
+it('accepts a guest credit reorder with subsecond rounding only for a recommendation', () => {
+  const pair = [
+    { ...artist, title: 'Aurora (feat. Dawn & Moon)' },
+    { ...hits, title: 'Aurora (feat. Moon & Dawn)', seconds: 224.75 },
+  ]
+  expect(duplicateReview(pair, false)[0]).toMatchObject({ tier: 'review', advice: { choice: 'prefer' } })
+  expect(planConsolidation(pair, artist.id, [], true, false, true).replaceIds).toEqual([])
+})
+it('ties favor playlist coverage after deluxe preference, independent of input order', () => {
+  const deluxe = { ...saved, id: '301', album: 'Polar (Deluxe)' }
+  const other = { ...deluxe, id: '302' }
+  const counts = new Map<Track, number>([
+    [saved, 6],
+    [other, 3],
+  ])
+  for (const pair of [
+    [saved, deluxe, other],
+    [other, deluxe, saved],
+  ]) {
+    expect(duplicateReview(pair, false, (t) => counts.get(t) ?? 0)[0]).toMatchObject({
+      keep: other,
+      advice: { choice: 'prefer' },
+    })
+  }
+})
+it('prefers the original single over its remix collection when the recording is unchanged', () => {
+  const single = { ...saved, album: 'Aurora - Single', isSingle: true }
+  const remixes = { ...single, id: '303', album: 'Aurora (Remixes) - EP' }
+  expect(duplicateReview([remixes, single], false)[0]).toMatchObject({
+    keep: single,
+    advice: { choice: 'prefer' },
+  })
+})
+it('avoids an album credited to an unrelated artist while allowing joint credits', () => {
+  for (const [artist, choice] of [
+    ['Jade', 'keepAll'],
+    ['Jade & Dawn', 'prefer'],
+  ]) {
+    const single = { ...saved, artist: artist!, id: '303', isSingle: true, album: 'Aurora - Single' }
+    expect(
+      duplicateReview([single, { ...saved, artist: artist!, albumArtist: 'Dawn' }])[0]?.advice?.choice,
+    ).toBe(choice)
+  }
+})
+it('preserves distinct DJ mixes even when both releases are mixed', () => {
+  const pair = [
+    { ...saved, album: 'Polar Mixed by Jade' },
+    { ...collection, album: 'Festival Mixed by River' },
+  ]
+  expect(duplicateReview(pair)[0]?.advice?.choice).toBe('keepAll')
+  expect(compilationReview(pair, [], '')[0]?.advice?.choice).toBe('keepAll')
+})
+it('accounts for ratings on all competing releases when recommending a compilation alternative', () => {
+  const group = [collection, { ...saved, explicit: false }, { ...saved, id: '303', album: 'Polar (Deluxe)' }]
+  expect(compilationReview(group, [], '')[0]?.advice?.choice).toBe('keepAll')
+})
+it('prefers a dated single over an undated copy or a remix album', () => {
+  const single = { ...saved, isSingle: true, album: 'Aurora - Single' }
+  const remixes = { ...saved, id: '304', album: 'Aurora (Remixes)', isSingle: false }
+  const undated = {
+    ...single,
+    id: '300',
+    releaseSlot: undefined,
+    barcode: '123456789012',
+    barcodeSlot: '1/1',
+  }
+  const group = [collection, remixes, undated, single]
+  expect(duplicateReview(group)[0]?.keep).toBe(single)
+  expect(compilationReview(group, [], '')[0]?.reviewTarget).toBe(single)
+})
+it.each([225, 225.5])('keeps a DJ mix separate even with matching ratings at %s seconds', (seconds) => {
+  const pair = [artist, { ...hits, seconds, album: 'Festival Mixed by River' }]
+  expect(duplicateReview(pair)[0]).toMatchObject({ tier: 'review', advice: { choice: 'keepAll' } })
+  expect(compilationReview(pair, [], '')[0]).toMatchObject({ target: null, advice: { choice: 'keepAll' } })
+})
+it('preserves a conflicting rating on a second compilation', () => {
+  const group = [saved, collection, { ...collection, id: '307', explicit: false }]
+  expect(compilationReview(group, [], '')[0]?.advice?.choice).toBe('keepAll')
+})
+it.each([
+  ['Dawn & Jade', 'Jade & Dawn'],
+  ['Jade', 'Dawn, Jade & River'],
+  ['Jade & Dawn', 'Jade'],
+])('agrees on joint credits for %s on %s', (artist, albumArtist) => {
+  const group = [
+    { ...saved, artist, albumArtist },
+    { ...collection, artist },
+  ]
+  expect(duplicateReview(group)[0]?.advice?.choice).toBe('prefer')
+  expect(compilationReview(group, [], '')[0]).toMatchObject({
+    reviewOrigin: 'saved',
+    advice: { choice: 'prefer' },
+  })
+})
