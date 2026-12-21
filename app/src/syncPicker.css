@@ -1,0 +1,152 @@
+.syncPicker {
+  margin: 0 auto 32px;
+  max-width: 710px;
+}
+.syncPicker .pairHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.syncPicker .pairHeading h2 {
+  font-size: 25px;
+  letter-spacing: -0.035em;
+}
+.syncPicker .pairHeading button {
+  height: 44px;
+  width: 44px;
+}
+.syncPicker .pairHeading button:hover {
+  background: #eae8df;
+}
+.syncPicker p {
+  font-size: 15px;
+  margin: 10px 0;
+}
+.syncPicker .pairFind {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 16px 0 10px;
+}
+.syncPicker .pairFind svg {
+  position: absolute;
+  left: 14px;
+  color: var(--gray);
+  pointer-events: none;
+}
+.syncPicker .pairFind input {
+  padding: 13px 10px 13px 41px;
+  font-size: 16px;
+  margin: 0;
+  min-width: 0;
+  border-radius: 10px;
+}
+.syncPicker .pairResults {
+  max-height: min(395px, 42dvh);
+  overflow-y: auto;
+  border-block: 1px solid var(--line);
+}
+.syncPicker .pairResults button {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 13px 6px;
+  overflow-wrap: anywhere;
+}
+.syncPicker .pairResults button + button {
+  border-top: 1px solid var(--line);
+}
+.syncPicker .pairResults button:hover:not(:disabled) {
+  background: #efeee9;
+}
+.syncPicker .pairResults button:focus-visible {
+  outline-offset: -3px;
+}
+.syncPicker .pairResults b {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.syncPicker .pairResults button > :last-child {
+  color: var(--gray);
+  flex-shrink: 0;
+}
+.syncPicker .pairMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  color: var(--gray);
+  font-size: 13px;
+  font-weight: 470;
+}
+.syncPicker .pairMeta > span:last-child {
+  text-transform: capitalize;
+}
+.syncPicker .serviceName {
+  gap: 5px;
+}
+.syncPicker .pairSelection {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 10px;
+}
+.syncPicker article {
+  position: relative;
+  border: 1px solid var(--line);
+  background: #fffef9;
+  border-radius: 14px;
+  padding: 17px;
+  overflow-wrap: anywhere;
+}
+.syncPicker article h3 {
+  font-size: 21px;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin: 14px 0 5px;
+}
+.syncPicker article p {
+  font-size: 14px;
+  margin: 0;
+}
+.syncPicker article strong {
+  display: block;
+  margin-top: 8px;
+  font-weight: 640;
+  color: var(--green);
+  font-size: 14px;
+}
+.syncPicker article button {
+  position: absolute;
+  top: 5px;
+  right: 9px;
+  min-height: 44px;
+  color: var(--green);
+}
+.syncPicker article .pairMeta {
+  padding-right: 57px;
+}
+.syncPicker .primary {
+  width: 100%;
+  min-height: 48px;
+  margin: 16px 0 0;
+}
+.syncPicker p[role='alert'] {
+  color: var(--accent);
+}
+@media (max-width: 550px) {
+  .syncPicker article {
+    padding: 14px;
+  }
+  .syncPicker article h3 {
+    margin-top: 10px;
+  }
+  .syncPicker article button {
+    top: 2px;
+  }
+}

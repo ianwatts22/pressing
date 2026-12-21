@@ -268,16 +268,31 @@ async function* pages(start: string, headers: HeadersInit, session: ReadSession)
   }
 }
 
+type PlaylistAccess = { owner: string; visibility: 'public' | 'private' | 'both' }
 async function playlists(
   start: string,
   headers: HeadersInit,
   session: ReadSession,
   strict = false,
+  editable?: PlaylistAccess | true,
 ): Promise<Playlist[]> {
   const result: Playlist[] = []
   for await (const { rows: page } of pages(start, headers, session)) {
     for (const row of page) {
       const entry = object(row)
+      if (
+        typeof editable === 'object' &&
+        (object(entry.owner).id !== editable.owner ||
+          entry.collaborative === true ||
+          typeof entry.public !== 'boolean' ||
+          (editable.visibility !== 'both' && entry.public !== (editable.visibility === 'public')))
+      )
+        continue
+      if (
+        editable === true &&
+        (object(entry.attributes).canEdit === false || object(entry.attributes).isCollaborative === true)
+      )
+        continue
       const name = entry.name ?? object(entry.attributes).name
       const key = id(entry.id)
       if (key && typeof name === 'string' && name.trim()) {
@@ -298,8 +313,8 @@ async function playlists(
   return result
 }
 
-export function spotifyPlaylists(token: string, session = createReadSession()) {
-  return playlists(spotify + 'me/playlists?limit=50', auth(token), session, true)
+export function spotifyPlaylists(token: string, session = createReadSession(), access?: PlaylistAccess) {
+  return playlists(spotify + 'me/playlists?limit=50', auth(token), session, true, access)
 }
 
 export function applePlaylists(
@@ -307,8 +322,9 @@ export function applePlaylists(
   user: string,
   session = createReadSession(),
   strict = false,
+  editable?: true,
 ) {
-  return playlists(apple + 'me/library/playlists?limit=100', auth(developer, user), session, strict)
+  return playlists(apple + 'me/library/playlists?limit=100', auth(developer, user), session, strict, editable)
 }
 
 export function playlistDescription(value: unknown) {

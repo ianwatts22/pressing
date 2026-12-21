@@ -26,6 +26,24 @@ async function start(ctx: MutationCtx, row: Pair, manual = false) {
     await ctx.db.patch(row._id, { phase: 'cooldown', due: row.cadence === 'manual' ? never : ready })
     return false
   }
+  const root = await ctx.db.get(row.parent ?? row._id)
+  if (!root || (row.parent && (!row.manager || root.manager !== row.manager))) {
+    await ctx.db.patch(row._id, { phase: 'reconnect', due: never })
+    return false
+  }
+  // The family shares a rotating refresh token. Only one member may use it at a time.
+  if (root.manager) {
+    const busy = Math.max(root.reservedUntil ?? 0, root.until)
+    if (busy > now) {
+      if (manual && row.phase !== 'ready') return false
+      const waiting = root.waiting ?? []
+      if (!waiting.includes(row._id)) await ctx.db.patch(root._id, { waiting: [...waiting, row._id] })
+      if (!waiting.length) await wake(ctx, root._id, busy)
+      return false
+    }
+    if (root.waiting?.length) await wake(ctx, root._id, now + 6 * 60000)
+    await ctx.db.patch(root._id, { reservedUntil: now + 6 * 60000 })
+  }
   const generation = row.generation + 1
   await ctx.db.patch(row._id, {
     generation,
@@ -45,43 +63,82 @@ export const enroll = internalMutation({
   args: { apple: v.string(), spotify: v.string(), grant: v.string(), anchor, cadence },
   returns: id,
   handler: async (ctx, args) => {
-    if (((await ctx.db.query('browserWrite').unique())?.until ?? 0) > Date.now())
-      throw Error('Write in progress')
-    if ((await ctx.db.query('playlistPairs').take(100)).length >= 100)
-      throw Error('Personal launcher supports up to 100 pairs')
-    const a = await ctx.db
-      .query('playlistPairs')
-      .withIndex('by_apple', (q) => q.eq('apple', args.apple))
-      .first()
-    const s = await ctx.db
-      .query('playlistPairs')
-      .withIndex('by_spotify', (q) => q.eq('spotify', args.spotify))
-      .first()
-    if (
-      a ||
-      s ||
-      args.grant.length > 20000 ||
-      !/^p\.[\w-]+$/.test(args.apple) ||
-      !/^\w{22}$/.test(args.spotify) ||
-      !/^([a-f0-9]{64})$/.test(args.anchor.digest)
-    )
-      throw Error('Invalid or already linked pair')
-    const key = await ctx.db.insert('playlistPairs', {
-      ...args,
-      phase: 'ready',
-      generation: 0,
-      until: 0,
-      due: 0,
-      checked: 0,
-      addedApple: 0,
-      addedSpotify: 0,
-      held: 0,
-      deferred: 0,
-    })
-    await start(ctx, (await ctx.db.get(key))!, true)
-    return key
+    return enrollPair(ctx, args)
   },
 })
+
+function wake(ctx: MutationCtx, id: Pair['_id'], until: number) {
+  return ctx.scheduler.runAt(until + 100, internal.pairs.resumeQueue, { id, until })
+}
+
+// Normal completion hands the lease directly to the next due job. One timer covers crashes.
+export async function release(ctx: MutationCtx, id: Pair['_id'], until: number) {
+  const root = await ctx.db.get(id)
+  if (!root || root.reservedUntil !== until) return
+  await ctx.db.patch(id, { reservedUntil: undefined, waiting: undefined })
+  const queue = root.waiting ?? []
+  for (const [index, key] of queue.entries()) {
+    const next = await ctx.db.get(key)
+    if (!next || next.cadence === 'manual' || (next.parent ?? next._id) !== id) continue
+    if (!(await start(ctx, next))) continue
+    const rest = queue.slice(index + 1)
+    if (rest.length) {
+      const active = await ctx.db.get(id)
+      await ctx.db.patch(id, { waiting: rest })
+      await wake(ctx, id, active!.reservedUntil!)
+    }
+    break
+  }
+}
+export const resumeQueue = internalMutation({
+  args: { id, until: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { id, until }) => {
+    if (Date.now() >= until) await release(ctx, id, until)
+    return null
+  },
+})
+
+export async function enrollPair(
+  ctx: MutationCtx,
+  args: Pick<Pair, 'apple' | 'spotify' | 'grant' | 'anchor' | 'cadence' | 'parent' | 'manager' | 'label'>,
+) {
+  if (((await ctx.db.query('browserWrite').unique())?.until ?? 0) > Date.now())
+    throw Error('Write in progress')
+  if ((await ctx.db.query('playlistPairs').take(100)).length >= 100)
+    throw Error('Personal launcher supports up to 100 pairs')
+  const a = await ctx.db
+    .query('playlistPairs')
+    .withIndex('by_apple', (q) => q.eq('apple', args.apple))
+    .first()
+  const s = await ctx.db
+    .query('playlistPairs')
+    .withIndex('by_spotify', (q) => q.eq('spotify', args.spotify))
+    .first()
+  if (
+    a ||
+    s ||
+    args.grant.length > 20000 ||
+    !/^p\.[\w-]+$/.test(args.apple) ||
+    !/^\w{22}$/.test(args.spotify) ||
+    !/^([a-f0-9]{64})$/.test(args.anchor.digest)
+  )
+    throw Error('Invalid or already linked pair')
+  const key = await ctx.db.insert('playlistPairs', {
+    ...args,
+    phase: 'ready',
+    generation: 0,
+    until: 0,
+    due: 0,
+    checked: 0,
+    addedApple: 0,
+    addedSpotify: 0,
+    held: 0,
+    deferred: 0,
+  })
+  await start(ctx, (await ctx.db.get(key))!, true)
+  return key
+}
 export const tick = internalMutation({
   args: {},
   returns: v.null(),
@@ -138,6 +195,14 @@ export const control = internalMutation({
     const row = await ctx.db.get(id)
     if (!row || row.until > Date.now()) return false
     if (command === 'disconnect') {
+      if ((row.reservedUntil ?? 0) > Date.now()) return false
+      if (
+        await ctx.db
+          .query('playlistPairs')
+          .withIndex('by_parent', (q) => q.eq('parent', id))
+          .first()
+      )
+        return false
       await ctx.db.delete(id)
       return true
     }
@@ -154,9 +219,12 @@ export const load = internalQuery({
   args: ticket,
   handler: async (ctx, { id, generation }) => {
     const row = await ctx.db.get(id)
-    return row && row.generation === generation && row.until > Date.now() && row.phase === 'checking'
-      ? row
-      : null
+    if (!row || row.generation !== generation || row.until <= Date.now() || row.phase !== 'checking')
+      return null
+    if (!row.parent) return row
+    const root = await ctx.db.get(row.parent)
+    if (!root || !row.manager || root.manager !== row.manager) return null
+    return { ...row, credentials: root.grant }
   },
 })
 export const checkpoint = internalMutation({
@@ -170,7 +238,7 @@ export const checkpoint = internalMutation({
       !['checking', 'pending'].includes(row.phase)
     )
       throw Error('Inactive')
-    if (grant) await ctx.db.patch(id, { grant })
+    if (grant) await ctx.db.patch(row.parent ?? id, { grant })
     if (pending) await ctx.db.patch(id, { phase: 'pending', due: never })
     if (pending === false)
       await ctx.db.patch(id, {
@@ -207,6 +275,7 @@ export const finish = internalMutation({
       checked: ['verified', 'unchanged'].includes(phase) ? Date.now() : row.checked,
       until: 0,
     })
+    if (row.manager) await release(ctx, row.parent ?? id, row.until)
   },
 })
 
@@ -214,6 +283,9 @@ export const forAppleAudit = internalQuery({
   args: { id },
   handler: async (ctx, { id }) => {
     const row = await ctx.db.get(id)
-    return row ? { apple: row.apple, spotify: row.spotify, grant: row.grant } : null
+    if (!row) return null
+    const root = row.parent ? await ctx.db.get(row.parent) : row
+    if (!root || (row.parent && (!row.manager || row.manager !== root.manager))) return null
+    return { apple: root.apple, spotify: root.spotify, grant: root.grant }
   },
 })

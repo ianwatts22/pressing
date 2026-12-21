@@ -1,18 +1,20 @@
 'use node'
-import { v } from 'convex/values'
+import { randomUUID } from 'node:crypto'
+import { applePlaylists, spotifyPlaylists, createReadSession } from '../engine/readers'
+import { ConvexError, v } from 'convex/values'
 import { z } from 'zod'
-import { internalAction } from './_generated/server'
+import { action, internalAction, type ActionCtx } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { pairBinding, pairProviders } from '../engine/pairProviders'
-import { anchorFor, applyPair, pairDiff, WriteDeclined } from '../engine/pairSync'
+import { pairBatchSize, anchorFor, applyPair, pairDiff, WriteDeclined } from '../engine/pairSync'
 import { seal, unseal } from '../engine/privateGrant'
 import { governSearch, pauseSearch } from '../engine/searchGate'
 import { retryDelay } from '../engine/operations'
 import { auditApple } from '../engine/appleCleanup'
 import { signDeveloperToken } from './musicKit'
 
-const grantSchema = z.object({
+export const grantSchema = z.object({
   binding: pairBinding,
   client: z.string().min(1),
   refresh: z.string().min(1),
@@ -21,11 +23,41 @@ const grantSchema = z.object({
   public: z.boolean(),
   appleVisibility: z.enum(['public', 'private', 'unknown']).optional(),
 })
+export const approvalSchema = grantSchema
+  .pick({ binding: true, owner: true, public: true, appleVisibility: true })
+  .required()
+type Job = Doc<'playlistPairs'> & { credentials?: string }
+type Grant = z.infer<typeof grantSchema>
+async function refresh(grant: Grant, signal: AbortSignal) {
+  const response = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    redirect: 'error',
+    signal,
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: grant.refresh,
+      client_id: grant.client,
+    }),
+  })
+  if (response.status === 429) {
+    await pauseSearch(signal, retryDelay(response, 60000))
+    return 'cooldown' as const
+  }
+  if (!response.ok) return response.status >= 500 ? ('failed' as const) : ('reconnect' as const)
+  const token = z
+    .object({
+      access_token: z.string().min(1),
+      refresh_token: z.string().min(1).optional(),
+      scope: z.string().optional(),
+    })
+    .parse(await response.json())
+  return token
+}
 export const run = internalAction({
   args: { id: v.id('playlistPairs'), generation: v.number(), incremental: v.boolean() },
   returns: v.null(),
   handler: async (ctx, { incremental, ...ticket }): Promise<null> => {
-    const row: Doc<'playlistPairs'> | null = await ctx.runQuery(internal.pairs.load, ticket)
+    const row: Job | null = await ctx.runQuery(internal.pairs.load, ticket)
     if (!row) return null
     const signal = AbortSignal.timeout(240000)
     governSearch(signal, {
@@ -40,35 +72,17 @@ export const run = internalAction({
       cursor: row.cursor ?? 0,
       anchor: row.anchor,
     }
-    async function execute(row: Doc<'playlistPairs'>) {
-      const grant = grantSchema.parse(unseal(row.grant))
+    async function execute(row: Job) {
+      const credentials = grantSchema.parse(unseal(row.credentials ?? row.grant))
+      const grant = row.parent ? { ...credentials, ...approvalSchema.parse(unseal(row.grant)) } : credentials
+      if (grant.owner !== credentials.owner) return 'changed'
       if (grant.binding.apple !== row.apple || grant.binding.spotify !== row.spotify) return 'changed'
-      const response = await fetch('https://accounts.spotify.com/api/token', {
-        method: 'POST',
-        redirect: 'error',
-        signal,
-        body: new URLSearchParams({
-          grant_type: 'refresh_token',
-          refresh_token: grant.refresh,
-          client_id: grant.client,
-        }),
-      })
-      if (response.status === 429) {
-        await pauseSearch(signal, retryDelay(response, 60000))
-        return 'cooldown'
-      }
-      if (!response.ok) return response.status >= 500 ? 'failed' : 'reconnect'
-      const token = z
-        .object({
-          access_token: z.string().min(1),
-          refresh_token: z.string().min(1).optional(),
-          scope: z.string().optional(),
-        })
-        .parse(await response.json())
+      const token = await refresh(grant, signal)
+      if (typeof token === 'string') return token
       if (token.refresh_token)
         await ctx.runMutation(internal.pairs.checkpoint, {
           ...ticket,
-          grant: seal({ ...grant, refresh: token.refresh_token }),
+          grant: seal({ ...credentials, refresh: token.refresh_token }),
         })
       if (
         token.scope &&
@@ -170,4 +184,171 @@ export const appleCleanup = internalAction({
       detailLimit,
     )
   },
+})
+
+type Lease = { id: Doc<'playlistPairs'>['_id']; until: number; linked: { apple: string; spotify: string }[] }
+type Reader = Lease & { grant: Grant; developer: string; signal: AbortSignal }
+async function readConnected<T>(
+  ctx: ActionCtx,
+  scan: boolean,
+  read: (data: Reader) => Promise<T>,
+): Promise<T> {
+  const lease = await ctx.runMutation(internal.users.beginRead, { scan })
+  const { id, until, linked } = lease
+  const signal = AbortSignal.timeout(scan ? 510000 : 120000)
+  let result: T
+  let active = false
+  try {
+    const grant = grantSchema.parse(unseal(lease.grant))
+    if (grant.binding.apple !== lease.apple || grant.binding.spotify !== lease.spotify)
+      throw new ConvexError({ code: 'changed' })
+    result = await read({ id, until, linked, grant, developer: signDeveloperToken(false), signal })
+  } catch (e) {
+    if (e instanceof ConvexError) throw e
+    const reason = e instanceof Error ? e.message : ''
+    const code = reason.startsWith('Reconnect ')
+      ? 'reconnect'
+      : reason.includes('did not confirm')
+        ? 'permission'
+        : 'unavailable'
+    throw new ConvexError({ code })
+  } finally {
+    active = await ctx.runMutation(internal.users.endRead, { id, until, scan })
+  }
+  if (!active) throw new ConvexError({ code: 'denied' })
+  return result
+}
+
+async function spotifyAccess(ctx: ActionCtx, { grant, signal, id, until }: Reader) {
+  governSearch(signal, {
+    claim: () => ctx.runMutation(internal.searchBudget.claim, {}),
+    block: (delayMs) => ctx.runMutation(internal.searchBudget.block, { delayMs }),
+  })
+  const token = await refresh(grant, signal)
+  if (typeof token === 'string') throw new ConvexError({ code: token })
+  if (token.refresh_token)
+    await ctx.runMutation(internal.users.rotate, {
+      id,
+      until,
+      grant: seal({ ...grant, refresh: token.refresh_token }),
+    })
+  return token
+}
+
+export const scan = action({
+  args: {},
+  handler: async (ctx): Promise<Awaited<ReturnType<typeof auditApple>>> =>
+    readConnected(ctx, true, ({ developer, grant, signal }) =>
+      auditApple(developer, grant.user, null, signal, 1000),
+    ),
+})
+
+const entry = v.object({
+  id: v.string(),
+  name: v.string(),
+  sharedId: v.optional(v.string()),
+  count: v.optional(v.number()),
+  linked: v.boolean(),
+})
+type Item = { id: string; name: string; sharedId?: string; count?: number; linked: boolean }
+type Visibility = 'public' | 'private' | 'both'
+function visibility(grant: Grant, scope?: string): Visibility {
+  if (!scope) return grant.public ? 'public' : 'private'
+  const scopes = scope.split(' ')
+  const pub = scopes.includes('playlist-modify-public')
+  const priv = scopes.includes('playlist-modify-private')
+  if (!pub && !priv) throw new ConvexError({ code: 'permission' })
+  return pub && priv ? 'both' : pub ? 'public' : 'private'
+}
+export const directory = action({
+  args: {},
+  returns: v.object({
+    apple: v.array(entry),
+    spotify: v.array(entry),
+    spotifyAccess: v.union(v.literal('public'), v.literal('private'), v.literal('both')),
+  }),
+  handler: async (ctx): Promise<{ apple: Item[]; spotify: Item[]; spotifyAccess: Visibility }> =>
+    readConnected(ctx, false, async (data) => {
+      const token = await spotifyAccess(ctx, data)
+      const session = createReadSession(data.signal)
+      const allowed = visibility(data.grant, token.scope)
+      const [apple, spotify] = await Promise.all([
+        applePlaylists(data.developer, data.grant.user, session, false, true),
+        spotifyPlaylists(token.access_token, session, { owner: data.grant.owner, visibility: allowed }),
+      ])
+      function items(rows: typeof apple, side: 'apple' | 'spotify') {
+        const linked = new Set(data.linked.map((pair) => pair[side]))
+        return rows.map(({ id, name, count, sharedId }) => ({
+          id,
+          name,
+          count,
+          sharedId,
+          linked: linked.has(id) || (!!sharedId && linked.has(sharedId)),
+        }))
+      }
+      return { spotifyAccess: allowed, apple: items(apple, 'apple'), spotify: items(spotify, 'spotify') }
+    }),
+})
+const previewResult = v.object({
+  ticket: v.string(),
+  appleCount: v.number(),
+  spotifyCount: v.number(),
+  shared: v.number(),
+  toApple: v.number(),
+  toSpotify: v.number(),
+  held: v.number(),
+  deferred: v.number(),
+  appleVisibility: v.string(),
+  public: v.boolean(),
+})
+export const preview = action({
+  args: { apple: v.string(), spotify: v.string(), appleName: v.string(), spotifyName: v.string() },
+  returns: previewResult,
+  handler: async (ctx, args): Promise<typeof previewResult.type> =>
+    readConnected(ctx, false, async (data) => {
+      const binding = pairBinding.parse(args)
+      const { apple, spotify, appleName } = binding
+      if (data.linked.some((p) => p.apple === apple || p.spotify === spotify))
+        throw new ConvexError({ code: 'linked' })
+      const token = await spotifyAccess(ctx, data)
+      const provider = pairProviders(
+        binding,
+        { developer: data.developer, user: data.grant.user, token: token.access_token },
+        data.signal,
+      )
+      const actual = await provider.owners()
+      if (actual.sharedId && data.linked.some((p) => p.apple === actual.sharedId))
+        throw new ConvexError({ code: 'linked' })
+      const allowed = visibility(data.grant, token.scope)
+      if (
+        actual.owner !== data.grant.owner ||
+        (allowed !== 'both' && (allowed === 'public') !== actual.public)
+      )
+        throw new ConvexError({ code: 'permission' })
+      const lists = await provider.read()
+      const diff = pairDiff(lists)
+      const ticket = randomUUID()
+      await ctx.runMutation(internal.users.remember, {
+        id: data.id,
+        until: data.until,
+        apple,
+        spotify,
+        ticket,
+        label: appleName,
+        anchor: await anchorFor(lists),
+        grant: seal(approvalSchema.parse({ binding, ...actual })),
+      })
+      return {
+        ticket,
+        appleCount: lists.apple.length,
+        spotifyCount: lists.spotify.length,
+        shared: diff.shared,
+        toApple: diff.toApple.eligible.length,
+        toSpotify: diff.toSpotify.eligible.length,
+        held: diff.toApple.held + diff.toSpotify.held,
+        deferred: Math.max(0, diff.toApple.eligible.length + diff.toSpotify.eligible.length - pairBatchSize),
+        appleVisibility: actual.appleVisibility,
+        public: actual.public,
+      }
+    }),
 })

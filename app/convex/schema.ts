@@ -8,6 +8,21 @@ export const mode = v.union(v.literal('snapshot'), v.literal('sync'))
 export default defineSchema({
   users: defineTable({
     tokenIdentifier: v.string(),
+    connectedTools: v.optional(v.boolean()),
+    scanAfter: v.optional(v.number()),
+    nextRead: v.optional(v.number()),
+    proposal: v.optional(
+      v.object({
+        ticket: v.string(),
+        expires: v.number(),
+        parent: v.id('playlistPairs'),
+        apple: v.string(),
+        spotify: v.string(),
+        label: v.string(),
+        grant: v.string(),
+        anchor: v.object({ apple: v.number(), spotify: v.number(), digest: v.string() }),
+      }),
+    ),
     syncs: v.optional(
       v.object({ daily: v.id('dailySync'), pair: v.id('playlistPairs'), pairName: v.string() }),
     ),
@@ -22,6 +37,11 @@ export default defineSchema({
   searchBudget: defineTable({ hits: v.array(v.number()), providerUntil: v.number() }),
   browserWrite: defineTable({ until: v.number() }),
   playlistPairs: defineTable({
+    manager: v.optional(v.id('users')),
+    parent: v.optional(v.id('playlistPairs')),
+    label: v.optional(v.string()),
+    reservedUntil: v.optional(v.number()),
+    waiting: v.optional(v.array(v.id('playlistPairs'))),
     apple: v.string(),
     spotify: v.string(),
     grant: v.string(),
@@ -38,6 +58,7 @@ export default defineSchema({
     deferred: v.number(),
     cursor: v.optional(v.number()),
   })
+    .index('by_parent', ['parent'])
     .index('by_due', ['due'])
     .index('by_apple', ['apple'])
     .index('by_spotify', ['spotify']),

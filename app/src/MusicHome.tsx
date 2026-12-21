@@ -48,10 +48,12 @@ function Artwork({ index }: { index: number }) {
 }
 
 export function MusicHome({
+  focused,
   profile,
   children,
   onLinks,
 }: {
+  focused?: boolean
   profile?: ReactNode
   children?: ReactNode
   onLinks?: () => void
@@ -73,36 +75,42 @@ export function MusicHome({
           ))}
       </div>
       <main>
-        <h1>
-          {profile ? 'Your music' : 'Playlist tools'}
-          <span>.</span>
-        </h1>
+        {!focused && (
+          <h1>
+            {profile ? 'Your music' : 'Playlist tools'}
+            <span>.</span>
+          </h1>
+        )}
         {children}
-        <div className="musicActions">
-          {tools.map(([label, desc, search], index) => (
-            <a key={label} href={'/studio?' + search}>
-              <Artwork index={index} />
+        {!focused && (
+          <>
+            <div className="musicActions">
+              {tools.map(([label, desc, search], index) => (
+                <a key={label} href={'/studio?' + search}>
+                  <Artwork index={index} />
+                  <div>
+                    <h2>{label}</h2>
+                    <p>{desc}</p>
+                  </div>
+                  <ArrowRight size={21} />
+                </a>
+              ))}
+            </div>
+            <div className="musicFoot">
+              <p>Files stay on your device. Only shared tracklists leave it.</p>
               <div>
-                <h2>{label}</h2>
-                <p>{desc}</p>
+                <a href="/studio?demo=playlist">
+                  Try the demo <ArrowUpRight size={15} />
+                </a>
+                {onLinks ? (
+                  <button onClick={onLinks}>Saved links</button>
+                ) : (
+                  <a href="/studio?links=1">Saved links</a>
+                )}
               </div>
-              <ArrowRight size={21} />
-            </a>
-          ))}
-        </div>
-        <div className="musicFoot">
-          <p>Files stay on your device. Only shared tracklists leave it.</p>
-          <div>
-            <a href="/studio?demo=playlist">
-              Try the demo <ArrowUpRight size={15} />
-            </a>
-            {onLinks ? (
-              <button onClick={onLinks}>Saved links</button>
-            ) : (
-              <a href="/studio?links=1">Saved links</a>
-            )}
-          </div>
-        </div>
+            </div>
+          </>
+        )}
       </main>
     </div>
   )

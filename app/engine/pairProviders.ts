@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { appleCandidates, appleTracks, createReadSession, spotifyTracks } from './readers'
 import { spotifyMatches } from './spotifySync'
-import { WriteDeclined, planPair, type Lists, type Side } from './pairSync'
+import { pairBatchSize, WriteDeclined, planPair, type Lists, type Side } from './pairSync'
 import { retryDelay } from './operations'
 import { pauseSearch } from './searchGate'
 import type { Track } from './types'
@@ -40,6 +40,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
               id: z.literal(pair.apple),
               attributes: z.object({
                 name: z.literal(pair.appleName),
+                playParams: z.object({ globalId: z.string().optional() }).nullish(),
                 canEdit: z.literal(true),
                 isPublic: z.boolean().optional(),
                 isCollaborative: z.literal(false).optional(),
@@ -63,6 +64,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
       throw Error('Spotify did not confirm a playlist you own.')
     const visible = attrs.data.data[0]!.attributes.isPublic
     return {
+      sharedId: attrs.data.data[0]!.attributes.playParams?.globalId,
       owner: owned.data.owner.id,
       public: owned.data.public,
       appleVisibility: visible === undefined ? 'unknown' : visible ? 'public' : 'private',
@@ -86,7 +88,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
         const result = await appleCandidates(t, developer, user, session)
         return result.incomplete ? [] : result.tracks
       },
-      40,
+      pairBatchSize,
       skip,
     )
   }
@@ -94,7 +96,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
     const apple = side === 'apple'
     if (
       !items.length ||
-      items.length > 40 ||
+      items.length > pairBatchSize ||
       items.some((t) => !(apple ? /^\d+$/ : /^[a-zA-Z0-9]{22}$/).test(t.id))
     )
       throw Error('Invalid additions')

@@ -141,20 +141,22 @@ export function compilationReview(
 export async function auditApple(
   developer: string,
   user: string,
-  transferName: string,
+  transferName: string | null,
   signal: AbortSignal,
   detailLimit = 0,
 ) {
   const session = createReadSession(signal)
   const names = await applePlaylists(developer, user, session, true)
-  const matches = names.filter((t) => t.name.trim().toLowerCase() === transferName.trim().toLowerCase())
-  if (matches.length !== 1) throw Error('Choose a unique transfer playlist.')
-  const transfer = matches[0]!
+  const matches = names.filter(
+    (t) => t.name.trim().toLowerCase() === (transferName ?? 'liked (transfer)').trim().toLowerCase(),
+  )
+  if (transferName !== null && matches.length !== 1) throw Error('Choose a unique transfer playlist.')
+  const transfer = matches.length === 1 ? matches[0] : undefined
   const library = await appleTracks(developer, user, null, () => {}, session)
   const saved = library.tracks
   const lists: PlaylistSnapshot[] = []
   let countMismatches = 0
-  const pending = [transfer, ...names.filter((n) => n.id !== transfer.id)]
+  const pending = transfer ? [transfer, ...names.filter((n) => n.id !== transfer.id)] : [...names]
   async function read() {
     for (let list = pending.shift(); list; list = pending.shift()) {
       const result = await appleTracks(developer, user, list.id, () => {}, session)
@@ -175,14 +177,14 @@ export async function auditApple(
   const impact = cleanupImpact(choices, lists, complete)
   // Even when playlist coverage is partial, show independently verified recording pairs for review.
   const recordingCheck = cleanupImpact(choices, [], true)
-  const transferList = lists.find((p) => p.id === transfer.id)!
+  const transferList = lists.find((p) => p.id === transfer?.id)
   const usage = playlistPositions(saved, lists)
   function positions(refs?: Map<string, Set<number>>) {
     if (!refs) return []
     return lists.filter((p) => refs.has(p.id)).map((p) => ({ name: p.name, positions: [...refs.get(p.id)!] }))
   }
   const review = duplicateReview(saved, false).filter((row) => row.tier === 'review')
-  const initial = compilationReview(saved, lists, transfer.id, [], usage)
+  const initial = compilationReview(saved, lists, transfer?.id ?? '', [], usage)
   const keys = [
     ...new Set(
       [
@@ -192,14 +194,14 @@ export async function auditApple(
     ),
   ]
   const releases = await appleReleases(keys.slice(0, 500), developer, session)
-  const rows = compilationReview(saved, lists, transfer.id, releases, usage)
+  const rows = compilationReview(saved, lists, transfer?.id ?? '', releases, usage)
   const affected = new Set(rows.flatMap((r) => [...r.refs.keys()]))
   return {
     library: saved.length,
     skipped: library.skipped,
     degraded: library.degradedCatalog ?? 0,
     playlists: lists.length,
-    transferSize: transferList.tracks.length + transferList.skipped,
+    transferSize: transferList ? transferList.tracks.length + transferList.skipped : 0,
     countMismatches,
     playlistSkips: lists.reduce((n, p) => n + p.skipped, 0),
     duplicateGroups: groups.length,

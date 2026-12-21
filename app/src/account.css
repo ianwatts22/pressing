@@ -125,3 +125,41 @@
     margin: 8px 0 11px;
   }
 }
+.connectedActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 32px;
+}
+.connectedActions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 19px;
+  font-size: 16px;
+  font-weight: 650;
+  border-radius: 12px;
+}
+.connectedActions svg {
+  width: 19px;
+  height: 19px;
+}
+.connectedActions button.primary {
+  background: var(--green);
+  color: white;
+}
+.connectedActions button:hover {
+  filter: brightness(0.93);
+}
+@media (max-width: 520px) {
+  .connectedActions button {
+    flex: auto;
+    padding: 13px 9px;
+    font-size: 15px;
+  }
+  .connectedActions {
+    gap: 7px;
+    margin-bottom: 24px;
+  }
+}
