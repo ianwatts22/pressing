@@ -1,12 +1,13 @@
 import { useState, useEffect, useMemo } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronDown, Disc3, Search, ListMusic, ChevronRight } from 'lucide-react'
 import { ConvexError } from 'convex/values'
-import type { auditApple } from '../engine/appleCleanup'
+import type { FunctionReturnType } from 'convex/server'
+import type { api } from '../convex/_generated/api'
 import { choice, choices, type Choice } from './duplicateChoice'
 import type { Advice } from '../engine/duplicateReview'
 import './appleReview.css'
 
-type Audit = Awaited<ReturnType<typeof auditApple>>
+type Audit = FunctionReturnType<typeof api.pairRunner.scan>
 type Copy = Audit['duplicateExamples'][number]['other'][number]
 type Match = Audit['duplicateExamples'][number] & {
   advice?: Advice
@@ -24,10 +25,11 @@ function alternatives(audit: Audit): Match[] {
       saved.set(copy.id, { album: group.keep, id: group.keepId, advice: group.advice })
   }
   return audit.details.flatMap((item) => {
-    const keep = item.to ?? item.reviewTo
-    const keepId = item.toId ?? item.reviewToId
+    const lead = item.alternate
+    const keep = item.to ?? item.reviewTo ?? lead?.album
+    const keepId = item.toId ?? item.reviewToId ?? lead?.id
     if (!keep || !keepId) return []
-    const catalog = (item.to ? item.status : item.reviewOrigin) === 'catalog'
+    const catalog = lead ? !lead.saved : (item.to ? item.status : item.reviewOrigin) === 'catalog'
     return [
       {
         title: item.title,
@@ -39,7 +41,16 @@ function alternatives(audit: Audit): Match[] {
         advice: item.advice,
         catalog,
         savedPick: catalog && item.advice?.choice === 'prefer' ? saved.get(item.fromId) : undefined,
-        reason: item.to ? undefined : item.reviewReason || 'Check this version before choosing.',
+        reason: item.to
+          ? undefined
+          : lead
+            ? {
+                timing: 'The recording code matches, but the other details don’t confirm the same version.',
+                linked:
+                  'MusicBrainz links the recording codes, but Apple lists different codes. Keep the original.',
+                code: 'The title and timing agree, but the recording codes differ. Keep the original.',
+              }[lead.basis]
+            : item.reviewReason || 'Keep the original.',
       },
     ]
   })
@@ -134,25 +145,58 @@ function Coverage({ audit }: { audit: Audit }) {
     [audit.degraded, 'incomplete catalog results'],
     [audit.uncheckedCodes, 'recording codes left to check'],
   ].filter(([n]) => n)
-  if (!missing.length) return null
+  if (!missing.length && !audit.search?.incomplete) return null
   return (
     <details className="appleCoverage">
       <summary>Some entries couldn’t be verified</summary>
       <ul>
+        {audit.search?.incomplete && <li>Apple catalog search was partial.</li>}
         {missing.map(([n, text]) => (
           <li key={text}>
             {n} {text}
           </li>
         ))}
       </ul>
-      <p>Check playlist positions before making any changes in Apple Music.</p>
+      <p>Leave the originals in place. Missing entries can hide playlist positions.</p>
+    </details>
+  )
+}
+
+function PlaylistImpact({ audit }: { audit: Audit }) {
+  const plan = audit.recovery
+  if (!plan?.slots)
+    return plan?.blocked ? (
+      <p className="appleHold">Playlist impact couldn’t be verified. Keep the originals.</p>
+    ) : null
+  return (
+    <details className="appleCoverage appleImpact">
+      <summary>
+        Playlist impact · {plan.slots.toLocaleString()} {plan.slots === 1 ? 'position' : 'positions'} in{' '}
+        {plan.playlists.length} {plan.playlists.length === 1 ? 'playlist' : 'playlists'}
+      </summary>
+      <p>
+        Across both tabs, each position counts once. The preview keeps the original order and repeats. Apple’s
+        web API can’t replace tracks in place.
+      </p>
+      {plan.blocked && <p className="appleHold">Incomplete plan. Keep the original playlists.</p>}
+      <ul>
+        {[...plan.playlists]
+          .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+          .map((list) => (
+            <li key={list.id}>
+              <span>{list.name || 'Untitled playlist'}</span> <strong>{list.count.toLocaleString()}</strong>
+            </li>
+          ))}
+      </ul>
     </details>
   )
 }
 
 function Matches({ audit, compilation, picks }: { audit: Audit; compilation: boolean; picks: Match[] }) {
   const strong = compilation ? audit.alreadySaved + audit.catalogMatches : audit.recordingGroups
-  const uncertain = compilation ? audit.reviewCatalog + audit.reviewSaved : audit.reviewGroups
+  const uncertain = compilation
+    ? audit.reviewCatalog + audit.reviewSaved + (audit.search?.leads ?? 0)
+    : audit.reviewGroups
   const likely = (compilation ? audit.suggestedReleases : audit.suggestedGroups) ?? 0
   const totals = { Matched: strong, Likely: likely, 'Keep all': uncertain - likely }
   const [tier, setTier] = useState<Choice>(choices.find((key) => totals[key]) ?? 'Matched')
@@ -266,13 +310,15 @@ function Report({ audit }: { audit: Audit }) {
     audit.alreadySaved -
     audit.catalogMatches -
     audit.reviewSaved -
-    audit.reviewCatalog
+    audit.reviewCatalog -
+    (audit.search?.leads ?? 0)
   const [compilation, setCompilation] = useState(picks.length > 0)
   return (
     <>
       <p role="status">
         {audit.library.toLocaleString()} songs · {audit.playlists.toLocaleString()} playlists · Read only
       </p>
+      <PlaylistImpact audit={audit} />
       <Coverage audit={audit} />
       <div className="appleKinds" role="group" aria-label="Findings">
         <button aria-pressed={compilation} onClick={() => setCompilation(true)}>
@@ -284,8 +330,8 @@ function Report({ audit }: { audit: Audit }) {
       </div>
       {compilation && noAlternative > 0 && (
         <p>
-          Keep {noAlternative.toLocaleString()} other compilation entries as they are. No clear alternative
-          found.
+          No clear alternative for {noAlternative.toLocaleString()} other compilation{' '}
+          {noAlternative === 1 ? 'track' : 'tracks'}.
         </p>
       )}
       <Matches key={String(compilation)} compilation={compilation} picks={picks} audit={audit} />

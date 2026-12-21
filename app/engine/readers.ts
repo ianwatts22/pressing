@@ -1,3 +1,4 @@
+import { searchTitle } from './compilationSearch'
 import { beforeSearch, pauseSearch } from './searchGate'
 import { cooldown, phaseOf, report, retryDelay } from './operations'
 import { beginRequest, quotaExceeded, type Provider } from './syncDiagnostics'
@@ -756,4 +757,83 @@ export async function appleReleases(keys: string[], developer: string, session: 
     }
   }
   return tracks
+}
+
+// Search results omit album credits. Re-fetch shortlisted IDs with their album relationship.
+export async function searchAppleReleases(
+  sources: Track[],
+  developer: string,
+  session: ReadSession,
+  deadline: number,
+  signal: AbortSignal,
+) {
+  if (!sources.length) return { tracks: [] as Track[], checked: 0, terms: 0, incomplete: false }
+  const market = await session.storefront
+  if (!market) throw Error('Missing Apple storefront')
+  const terms = new Map<string, Track[]>()
+  for (const t of sources) {
+    const term = (t.artist + ' ' + t.title).trim().slice(0, 220)
+    const group = terms.get(term) ?? []
+    group.push(t)
+    terms.set(term, group)
+  }
+  const queue = [...terms].slice(0, 450)
+  const ids = new Set<string>()
+  let checked = 0
+  let stopped = false
+  const searchUntil = deadline - Math.min(30000, Math.max(0, deadline - Date.now()) / 4)
+  async function worker() {
+    while (!stopped && queue.length && Date.now() < searchUntil) {
+      const [term, group] = queue.shift()!
+      const url = new URL(apple + 'catalog/' + market + '/search')
+      url.searchParams.set('term', term)
+      url.searchParams.set('types', 'songs')
+      url.searchParams.set('limit', '25')
+      try {
+        const page = await session.apple.request(url, auth(developer))
+        if (!page.results || typeof page.results !== 'object' || Array.isArray(page.results))
+          throw Error('Missing results')
+        const songs = object(page.results).songs
+        const data = songs === undefined ? [] : object(songs).data
+        if (!Array.isArray(data)) throw Error('Incomplete song search')
+        for (const item of data) {
+          const t = catalogTrack(item)
+          if (
+            t &&
+            group.some(
+              (s) =>
+                s.seconds &&
+                t.seconds &&
+                Math.abs(s.seconds - t.seconds) <= 3 &&
+                (code(t) === code(s) || words(searchTitle(t.title)) === words(searchTitle(s.title))),
+            )
+          )
+            ids.add(t.id)
+        }
+        checked++
+      } catch {
+        signal.throwIfAborted()
+        stopped = true
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, session.apple.parallel) }, worker))
+  const pending = [...ids].sort()
+  const tracks: Track[] = []
+  for (let i = 0; i < pending.length && Date.now() < deadline; i += 100) {
+    try {
+      const batch = await catalogBatch(pending.slice(i, i + 100), market, developer, session)
+      tracks.push(...batch.values())
+    } catch {
+      signal.throwIfAborted()
+      stopped = true
+      break
+    }
+  }
+  return {
+    tracks,
+    checked,
+    terms: terms.size,
+    incomplete: stopped || terms.size !== checked || tracks.length !== ids.size,
+  }
 }

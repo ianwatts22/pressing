@@ -1,7 +1,9 @@
+import { alternateEditions, currentCredit } from './compilationSearch'
+import { playlistRecovery, type RecoveryProposal } from './playlistRecovery'
 import { cleanupImpact, editionDuplicates, type PlaylistSnapshot } from './consolidate'
 import { preferredCopy, normalizeEdition, albumFamily } from './editions'
 import { albumCredit, code, eligibleForSuggestion, isCompilation, songCredits, words } from './matcher'
-import { applePlaylists, appleTracks, appleReleases, createReadSession } from './readers'
+import { applePlaylists, appleTracks, appleReleases, searchAppleReleases, createReadSession } from './readers'
 import {
   byCode,
   creditedArtist,
@@ -164,7 +166,9 @@ export async function auditApple(
   transferName: string | null,
   signal: AbortSignal,
   detailLimit = 0,
+  related?: (tracks: Track[]) => Promise<Map<string, string[]>>,
 ) {
+  const deadline = Date.now() + 410000
   const session = createReadSession(signal)
   const names = await applePlaylists(developer, user, session, true)
   const matches = names.filter(
@@ -216,10 +220,95 @@ export async function auditApple(
     ),
   ]
   const releases = await appleReleases(keys.slice(0, 500), developer, session)
-  const rows = compilationReview(saved, lists, transfer?.id ?? '', releases, usage)
+  const baseline = compilationReview(saved, lists, transfer?.id ?? '', releases, usage)
+  const resolved = (r: (typeof baseline)[number]) => !!r.target || r.advice?.choice === 'prefer'
+  const gaps = baseline.filter((r) => !resolved(r)).map((r) => r.source)
+  const lookup = gaps.filter((t) => code(t) && t.available && t.seconds)
+  let links = new Map<string, string[]>()
+  const aliases: Track[] = []
+  let partialAliases = false
+  if (related && lookup.length) {
+    try {
+      links = await related(lookup)
+      const aliasCodes = [...new Set([...links.values()].flat())].filter(
+        (k) => !keys.slice(0, 500).includes(k),
+      )
+      partialAliases = aliasCodes.length > 100 || new Set(lookup.map(code)).size > 500
+      for (let i = 0; i < Math.min(100, aliasCodes.length); i += 20) {
+        aliases.push(...(await appleReleases(aliasCodes.slice(i, i + 20), developer, session)))
+      }
+    } catch {
+      signal.throwIfAborted()
+      partialAliases = true
+    }
+  }
+  const extra = await searchAppleReleases(lookup, developer, session, deadline, signal)
+  const catalog = [...new Map([...releases, ...aliases, ...extra.tracks].map((t) => [t.id, t])).values()]
+  const current = await Promise.all(saved.map(async (t) => currentCredit(t, await session.catalog.get(t.id))))
+  const updatedUsage = new Map(usage)
+  for (const [i, t] of current.entries()) {
+    const refs = usage.get(saved[i]!)
+    if (refs && t !== saved[i]) updatedUsage.set(t, refs)
+  }
+  const expanded = compilationReview(current, lists, transfer?.id ?? '', catalog, updatedUsage)
+  const bySource = new Map(expanded.map((r) => [r.source, r]))
+  const rows = baseline.map((r) => {
+    const next = bySource.get(r.source)
+    return !resolved(r) && next && resolved(next) ? next : r
+  })
+  const alternate = alternateEditions(current, catalog, links)
+  const leads = new Map(
+    rows
+      .filter((r) => !resolved(r) && !r.reviewTarget && r.status !== 'ambiguous')
+      .map((r) => [r.source, alternate(r.source)]),
+  )
+  const proposals: RecoveryProposal[] = []
+  for (const { keep, others, advice } of review)
+    if (advice?.choice === 'prefer') {
+      for (const source of others) proposals.push({ source, target: keep, kind: 'suggested' })
+    }
+  const suggestedSlots = proposals.reduce(
+    (n, { source }) => n + positions(usage.get(source)).reduce((m, p) => m + p.positions.length, 0),
+    0,
+  )
+  for (const [i, { group, keepId }] of choices.entries()) {
+    if (!recordingCheck || recordingCheck.held.has(i)) continue
+    const target = group.find((t) => t.id === keepId)!
+    for (const source of group) if (source !== target) proposals.push({ source, target, kind: 'strict' })
+  }
+  const existing = new Set(proposals.map((p) => p.source.id))
+  const protectedIds = new Set(
+    review
+      .filter((r) => r.advice?.choice !== 'prefer')
+      .flatMap((r) => [r.keep, ...r.others].map((t) => t.id)),
+  )
+  for (const row of rows) {
+    if (!resolved(row) || existing.has(row.source.id) || protectedIds.has(row.source.id)) continue
+    const target = row.target ?? row.reviewTarget!
+    proposals.push({
+      source: row.source,
+      target,
+      kind: target.library ? (row.target ? 'strict' : 'suggested') : 'catalog',
+    })
+  }
+  const coverage = complete && !lists.some((p) => p.skipped || p.degradedCatalog)
+  const recovery = playlistRecovery(current, lists, proposals, coverage)
+  const search = {
+    checked: extra.checked,
+    terms: extra.terms,
+    incomplete: extra.incomplete || partialAliases,
+    aliases: aliases.length,
+    linkedCodes: links.size,
+    additional: rows.filter(resolved).length - baseline.filter(resolved).length,
+    leads: [...leads.values()].filter(Boolean).length,
+  }
+
   const affected = new Set(rows.flatMap((r) => [...r.refs.keys()]))
   return {
     library: saved.length,
+    search,
+    suggestedSlots,
+    recovery: detailLimit ? recovery : null,
     skipped: library.skipped,
     degraded: library.degradedCatalog ?? 0,
     playlists: lists.length,
@@ -283,6 +372,7 @@ export async function auditApple(
         advice,
         artist: source.artist,
         title: source.title,
+        alternate: leads.get(source) ?? null,
         from: source.album,
         fromId: source.id,
         transfer,

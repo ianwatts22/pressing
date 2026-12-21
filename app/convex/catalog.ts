@@ -1,7 +1,15 @@
 import { v, type Infer } from 'convex/values'
 import { internal } from './_generated/api'
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server'
-import { entry, maxRecordings, normalize, parseRecording, recordingIds, type Entry } from './catalogData'
+import {
+  recording,
+  entry,
+  maxRecordings,
+  normalize,
+  parseRecording,
+  recordingIds,
+  type Entry,
+} from './catalogData'
 
 const day = 86400000
 const snapshot = v.object({
@@ -226,5 +234,37 @@ export const spotifyAlbum = internalAction({
       if (id && rel.ended === false) ids.add(id)
     }
     return ids.size === 1 ? [...ids][0]! : null
+  },
+})
+
+// Read only existing independent recordings. Never submit library contents to MusicBrainz.
+export const alternateRecordings = internalQuery({
+  args: { codes: v.array(v.string()) },
+  returns: v.array(v.object({ isrc: v.string(), recording })),
+  handler: async (ctx, { codes }) => {
+    if (codes.length > 50) throw Error('Too many recording codes')
+    const results = []
+    for (const raw of codes) {
+      const isrc = normalize(raw)
+      const hit = await ctx.db
+        .query('mbLookups')
+        .withIndex('by_isrc', (q) => q.eq('isrc', isrc))
+        .unique()
+      if (
+        !hit ||
+        hit.ambiguousAt !== undefined ||
+        hit.ids.length !== 1 ||
+        Date.now() - hit.fetchedAt >= 30 * day
+      )
+        continue
+      const row = await ctx.db
+        .query('mbRecordings')
+        .withIndex('by_mbid', (q) => q.eq('mbid', hit.ids[0]!))
+        .unique()
+      if (!row || row.isrcs.length < 2 || row.isrcs.length > 4 || !row.isrcs.includes(isrc)) continue
+      const { _id, _creationTime, fetchedAt, ...recording } = row
+      results.push({ isrc, recording })
+    }
+    return results
   },
 })

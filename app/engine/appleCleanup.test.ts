@@ -140,3 +140,45 @@ it('uses a unique catalog reference when a saved track has no library ID and nev
   expect(compilationReview([{ ...compilation, libraryId: 'i.b' }], [list], list.id)[0]!.transfer).toBe(false)
   expect(compilationReview([bare, { ...bare }], [list], list.id).every((r) => !r.transfer)).toBe(true)
 })
+
+it('keeps library results when an optional alternate recording lookup fails', async () => {
+  const attrs = { name: album.title, artistName: album.artist, albumName: 'Summer', durationInMillis: 227000 }
+  const song = {
+    type: 'library-songs',
+    id: 'i.a',
+    attributes: { ...attrs, playParams: { id: 'i.a', catalogId: '101' } },
+  }
+  const catalog = {
+    type: 'songs',
+    id: '101',
+    attributes: { ...attrs, playParams: { id: '101' }, isrc: album.isrc },
+    relationships: {
+      albums: { data: [{ attributes: { artistName: 'Various Artists', isCompilation: true } }] },
+    },
+  }
+  let tried = false
+  vi.stubGlobal('fetch', async (url: URL) => {
+    if (url.pathname.endsWith('/playlists')) return Response.json({ data: [] })
+    if (url.pathname.endsWith('/storefront')) return Response.json({ data: [{ id: 'us' }] })
+    if (url.pathname.endsWith('/search')) return Response.json({ results: {} })
+    if (url.searchParams.get('filter[isrc]') === 'USXXX2600007') {
+      tried = true
+      return Response.json({ data: null })
+    }
+    return Response.json({ data: [url.pathname.includes('/catalog/') ? catalog : song] })
+  })
+  const report = await auditApple(
+    'dev',
+    'user',
+    null,
+    new AbortController().signal,
+    10,
+    async () => new Map([[album.isrc, ['USXXX2600007']]]),
+  )
+  expect(tried).toBe(true)
+  expect(report).toMatchObject({
+    library: 1,
+    compilationEntries: 1,
+    search: { incomplete: true, checked: 1 },
+  })
+})
