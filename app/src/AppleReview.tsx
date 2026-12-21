@@ -12,17 +12,16 @@ type Match = Audit['duplicateExamples'][number] & {
   advice?: Advice
   reason?: string
   transfer?: boolean
-  savedPick?: { album: string; id: string }
+  savedPick?: { album: string; id: string; advice?: Advice }
   catalog?: boolean
 }
 
 function alternatives(audit: Audit): Match[] {
-  const saved = new Map<string, { album: string; id: string }>()
-  for (const group of [
-    ...audit.duplicateExamples,
-    ...audit.reviewExamples.filter((r) => r.advice?.choice === 'prefer'),
-  ]) {
-    for (const copy of group.other) saved.set(copy.id, { album: group.keep, id: group.keepId })
+  const saved = new Map<string, Match['savedPick']>()
+  for (const group of audit.reviewExamples) {
+    if (group.advice?.choice !== 'prefer') continue
+    for (const copy of group.other)
+      saved.set(copy.id, { album: group.keep, id: group.keepId, advice: group.advice })
   }
   return audit.details.flatMap((item) => {
     const keep = item.to ?? item.reviewTo
@@ -89,7 +88,8 @@ function Result({ row, compilation }: { row: Match; compilation: boolean }) {
       </summary>
       <div className="appleEvidence">
         <p>
-          {row.advice?.reason ||
+          {row.savedPick?.advice?.reason ||
+            row.advice?.reason ||
             row.reason ||
             (compilation
               ? 'Recording code and rating match. Durations agree within one second.'

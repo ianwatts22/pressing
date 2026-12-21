@@ -4,6 +4,8 @@ import { albumCredit, code, eligibleForSuggestion, isCompilation, songCredits, w
 import { applePlaylists, appleTracks, appleReleases, createReadSession } from './readers'
 import {
   byCode,
+  creditedArtist,
+  differentMix,
   duplicateReview,
   reviewableRecording,
   references,
@@ -20,6 +22,7 @@ function compilation(t: Track) {
 function alternative(from: Track, to: Track) {
   return (
     from.id !== to.id &&
+    !differentMix([from, to]) &&
     !!code(from) &&
     code(from) === code(to) &&
     from.available &&
@@ -37,9 +40,8 @@ function alternative(from: Track, to: Track) {
 function possibleArtistRelease(source: Track, choice: Track) {
   return (
     source.id !== choice.id &&
-    (source.explicit === null || choice.explicit === null) &&
-    !!albumCredit(choice) &&
-    albumCredit(choice) === songCredits(choice).artist &&
+    (source.explicit === null || choice.explicit === null || differentMix([source, choice])) &&
+    creditedArtist(choice) &&
     !isCompilation(choice) &&
     !!words(choice.album) &&
     words(source.album) !== words(choice.album) &&
@@ -123,13 +125,19 @@ export function compilationReview(
       const conflict = ratings.size > 1 || Math.max(...durations) - Math.min(...durations) > 1
       const reviewBlocked = proposal.ambiguous || (reviewOptions.length > 0 && conflict)
       const reviewTarget = reviewBlocked ? null : proposal.target
+      const inconsistentRatings = new Set(evidence.map((t) => t.explicit)).size > 1
       const refs = places.get(source) ?? new Map<string, Set<number>>()
       return {
         source,
         target,
         reviewTarget,
         advice: reviewTarget
-          ? reviewAdvice(reviewTarget, [source, ...reviewOptions.filter((t) => t !== reviewTarget)])
+          ? inconsistentRatings
+            ? {
+                choice: 'keepAll' as const,
+                reason: 'Some copies have a content rating and others don’t. Preserve all versions.',
+              }
+            : reviewAdvice(reviewTarget, [source, ...reviewOptions.filter((t) => t !== reviewTarget)])
           : undefined,
         reviewOrigin: reviewTarget ? (reviewSaved.length ? 'saved' : 'catalog') : null,
         transfer: refs.has(transferId),
@@ -180,7 +188,7 @@ export async function auditApple(
   const complete =
     !countMismatches && !library.skipped && !library.degradedCatalog && lists.length === names.length
   const { repeated } = references(saved)
-  const groups = editionDuplicates(saved)
+  const groups = editionDuplicates(saved).filter((group) => !differentMix(group))
   const choices = groups.map((group) => ({
     group,
     keepId: preferredCopy(group).id,
@@ -281,7 +289,7 @@ export async function auditApple(
         status,
         reviewTo: reviewTarget?.album ?? null,
         reviewToId: reviewTarget?.id ?? null,
-        reviewReason: reviewTarget ? 'Check the missing content rating.' : null,
+        reviewReason: reviewTarget ? (advice?.reason ?? 'Check the version.') : null,
         reviewOrigin,
         to: target?.album ?? null,
         toId: target?.id ?? null,

@@ -247,3 +247,27 @@ it('prefers a dated single over an undated copy or a remix album', () => {
   expect(duplicateReview(group)[0]?.keep).toBe(single)
   expect(compilationReview(group, [], '')[0]?.reviewTarget).toBe(single)
 })
+it.each([225, 225.5])('keeps a DJ mix separate even with matching ratings at %s seconds', (seconds) => {
+  const pair = [artist, { ...hits, seconds, album: 'Festival Mixed by River' }]
+  expect(duplicateReview(pair)[0]).toMatchObject({ tier: 'review', advice: { choice: 'keepAll' } })
+  expect(compilationReview(pair, [], '')[0]).toMatchObject({ target: null, advice: { choice: 'keepAll' } })
+})
+it('preserves a conflicting rating on a second compilation', () => {
+  const group = [saved, collection, { ...collection, id: '307', explicit: false }]
+  expect(compilationReview(group, [], '')[0]?.advice?.choice).toBe('keepAll')
+})
+it.each([
+  ['Dawn & Jade', 'Jade & Dawn'],
+  ['Jade', 'Dawn, Jade & River'],
+  ['Jade & Dawn', 'Jade'],
+])('agrees on joint credits for %s on %s', (artist, albumArtist) => {
+  const group = [
+    { ...saved, artist, albumArtist },
+    { ...collection, artist },
+  ]
+  expect(duplicateReview(group)[0]?.advice?.choice).toBe('prefer')
+  expect(compilationReview(group, [], '')[0]).toMatchObject({
+    reviewOrigin: 'saved',
+    advice: { choice: 'prefer' },
+  })
+})

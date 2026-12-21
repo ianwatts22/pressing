@@ -80,12 +80,34 @@ export function preferredSuggestion(tracks: Track[], usage?: (t: Track) => numbe
   )
 }
 
-function creditedArtist(track: Track) {
+export function creditedArtist(track: Track) {
   const artist = albumCredit(track)
   if (!artist) return false
   if (artist === songCredits(track).artist) return true
-  // Apple can combine the lead and guests in a single display credit.
-  return track.artist.split(/;|,\s+|\s+&\s+/).some((name) => words(name) === artist)
+  // Apple can reorder joint credits or list additional performers on the album.
+  const names = (text: string) =>
+    text
+      .split(/;|,\s+|\s+&\s+/)
+      .map(words)
+      .filter(Boolean)
+  const album = names(track.albumArtist)
+  const song = names(track.artist)
+  return (
+    album.length > 0 &&
+    song.length > 0 &&
+    (song.every((name) => album.includes(name)) || album.every((name) => song.includes(name)))
+  )
+}
+
+export function differentMix(group: Track[]) {
+  const mixed = (t: Track) =>
+    /\b(?:mixed by|continuous mix|dj mix|mixed|gapless)\b/.test(
+      words(t.album + ' ' + t.version + ' ' + t.title),
+    )
+  const first = group[0]!
+  return (
+    group.some(mixed) && group.some((t) => words(t.album) !== words(first.album) || mixed(t) !== mixed(first))
+  )
 }
 
 export function reviewAdvice(keep: Track, others: Track[]): Advice {
@@ -100,7 +122,8 @@ export function reviewAdvice(keep: Track, others: Track[]): Advice {
   )
     return leave('Not enough evidence to pick one recording.')
   const ratings = new Set(group.map((t) => t.explicit))
-  if (ratings.size > 1) return leave('Only one side has a content rating. Preserve both copies.')
+  if (ratings.size > 1)
+    return leave('Some copies have a content rating and others don’t. Preserve all versions.')
   const times = group.map((t) => t.seconds!)
   if (Math.max(...times) - Math.min(...times) > 1)
     return leave('The runtimes differ by more than one second.')
@@ -108,15 +131,7 @@ export function reviewAdvice(keep: Track, others: Track[]): Advice {
     group.filter((t) => ['Album', 'Deluxe'].includes(editionName(t))).map((t) => albumFamily(t.album)),
   )
   if (families.size > 1) return leave('More than one artist album fits.')
-  const mixed = (t: Track) =>
-    /\b(?:mixed by|continuous mix|dj mix|mixed|gapless)\b/.test(
-      words(t.album + ' ' + t.version + ' ' + t.title),
-    )
-  if (
-    group.some(mixed) &&
-    others.some((t) => words(t.album) !== words(keep.album) || mixed(t) !== mixed(keep))
-  )
-    return leave('A DJ mix can have different transitions. Preserve both versions.')
+  if (differentMix(group)) return leave('A DJ mix can have different transitions. Preserve both versions.')
   if (
     group.some((t) =>
       /\b(?:re recorded|rerecorded|taylors version|remaster(?:ed)?|re recording)\b/.test(words(t.album)),
@@ -197,6 +212,7 @@ export function duplicateReview(
     const missing = group.some((t) => t.explicit === null)
     const exact =
       !missing &&
+      !differentMix(group) &&
       planConsolidation(
         group.map((t) => ({ ...t, library: true })),
         keep.id,
