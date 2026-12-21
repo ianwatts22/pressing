@@ -234,18 +234,22 @@ function Session() {
   if (!isSignedIn) {
     const tool = requestedTool(location.search)
     const destination = accountUrl(tool)
+    const signup = new URLSearchParams(location.search).has('signup')
     const intent =
       tool &&
       {
-        sync: 'Sign in to sync playlists',
-        scan: 'Sign in to find duplicates',
-        share: 'Sign in to share a playlist',
+        sync: 'sync playlists',
+        scan: 'find duplicates',
+        share: 'share a playlist',
       }[tool]
     return (
       <main className="accountPage">
         <Brand />
-        {intent && <p className="intent">{intent}</p>}
-        {new URLSearchParams(location.search).has('signup') ? (
+        <h1 className="intent">
+          {signup ? 'Sign up' : 'Sign in'}
+          {intent && ' to ' + intent}
+        </h1>
+        {signup ? (
           <SignUp routing="hash" signInUrl={destination} forceRedirectUrl={destination} />
         ) : (
           <SignIn routing="hash" signUpUrl={accountUrl(tool, true)} forceRedirectUrl={destination} />
@@ -306,7 +310,22 @@ export function AccountProviders({ children }: { children: ReactNode }) {
           : undefined
       }
       afterSignOutUrl="/account"
-      appearance={{ variables: { colorPrimary: '#334fe7', fontFamily: 'Archivo, sans-serif' } }}
+      appearance={{
+        variables: {
+          colorPrimary: 'var(--action)',
+          colorPrimaryForeground: '#ffffff',
+          colorBackground: 'var(--surface)',
+          colorForeground: 'var(--ink)',
+          colorNeutral: 'var(--ink)',
+          colorMutedForeground: 'var(--gray)',
+          colorMuted: 'var(--soft)',
+          colorBorder: 'var(--line)',
+          colorInput: 'var(--paper)',
+          colorInputForeground: 'var(--ink)',
+          fontFamily: 'Archivo, sans-serif',
+          fontSize: '16px',
+        },
+      }}
     >
       <ConvexProviderWithClerk client={client} useAuth={useAuth}>
         {children}
