@@ -371,3 +371,23 @@ it('returns a usable preview even when metadata would exceed the encrypted plan 
   expect(batch.items.length).toBeLessThan(100)
   expect(new TextEncoder().encode(JSON.stringify(batch)).length).toBeLessThanOrEqual(350000)
 })
+it('budgets the displayed playlist names alongside the sealed plan', async () => {
+  const proposals = Array.from({ length: 100 }, (_, i) => pair(i))
+  const review = {
+    reasons: new Map(proposals.map((p) => [p.source.isrc, 'Unverified'])),
+    synced: new Set<string>(),
+  }
+  const tracks = proposals.flatMap((p) => [p.source, p.target])
+  const inv = inventory([], [], tracks)
+  for (let i = 0; i < 25; i++) {
+    const id = 'p.list' + i
+    inv.names.push({ id, name: '響'.repeat(100) })
+    inv.writable.add(id)
+    inv.rows.set(id, tracks.map(slot))
+  }
+  const batch = (await proposeBatch(inv, proposals, name, review))!
+  expect(breakdown(review, batch).eligible).toBe(100)
+  expect(batch.items.length).toBeGreaterThan(0)
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+  expect((bytes(batch) * 4) / 3 + bytes(preview(batch, ''))).toBeLessThanOrEqual(600000)
+})

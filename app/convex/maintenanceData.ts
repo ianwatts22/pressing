@@ -18,7 +18,11 @@ export const event = v.object({
   partial: v.optional(v.boolean()),
 })
 export type CleanupEvent = Infer<typeof event>
-export const findings = v.object({ duplicates: v.array(v.string()), compilations: v.array(v.string()) })
+export const findings = v.object({
+  duplicates: v.array(v.string()),
+  compilations: v.array(v.string()),
+  incomplete: v.optional(v.boolean()),
+})
 export const scanCounts = v.object({
   duplicates: v.number(),
   compilations: v.number(),
@@ -54,19 +58,23 @@ export function recordScan(
 ) {
   const { keys, ...data } = counts
   const previous = viewer.findings
-  function added(field: 'duplicates' | 'compilations') {
-    if (!keys || !previous) return undefined
-    if (field === 'duplicates' && previous.duplicates.some((k) => !k.startsWith('r:'))) return undefined
+  const uncertain = previous?.incomplete || previous?.duplicates.some((k) => !k.startsWith('r:'))
+  type Field = 'duplicates' | 'compilations'
+  function added(field: Field) {
+    if (!keys || !previous || uncertain) return undefined
     const old = new Set(previous[field])
     return keys[field].filter((k) => !old.has(k)).length
   }
   // A skipped entry may return on the next read. Only a complete scan can rule out older findings.
-  function retain(field: 'duplicates' | 'compilations') {
+  function retain(field: Field) {
     const current = keys?.[field] ?? []
     if (!counts.partial || !previous) return current
     const prior = previous[field].filter((k) => field !== 'duplicates' || k.startsWith('r:'))
-    return [...new Set([...current, ...prior])].slice(0, 2000)
+    return [...new Set([...current, ...prior])]
   }
+  const duplicates = retain('duplicates')
+  const compilations = retain('compilations')
+  const incomplete = !!(counts.partial && uncertain) || duplicates.length > 2000 || compilations.length > 2000
   return {
     ...record(viewer, {
       at: Date.now(),
@@ -76,6 +84,14 @@ export function recordScan(
       newDuplicates: added('duplicates'),
       newCompilations: added('compilations'),
     }),
-    ...(keys ? { findings: { duplicates: retain('duplicates'), compilations: retain('compilations') } } : {}),
+    ...(keys
+      ? {
+          findings: {
+            duplicates: duplicates.slice(0, 2000),
+            compilations: compilations.slice(0, 2000),
+            incomplete,
+          },
+        }
+      : {}),
   }
 }

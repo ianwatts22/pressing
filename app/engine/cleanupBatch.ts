@@ -277,9 +277,14 @@ export async function proposeBatch(
   batch.affected = [...affected.values()]
   batch.shared = batch.affected.flatMap((l) => (l.sharedId ? [l.sharedId] : []))
   if (!batch.items.length) return null
-  // Leave room for base64, encryption headers and checkpoints under the 500k sealed-plan cap.
+  // Reserve space for encryption, checkpoints and the user's other data, including scan history.
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+  function fits(plan: Batch) {
+    const raw = bytes(plan)
+    return raw <= 350000 && (raw * 4) / 3 + bytes(preview(plan, '')) <= 600000
+  }
   let result = batch
-  while (new TextEncoder().encode(JSON.stringify(result)).length > 350000) {
+  while (!fits(result)) {
     if (result.items.length === 1) return null
     result = withItems(result, result.items.slice(0, Math.ceil(result.items.length / 2)))
   }

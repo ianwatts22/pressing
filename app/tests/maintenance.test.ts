@@ -174,3 +174,19 @@ it('reports new findings on partial reads without forgetting temporarily missing
   await scan('AAA')
   expect((await status())?.history[0]).toMatchObject({ newDuplicates: 0, partial: false })
 })
+it('suppresses deltas after an overflowing partial union until a full baseline is restored', async () => {
+  const { t, user, scan, status } = await setup()
+  await t.run((ctx) =>
+    ctx.db.patch(user, {
+      findings: { duplicates: Array.from({ length: 2000 }, (_, i) => 'r:' + i), compilations: [] },
+    }),
+  )
+  await scan('AAA', 1)
+  expect((await t.run((ctx) => ctx.db.get(user)))?.findings?.incomplete).toBe(true)
+  vi.setSystemTime(Date.now() + 31000)
+  await scan('BBB')
+  expect((await status())?.history[0]?.newDuplicates).toBeUndefined()
+  vi.setSystemTime(Date.now() + 31000)
+  await scan('CCC')
+  expect((await status())?.history[0]?.newDuplicates).toBe(1)
+})
