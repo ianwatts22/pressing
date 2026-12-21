@@ -300,15 +300,16 @@ export function Links({ links, update, close }: Common) {
   )
 }
 
+export type InitialRevision = { revision: number; source: Batch['source'] }
 export function Received({
   link,
   children,
 }: {
   link: LinkRef
-  children: (batch: Batch, info: SavedLink) => ReactNode
+  children: (batch: Batch, info: SavedLink, initial: InitialRevision) => ReactNode
 }) {
   const row = useQuery(api.shares.read, { id: link.id })
-  const [loaded, setLoaded] = useState<{ batch: Batch; info: SavedLink }>()
+  const [loaded, setLoaded] = useState<{ batch: Batch; info: SavedLink; initial: InitialRevision }>()
   const [error, setError] = useState(false)
   const lastOpened = useRef<number | null>(null)
   const failed = useRef(false)
@@ -322,8 +323,10 @@ export function Received({
       unseal(row.ciphertext, link.key)
         .then((data) => {
           if (live) {
-            setLoaded({
-              batch: fromShare(data, link.id),
+            const batch = fromShare(data, link.id)
+            setLoaded((previous) => ({
+              batch,
+              initial: previous?.initial ?? { revision: row.revision, source: batch.source },
               info: {
                 ...link,
                 revision: row.revision,
@@ -331,7 +334,7 @@ export function Received({
                 expiresAt: row.expiresAt,
                 mode: row.mode,
               },
-            })
+            }))
             if (lastOpened.current !== row.revision) {
               capture('share_opened', {
                 mode: row.mode,
@@ -370,5 +373,5 @@ export function Received({
         Opening playlist…
       </div>
     )
-  return children(loaded.batch, loaded.info)
+  return children(loaded.batch, loaded.info, loaded.initial)
 }

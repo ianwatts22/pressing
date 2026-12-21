@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAuth } from '@clerk/react'
 import { useAction, useConvexAuth, useQuery } from 'convex/react'
 import { ConvexError } from 'convex/values'
@@ -115,14 +115,18 @@ type ViewProps = Omit<Props, 'open'> & {
 // Keep the private destination inside the authenticated session, even after the dialog closes.
 function Session({ current, visible, children, close }: ViewProps) {
   const [match, setMatch] = useState<Pick<Batch, 'destination' | 'scope'>>()
-  const batch: Batch = match
-    ? {
-        ...current,
-        destination: match.destination,
-        destinationRole: 'library',
-        scope: [current.scope[0], current.scope[1], match.scope[2], match.scope[3]],
-      }
-    : current
+  const batch = useMemo<Batch>(
+    () =>
+      match
+        ? {
+            ...current,
+            destination: match.destination,
+            destinationRole: 'library',
+            scope: [current.scope[0], current.scope[1], match.scope[2], match.scope[3]],
+          }
+        : current,
+    [current, match],
+  )
   return (
     <>
       {children(batch)}

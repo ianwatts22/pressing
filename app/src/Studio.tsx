@@ -15,7 +15,7 @@ import { demo, identity, plan, manifest, suggest, type Batch, type Row, type Sta
 import './workspace.css'
 import { Brand, Cover, Listen, Modal, Sleeve, ServiceName, facts } from './parts'
 import { date, download, load, saveLinks, setDemo, storedChoices, storedLinks } from './library'
-import { Links, Received, Share } from './Links'
+import { Links, Received, Share, type InitialRevision } from './Links'
 import { Import } from './Import'
 import { readHash, summarizeChange, type SavedLink } from './sharing'
 import { MusicHome } from './MusicHome'
@@ -162,7 +162,7 @@ export function Studio() {
     if (!current && !location.hash) history.replaceState(null, '', location.pathname)
     setPanel(null)
   }
-  function render(batch: Batch, shared?: SavedLink) {
+  function render(batch: Batch, shared?: SavedLink, initial?: InitialRevision) {
     const saved = links.find((l) => l.id === shared?.id)
     const view: Batch =
       shared && comparison?.id === shared.id
@@ -175,6 +175,7 @@ export function Studio() {
         : batch
     const rowsProps = {
       shared,
+      initial,
       choices,
       save,
       open,
@@ -319,6 +320,7 @@ export function Studio() {
 type WorkspaceProps = {
   batch: Batch
   shared?: SavedLink
+  initial?: InitialRevision
   choices: Record<string, string>
   save: (next: Record<string, string>) => void
   open: (b: Batch) => void
@@ -333,6 +335,7 @@ type WorkspaceProps = {
 function Workspace({
   batch,
   shared,
+  initial,
   choices,
   save,
   open,
@@ -347,8 +350,8 @@ function Workspace({
   const [search, setSearch] = useState('')
   const [selected, select] = useState(batch.scope[0] === 'demo-set' ? 1 : 0)
   const [limit, setLimit] = useState(100)
-  const [baseline] = useState(shared?.revision)
-  const [original] = useState(batch.source)
+  const baseline = initial?.revision
+  const original = initial?.source ?? batch.source
   const delta = useMemo(() => summarizeChange(original, batch.source), [original, batch.source])
   const [mobileTrack, setMobileTrack] = useState<string | null>(null)
   useEffect(() => {
@@ -508,7 +511,7 @@ function Workspace({
       )}
     </aside>
   )
-  const latest = shared && Math.max(baseline ?? 0, saved?.revision ?? 0) < shared.revision
+  const latest = shared && (saved?.revision ?? baseline ?? 0) < shared.revision
   return (
     <div className="reviewDesk">
       {sample && (

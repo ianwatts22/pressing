@@ -2,13 +2,15 @@
 
 [Open Pass the Set](https://passtheset.vercel.app/) · [Try the DJ set](https://passtheset.vercel.app/studio?demo=dj)
 
-Compare two playlist exports, find tracks already in your library and review uncertain releases. [Try the studio](https://passtheset.vercel.app/studio) with sample tracks or choose **New playlist** to use your own files. The public studio exports a plan and never changes your accounts.
+Sign in with a linked account to [sync playlists](https://passtheset.vercel.app/account?tool=sync), [find duplicates](https://passtheset.vercel.app/account?tool=scan) or [copy a public playlist link](https://passtheset.vercel.app/account?tool=share). Search by name or paste a Spotify or Apple Music playlist link. Only **Start daily sync** enables verified additions to the pair. Checks leave both playlists unchanged.
+
+Music connections are in private beta. Anyone can [try the demo](https://passtheset.vercel.app/studio?demo=playlist) or share a DJ tracklist.
 
 The [private dashboard](app/README.md) also has a [SoundCloud playlist preview](app/SOUNDCLOUD.md) that stays disabled pending provider approval.
 
 ## Send a set
 
-1. Choose **New playlist**. Paste timestamped lines such as `04:11 Solange - Losing You` or upload a tracklist. You can skip the destination file.
+1. Open [DJ tracklist](https://passtheset.vercel.app/studio?tracklist=1), paste lines such as `04:11 Solange - Losing You` and choose **Review tracklist**.
 2. Select a track to look it up on Apple Music, Spotify, SoundCloud or YouTube Music. Use **Skip track** to omit it.
 3. Choose **Share**. A **Snapshot** fixes the tracklist at that moment. A **Sync link** lets you replace it later. Copy the resulting link.
 4. For a revision, open the updated playlist and use **Share → Update a sync link**. Confirm which link to replace. A listener with the link open sees the new version and a fresh comparison against their private library. A listener who uses **Follow** can reopen the link from **Links** in that browser.
@@ -17,7 +19,7 @@ A sync link follows published revisions. It does not watch a music account or ch
 
 ## Privacy
 
-Tracks are compared locally. Sharing encrypts the playlist name, track metadata, recording codes, timing and order in your browser. The destination library, provider IDs, profile and match decisions stay out of the shared data. Anyone with the full link can open it. Share only material you have permission to distribute.
+Convex reads linked accounts for playlist checks and syncing. When you match a shared set against your saved Apple Music songs, the browser compares them locally. Sharing a DJ tracklist encrypts the playlist name, track metadata, recording codes, timing and order in your browser. The destination library, provider IDs, profile and match decisions stay out of the shared data. Anyone with the full link can open it. Share only material you have permission to distribute.
 
 Convex stores encrypted content and revision metadata. The URL fragment contains the reading key. Keep the link private. The separate editing key lives in this browser’s site data. If you clear that data, you lose control of the link. Revoke from **Links** or let it expire 30 days after creation. Revocation cannot recall a downloaded copy. Opening a search link sends the song and artist to the selected service.
 
