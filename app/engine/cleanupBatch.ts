@@ -65,7 +65,10 @@ function hit(t: Track, s: AppleSlot) {
 }
 export function sameItem(t: Track, s: AppleSlot) {
   return (
-    t.id === s.id && (!t.libraryId || t.libraryId === s.ref) && !!s.track && identity(t) === identity(s.track)
+    t.id === s.id &&
+    (!t.libraryId || t.libraryId === s.ref) &&
+    !!s.track?.available &&
+    identity(t) === identity(s.track)
   )
 }
 export function coverage(inv: Inventory) {

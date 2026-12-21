@@ -5,6 +5,7 @@ import {
   checkList,
   checkLocations,
   confirmsEdition,
+  compatible,
   requireSafe,
   type Batch,
   type Inventory,
@@ -67,6 +68,9 @@ export async function runCleanup(
   )
   const catalog = await provider.catalog(items.flatMap(({ source, target }) => [source.id, target.id]))
   for (const { source, target } of items) {
+    const from = catalog.find((song) => song.id === source.id)
+    const to = catalog.find((song) => song.id === target.id)
+    requireSafe(from && to && compatible(from, to), 'The current recordings differ. Keep the originals.')
     for (const t of [source, target]) {
       const current = catalog.find((song) => song.id === t.id)
       requireSafe(
@@ -110,13 +114,13 @@ export async function runCleanup(
     batch.pending = undefined
   }
   async function write(key: string, operation: () => Promise<void>) {
+    const sent = provider.dispatchCount
     batch.pending = key
-    await checkpoint()
     try {
       await operation()
     } catch (e) {
       // A rejected POST didn't apply. Ambiguous failures still require readback.
-      if (e instanceof CleanupRateLimited) batch.pending = undefined
+      if (provider.dispatchCount === sent || e instanceof CleanupRateLimited) batch.pending = undefined
       throw e
     }
     batch.pending = undefined

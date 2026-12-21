@@ -12,6 +12,7 @@ export default defineSchema({
     cleanup: v.optional(storedCleanup),
     connectedTools: v.optional(v.boolean()),
     scanAfter: v.optional(v.number()),
+    appleRetryAt: v.optional(v.number()),
     nextRead: v.optional(v.number()),
     proposal: v.optional(
       v.object({

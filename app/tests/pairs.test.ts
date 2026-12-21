@@ -442,9 +442,18 @@ it('returns a compressed private comparison without exposing credentials', async
 })
 
 async function cleanupAccount(
-  opts: { throttle?: boolean; dropResponse?: boolean; noSave?: boolean; stagedDrift?: boolean } = {},
+  opts: {
+    preflight?: boolean
+    changedPair?: boolean
+    throttle?: boolean
+    dropResponse?: boolean
+    noSave?: boolean
+    stagedDrift?: boolean
+  } = {},
 ) {
-  const { viewer, stranger, toggle } = await managed()
+  const { t, viewer, stranger, toggle } = await managed()
+  let privateReads = 0,
+    scanned = false
   const library = ['100', '200', '300']
   const names = new Map([['p.night', 'Night']])
   const lists = new Map([['p.night', ['100', '300']]])
@@ -508,16 +517,25 @@ async function cleanupAccount(
     if (path === '/v1/me/storefront') return data([{ id: 'us' }])
     if (path === '/v1/catalog/us/songs') {
       const ids = url.searchParams.get('ids')?.split(',') ?? ['300', '400']
-      return data(ids.map((id) => song(id, false)))
+      return data(
+        ids.map((id) => {
+          const track = song(id, false)
+          if (scanned && opts.changedPair)
+            track.attributes.durationInMillis += id === '100' ? -1000 : id === '200' ? 1000 : 0
+          return track
+        }),
+      )
     }
     if (path === '/songs') return data(library.map((id) => song(id, true)))
     if (path === '/playlists') return data([...names.keys()].map(playlist))
     if (id && path.endsWith('/tracks')) return data(lists.get(id)!.map((id) => song(id, true)))
+    if (id && opts.preflight && ++privateReads === 2) return data([])
     if (id) return data([playlist(id)])
     throw Error('Unexpected request')
   })
   vi.stubGlobal('fetch', read)
   const scan = await viewer.action(client.pairRunner.scan, {})
+  scanned = true
   const status = () => viewer.query(client.users.cleanupStatus, {})
   const view = await status()
   expect(view, scan.batchReason).toMatchObject({
@@ -533,7 +551,7 @@ async function cleanupAccount(
     library.splice(library.indexOf(id), 1)
     for (const songs of lists.values()) if (songs.includes(id)) songs.splice(songs.indexOf(id), 1)
   }
-  return { run, viewer, stranger, toggle, posts, status, lists, library, ticket, remove }
+  return { t, run, viewer, stranger, toggle, posts, status, lists, library, ticket, remove }
 }
 it('prepares only an approved batch and verifies manual removals and all replacements', async () => {
   const { run, viewer, stranger, status, posts, lists, ticket, remove } = await cleanupAccount()
@@ -619,4 +637,50 @@ it('revokes ready state if someone alters the bin or removes a keeper before ver
   remove('200')
   await run('verify')
   expect(await status()).toMatchObject({ phase: 'blocked' })
+})
+
+it('keeps the provider cooldown after dismiss and separates comparisons from plans', async () => {
+  const { run, viewer } = await cleanupAccount({ throttle: true })
+  await run('prepare')
+  await run('dismiss')
+  await expect(viewer.action(client.pairRunner.scan, {})).rejects.toThrow(/cooldown/)
+  vi.advanceTimersByTime(31000)
+  await viewer.action(client.pairRunner.scan, {})
+  const view = await viewer.query(client.users.cleanupStatus, {})
+  await viewer.action(client.pairRunner.cleanup, { ticket: view!.ticket, step: 'prepare' })
+  vi.advanceTimersByTime(31000)
+  await expect(viewer.action(client.pairRunner.scan, {})).rejects.toThrow(/busy/)
+  expect((await viewer.action(client.pairRunner.library, {})).market).toEqual('us')
+})
+it('checks the fresh catalog pair against each other before any writes', async () => {
+  const { run, posts, status } = await cleanupAccount({ changedPair: true })
+  await run('prepare')
+  expect(await status()).toMatchObject({
+    phase: 'paused',
+    reason: expect.stringContaining('recordings differ'),
+  })
+  expect(posts).toEqual([])
+})
+it('recovers when a final privacy read failed before the POST', async () => {
+  const { run, posts, status } = await cleanupAccount({ preflight: true })
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'paused' })
+  expect(posts).toEqual(['save'])
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'ready' })
+})
+it('excludes active syncs both before and after the plan was generated', async () => {
+  const { t, viewer, run, posts, status } = await cleanupAccount()
+  await t.mutation(api.enroll, {
+    apple: 'p.night',
+    spotify: 'c'.repeat(22),
+    grant: 'secret',
+    cadence: 'manual',
+    anchor: { apple: 2, spotify: 0, digest: 'a'.repeat(64) },
+  })
+  await expect(run('prepare')).rejects.toThrow(/linked/)
+  expect(posts).toEqual([])
+  vi.advanceTimersByTime(31000)
+  await viewer.action(client.pairRunner.scan, {})
+  expect(await status()).toBeNull()
 })

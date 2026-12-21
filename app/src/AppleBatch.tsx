@@ -60,6 +60,8 @@ function failed(e: unknown) {
         return 'Apple Music checks are paused briefly. Try again in a minute.'
       case 'reconnect':
         return 'Reconnect Apple Music before continuing.'
+      case 'linked':
+        return 'A playlist is now synced. Keep the originals, dismiss this plan and scan again.'
       case 'denied':
         return 'You no longer have access to this library.'
     }

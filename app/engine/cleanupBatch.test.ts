@@ -175,6 +175,7 @@ it('requires a distinct saved copy after a catalog addition and rejects missing 
     [slot(a.source)],
     [slot(proposal.target)],
     [slot({ ...a.target, explicit: false })],
+    [slot({ ...a.target, available: false })],
     [slot({ ...a.target, libraryId: a.source.libraryId })],
     [slot(a.target), slot(a.target)],
   ]) {

@@ -58,6 +58,7 @@ export function cleanupProvider(
   const headers = { Authorization: 'Bearer ' + developer, 'Music-User-Token': user }
   const session = createReadSession(signal)
   let blockedUntil = 0
+  let dispatchCount = 0
 
   function check() {
     signal.throwIfAborted()
@@ -69,10 +70,12 @@ export function cleanupProvider(
   // Never replay a POST. An interrupted request can already have changed the library.
   async function post(url: string | URL, status: number, body?: object) {
     check()
+    // Persist the pending key only after all preflight reads have succeeded.
     await guard()
     check()
     let response: Response
     try {
+      dispatchCount++
       response = await fetch(url, {
         method: 'POST',
         headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
@@ -108,6 +111,9 @@ export function cleanupProvider(
   }
 
   return {
+    get dispatchCount() {
+      return dispatchCount
+    },
     assertPrivate,
     async save(ids: string[]) {
       const url = new URL(library)

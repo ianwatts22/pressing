@@ -31,6 +31,7 @@ export const batchView = v.object({
 export const storedCleanup = v.object({
   view: batchView,
   box: v.string(),
+  protectedLists: v.optional(v.array(v.string())),
   retryAt: v.number(),
   purgeAt: v.number(),
 })

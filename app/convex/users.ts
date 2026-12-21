@@ -180,13 +180,14 @@ async function authorized(ctx: QueryCtx) {
   return session
 }
 export const beginRead = internalMutation({
-  args: { scan: v.boolean(), cleanupTicket: v.optional(v.string()) },
-  handler: async (ctx, { scan, cleanupTicket }) => {
+  args: { scan: v.boolean(), planning: v.optional(v.boolean()), cleanupTicket: v.optional(v.string()) },
+  handler: async (ctx, { scan, planning, cleanupTicket }) => {
     const { viewer, root } = await authorized(ctx)
     const now = Date.now()
     const until = now + (scan ? 540000 : 150000)
     if (root.waiting?.length || Math.max(root.reservedUntil ?? 0, root.until) > now)
       throw new ConvexError({ code: 'busy' })
+    if (scan && (viewer.appleRetryAt ?? 0) > now) throw new ConvexError({ code: 'cooldown' })
     if (cleanupTicket !== undefined) {
       if (
         !scan ||
@@ -198,6 +199,7 @@ export const beginRead = internalMutation({
       if (viewer.cleanup.retryAt > now) throw new ConvexError({ code: 'cooldown' })
     } else if (scan) {
       if (
+        planning &&
         viewer.cleanup &&
         viewer.cleanup.purgeAt > now &&
         !['preview', 'done'].includes(viewer.cleanup.view.phase)
@@ -213,9 +215,10 @@ export const beginRead = internalMutation({
     // A sync must not change playlist positions midway through library review.
     await ctx.db.patch(root._id, { reservedUntil: until })
     const daily = await ctx.db.query('dailySync').unique()
-    const linked = scan
-      ? []
-      : (await ctx.db.query('playlistPairs').take(100)).map(({ apple, spotify }) => ({ apple, spotify }))
+    const linked =
+      scan && !planning && !cleanupTicket
+        ? []
+        : (await ctx.db.query('playlistPairs').take(100)).map(({ apple, spotify }) => ({ apple, spotify }))
     if (daily) linked.push({ apple: daily.source, spotify: daily.target })
     return {
       id: root._id,
@@ -291,6 +294,13 @@ export const confirm = mutation({
     if (!p || p.parent !== root._id || p.ticket !== ticket || p.expires <= Date.now())
       throw new ConvexError({ code: 'expired' })
     const daily = await ctx.db.query('dailySync').unique()
+    if (
+      viewer.cleanup &&
+      viewer.cleanup.purgeAt > Date.now() &&
+      !['preview', 'done'].includes(viewer.cleanup.view.phase) &&
+      viewer.cleanup.protectedLists?.includes(p.apple)
+    )
+      throw new ConvexError({ code: 'busy' })
     if (daily && (p.apple === daily.source || p.spotify === daily.target))
       throw new ConvexError({ code: 'linked' })
     if (await spotifyCooldown(ctx)) throw new ConvexError({ code: 'cooldown' })
@@ -335,7 +345,7 @@ export const dismissCleanup = internalMutation({
     const { viewer, root } = await authorized(ctx)
     if (root.reservedUntil && root.reservedUntil > Date.now()) throw new ConvexError({ code: 'busy' })
     if (viewer.cleanup?.view.ticket !== ticket) throw new ConvexError({ code: 'changed' })
-    await ctx.db.patch(viewer._id, { cleanup: undefined, scanAfter: undefined })
+    await ctx.db.patch(viewer._id, { cleanup: undefined })
     return null
   },
 })
@@ -369,7 +379,21 @@ export const checkpointCleanup = internalMutation({
         ticket: value.view.ticket,
         at: value.purgeAt,
       })
-    await ctx.db.patch(viewer._id, { cleanup: value ?? undefined })
+    if (value?.protectedLists && !['preview', 'paused', 'blocked', 'done'].includes(value.view.phase)) {
+      for (const list of value.protectedLists) {
+        if (
+          await ctx.db
+            .query('playlistPairs')
+            .withIndex('by_apple', (q) => q.eq('apple', list))
+            .first()
+        )
+          throw new ConvexError({ code: 'linked' })
+      }
+    }
+    await ctx.db.patch(viewer._id, {
+      cleanup: value ?? undefined,
+      ...(value?.retryAt ? { appleRetryAt: Math.max(viewer.appleRetryAt ?? 0, value.retryAt) } : {}),
+    })
     return null
   },
 })

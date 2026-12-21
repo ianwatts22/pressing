@@ -213,11 +213,16 @@ type Reader = Lease & {
 }
 async function readConnected<T>(
   ctx: ActionCtx,
-  scan: boolean,
+  mode: boolean | 'plan',
   read: (data: Reader) => Promise<T>,
   cleanupTicket?: string,
 ): Promise<T> {
-  const lease = await ctx.runMutation(internal.users.beginRead, { scan, cleanupTicket })
+  const scan = !!mode
+  const lease = await ctx.runMutation(internal.users.beginRead, {
+    scan,
+    planning: mode === 'plan',
+    cleanupTicket,
+  })
   const { id, until, linked } = lease
   const signal = AbortSignal.timeout(scan ? 510000 : 120000)
   let result: T
@@ -294,7 +299,7 @@ const day = 86400000
 export const scan = action({
   args: {},
   handler: async (ctx): Promise<AccountAudit> =>
-    readConnected(ctx, true, async ({ developer, grant, signal, id, until, credential }) => {
+    readConnected(ctx, 'plan', async ({ developer, grant, signal, id, until, credential, linked }) => {
       const ticket = randomUUID()
       let value: Doc<'users'>['cleanup']
       const audit = await auditApple(
@@ -305,6 +310,7 @@ export const scan = action({
         1000,
         (tracks) => alternateCodes(ctx, tracks),
         async (inv, proposals) => {
+          for (const pair of linked) inv.writable.delete(pair.apple)
           const batch = await proposeBatch(
             inv,
             proposals,
@@ -313,6 +319,7 @@ export const scan = action({
           if (!batch) return
           value = {
             view: batchPreview(batch, ticket),
+            protectedLists: batch.affected.map((list) => list.id),
             box: seal({ batch, account: linkedAccount(grant.user) }),
             retryAt: 0,
             purgeAt: Date.now() + day,
@@ -330,7 +337,7 @@ export const scan = action({
         ...audit,
         batchReason: value
           ? ''
-          : 'No batch could be verified. Only exact matches with known playlist positions and private, editable destinations qualify.',
+          : 'No batch could be verified. Only exact matches with known playlist positions and private, editable playlists outside active syncs qualify.',
         recovery: playlistImpact(audit.recovery),
       }
     }),
@@ -348,10 +355,16 @@ export const cleanup = action({
     return readConnected(
       ctx,
       true,
-      async ({ id, until, grant, credential, saved, developer, signal }) => {
+      async ({ id, until, grant, credential, saved, developer, signal, linked }) => {
         if (!saved) throw new ConvexError({ code: 'changed' })
         const { batch, account } = unseal(saved.box) as { batch: Batch; account: string }
         if (account !== linkedAccount(grant.user)) throw new ConvexError({ code: 'changed' })
+        const protectedLists = () => [
+          ...batch.affected.map((list) => list.id),
+          ...(batch.bin ? [batch.bin] : []),
+        ]
+        if (linked.some((pair) => protectedLists().includes(pair.apple)))
+          throw new ConvexError({ code: 'linked' })
         const view = saved.view
         const prepare = step === 'prepare'
         if (
@@ -374,7 +387,13 @@ export const cleanup = action({
             until,
             grant: credential,
             initial: false,
-            value: { view, box: seal({ batch, account }), retryAt, purgeAt },
+            value: {
+              view,
+              box: seal({ batch, account }),
+              protectedLists: protectedLists(),
+              retryAt,
+              purgeAt,
+            },
           })
         }
         await checkpoint()
