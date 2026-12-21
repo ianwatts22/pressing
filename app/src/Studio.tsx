@@ -34,8 +34,8 @@ function legacyRoute(params: URLSearchParams) {
 
 type Panel = 'share' | 'links' | 'import' | 'library' | null
 const label: Record<State, string> = {
-  add: 'New',
-  reuse: 'Reuse',
+  add: 'New match',
+  reuse: 'In library',
   present: 'In list',
   skip: 'Skipped',
   review: 'Review',
@@ -263,7 +263,7 @@ export function Studio() {
   }
   return (
     <>
-      <header>
+      <header className="studioBar">
         <div className="wrap">
           <Brand />
           <button className="bare" onClick={() => setPanel('links')}>
@@ -271,18 +271,18 @@ export function Studio() {
             Links{links.length ? ' (' + links.length + ')' : ''}
           </button>
           {hasAccounts ? (
-            <button className="primary" onClick={() => location.assign(accountUrl('sync'))}>
+            <a className="syncLink" href={accountUrl('sync')}>
               Sync playlists
-            </button>
+            </a>
           ) : (
-            <button className="primary" onClick={() => setPanel('import')}>
+            <button onClick={() => setPanel('import')}>
               <Plus />
               New playlist
             </button>
           )}
         </div>
       </header>
-      <main className="wrap">
+      <main className="wrap studioPage">
         {link ? (
           <LinkError key={hash}>
             <Received link={link}>{render}</Received>
@@ -516,10 +516,20 @@ function Workspace({
     <div className="reviewDesk">
       {sample && (
         <div className="sampleNotice">
-          <span>Demo · Sample tracks only</span>
-          <a href="/">
-            Use your own music <ArrowRight size={15} />
-          </a>
+          <span>
+            <strong>Demo</strong> · Sample tracks only
+          </span>
+          <button
+            className="text"
+            aria-label={isSet ? 'Try playlist demo' : 'Try DJ set demo'}
+            onClick={() => {
+              capture('demo_switched', { kind: isSet ? 'playlist' : 'set' })
+              open(isSet ? demo() : setDemo())
+            }}
+          >
+            <Headphones />
+            {isSet ? 'Playlist demo' : 'DJ set demo'}
+          </button>
         </div>
       )}
       <div className="hero">
@@ -542,7 +552,7 @@ function Workspace({
               <>
                 {' · '}
                 {counts.review ? counts.review + ' to review' : 'Review complete'}
-                {batch.scope[3] && ' · ' + batch.scope[3]}
+                {batch.scope[3] && <span title="Storefront"> · {batch.scope[3]}</span>}
               </>
             )}
             {shared ? ' · Expires ' + date(shared.expiresAt) : ''}
@@ -567,7 +577,7 @@ function Workspace({
               </button>
             ) : (
               <button className="primary" onClick={() => setPanel('library')}>
-                {comparing ? 'Change library' : 'Match my library'}
+                {comparing ? (hasAccounts ? 'Refresh library' : 'Change library') : 'Match my library'}
               </button>
             )}
             {shared ? (
@@ -588,28 +598,17 @@ function Workspace({
               </button>
             )}
           </div>
-          {sample ? (
-            <button
-              className="text"
-              aria-label={isSet ? 'Try playlist demo' : 'Try DJ set demo'}
-              onClick={() => {
-                capture('demo_switched', { kind: isSet ? 'playlist' : 'set' })
-                open(isSet ? demo() : setDemo())
-              }}
-            >
-              <Headphones />
-              {isSet ? 'Playlist demo' : 'DJ set demo'}
-            </button>
-          ) : shared ? (
-            <button className="text" onClick={exportFile}>
-              <Download />
-              {comparing ? 'Export plan' : 'Download tracklist'}
-            </button>
-          ) : (
-            <button className="text" onClick={() => setPanel('library')}>
-              {comparing ? 'Change destination' : 'Match my library'}
-            </button>
-          )}
+          {!sample &&
+            (shared ? (
+              <button className="text" onClick={exportFile}>
+                <Download />
+                {comparing ? 'Export plan' : 'Download tracklist'}
+              </button>
+            ) : (
+              <button className="text" onClick={() => setPanel('library')}>
+                {comparing ? (hasAccounts ? 'Refresh library' : 'Change destination') : 'Match my library'}
+              </button>
+            ))}
         </div>
       </div>
       {latest && (
@@ -655,9 +654,7 @@ function Workspace({
             const { song, state } = rows[i]!
             return (
               <button key={i} className="track" aria-pressed={index === i} onClick={() => pick(i)}>
-                <span className={'index' + (song.time ? ' stamp' : '')}>
-                  {song.time || String(i + 1).padStart(2, '0')}
-                </span>
+                <span className={'index' + (song.time ? ' stamp' : '')}>{song.time || i + 1}</span>
                 <Cover track={song} />
                 <span className="info">
                   <b>{song.title}</b>
@@ -700,7 +697,9 @@ function Workspace({
 function Releases({ row, to, decide }: { row: Row; to: string; decide: (c: string) => void }) {
   return (
     <>
-      <p className="reason">{row.reason}.</p>
+      {!(row.candidates.length === 1 && row.candidates[0]?.reasons.includes(row.reason)) && (
+        <p className="reason">{row.reason}.</p>
+      )}
       {row.candidates.length > 0 && <h3>Choose a release on {to}</h3>}
       {row.candidates.map(({ track: t, reasons }) => (
         <button
@@ -726,18 +725,18 @@ function Releases({ row, to, decide }: { row: Row; to: string; decide: (c: strin
               </small>
             )}
             <small>{facts(t)}</small>
-            <small className={reasons.length ? 'warn' : 'ok'}>
-              {reasons.length ? reasons.join(' · ') : 'Matching recording ID'}
-            </small>
+            {reasons.length > 0 && <small className="warn">{reasons.join(' · ')}</small>}
           </span>
         </button>
       ))}
       {!row.candidates.length && <Listen song={row.song} />}
       <details>
-        <summary>Recording &amp; track IDs</summary>
+        <summary>Track IDs and recording codes</summary>
         {[row.song, ...row.candidates.map((c) => c.track)].map((t, i) => (
           <p key={i}>
-            {t.album}
+            <strong>
+              {i === 0 ? 'Original' : to} · {t.album || t.title}
+            </strong>
             <br />
             {t.id} · {t.isrc || 'No ISRC'}
           </p>

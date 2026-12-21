@@ -45,7 +45,7 @@ const labels = {
   failed: 'Weekly scan failed',
 }
 
-export function AppleMaintenance() {
+export function AppleMaintenance({ expanded = false }: { expanded?: boolean }) {
   const status = useQuery(api.maintenance.status, {})
   const configure = useMutation(api.maintenance.configure)
   const [updating, setUpdating] = useState(false)
@@ -90,7 +90,7 @@ export function AppleMaintenance() {
         </button>
       </div>
       {failed && <p role="alert">Couldn’t change your schedule. Try again.</p>}
-      <details>
+      <details open={expanded}>
         <summary>Cleanup history {history.length > 0 && <span>· {history.length}</span>}</summary>
         {!history.length ? (
           <p>Your scans and cleanup results will appear here.</p>

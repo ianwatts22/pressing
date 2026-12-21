@@ -32,7 +32,7 @@ export const faq = hasAccounts
       ],
       [
         'Will cleanup delete anything?',
-        'No. Compare duplicate recordings, artist albums and compilation copies, and see where each track appears in your playlists.',
+        'You decide what to remove in Music on your Mac. The app can save preferred versions and update private playlists after you confirm.',
       ],
       [
         'Who can connect music accounts?',
@@ -172,22 +172,18 @@ export function Front({ preview = false }: { preview?: boolean }) {
     return (
       <>
         <MusicHome />
-        <section className="front">
-          <div className="frame">
-            <div id="faq" className="questions">
-              <h2>FAQ</h2>
-              <div>
-                {faq.map(([q, a]) => (
-                  <details key={q}>
-                    <summary>
-                      {q}
-                      <Plus size={20} />
-                    </summary>
-                    <p>{a}</p>
-                  </details>
-                ))}
-              </div>
-            </div>
+        <section className="homeQuestions" id="faq">
+          <h2>Common questions</h2>
+          <div>
+            {faq.map(([q, a]) => (
+              <details key={q}>
+                <summary>
+                  {q}
+                  <Plus size={20} />
+                </summary>
+                <p>{a}</p>
+              </details>
+            ))}
           </div>
         </section>
       </>

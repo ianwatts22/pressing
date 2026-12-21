@@ -72,12 +72,12 @@ function Compare({ current, open }: Pick<Props, 'current' | 'open'>) {
   if (!isLoaded || isLoading) return <p role="status">Checking your account…</p>
   if (!isSignedIn || !isAuthenticated)
     return (
-      <p>
-        <a href={accountUrl()} target="_blank" rel="noreferrer">
+      <>
+        <p>Sign in, then return here and reopen this comparison.</p>
+        <a className="primary" href={accountUrl()} target="_blank" rel="noreferrer">
           Sign in to your account
         </a>
-        , then reopen this comparison.
-      </p>
+      </>
     )
   if (enabled === undefined) return <p role="status">Checking Apple Music access…</p>
   if (!enabled) return <p>Apple Music isn’t linked to this account. Connections are in private beta.</p>
@@ -92,7 +92,10 @@ function Compare({ current, open }: Pick<Props, 'current' | 'open'>) {
     )
   return (
     <>
-      <p>Check {current.name} against your saved Apple Music songs. Nothing will be added or removed.</p>
+      <p>
+        Compare <strong>{current.name}</strong> with your saved songs. Your Apple Music library stays
+        unchanged.
+      </p>
       {error && <p role="alert">{error}</p>}
       {reading ? (
         <p role="status">
@@ -160,6 +163,7 @@ export default function LibraryMatch(props: ViewProps) {
           <Modal title="Match my library" close={props.close}>
             <p>Music accounts are available on the main site.</p>
             <a
+              className="primary"
               href={
                 origin + '/studio' + (location.hash.startsWith('#listen=') ? location.hash : '?tracklist=1')
               }

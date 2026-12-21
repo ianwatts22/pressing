@@ -9,7 +9,10 @@ function release(track: Track) {
   return [
     track.album || 'Album unknown',
     track.explicit === null ? 'Rating unknown' : track.explicit ? 'Explicit' : 'Non-explicit',
-    track.seconds && Math.round(track.seconds) + 's',
+    track.seconds &&
+      Math.floor(Math.round(track.seconds) / 60) +
+        ':' +
+        String(Math.round(track.seconds) % 60).padStart(2, '0'),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -46,6 +49,7 @@ export function Duplicates() {
         <ArrowLeft size={16} /> Playlist tools
       </a>
       <h1>Find duplicates</h1>
+      <p>Review repeated songs and different versions. Nothing is uploaded or removed.</p>
       {result ? (
         <DuplicateResults result={result} reset={() => show(undefined)} />
       ) : (
@@ -54,7 +58,7 @@ export function Duplicates() {
             Library or playlist export
             <input type="file" name="file" accept=".csv,.tsv,.txt,.json" />
           </label>
-          <p>CSV, TSV, JSON or text. Include ISRC, album, duration and rating to verify versions.</p>
+          <p>CSV, TSV, JSON or text. Album, recording code, length and rating help verify versions.</p>
           <label>
             Or paste tracks
             <textarea name="tracks" rows={4} placeholder={'Artist - Song title\nArtist - Song title'} />
@@ -66,7 +70,6 @@ export function Duplicates() {
           </button>
         </form>
       )}
-      <p>Only this list is checked. Nothing is uploaded or removed.</p>
     </main>
   )
 }
@@ -84,15 +87,18 @@ export function DuplicateResults({
   const [limit, more] = useState(25)
   return (
     <>
-      <p role="status">
-        {result.count.toLocaleString()} tracks checked ·{' '}
-        {choices
-          .map((key) => result.rows.filter((row) => label(row) === key).length + ' ' + key.toLowerCase())
-          .join(' · ')}
-      </p>
-      <button className="text" onClick={reset}>
-        Check another list
-      </button>
+      <div className="resultHeader">
+        <p role="status">
+          {result.count.toLocaleString()} {result.count === 1 ? 'track' : 'tracks'} checked
+          {choices.map((key) => {
+            const count = result.rows.filter((row) => label(row) === key).length
+            return count ? ' · ' + count.toLocaleString() + ' ' + key.toLowerCase() : ''
+          })}
+        </p>
+        <button className="text" onClick={reset}>
+          Check another list
+        </button>
+      </div>
       {result.rows.length > 0 && (
         <nav aria-label="Filter matches">
           {(['All', ...choices] as const).map((value) => (
@@ -119,12 +125,14 @@ export function DuplicateResults({
           </h2>
           <p>{advice?.reason ?? reason}</p>
           {[keep, ...others].map((t, j) => (
-            <div key={j}>
+            <div className="copyRow" key={j}>
               <strong>
                 {(tier === 'exact' || advice?.choice === 'prefer') && !j ? 'Preferred' : 'Copy ' + (j + 1)}
-              </strong>{' '}
-              {t.title !== keep.title || t.artist !== keep.artist ? t.artist + ' — ' + t.title + ' · ' : ''}
-              {release(t)}
+              </strong>
+              <span>
+                {t.title !== keep.title || t.artist !== keep.artist ? t.artist + ' — ' + t.title + ' · ' : ''}
+                {release(t)}
+              </span>
             </div>
           ))}
         </article>

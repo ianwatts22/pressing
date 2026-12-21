@@ -1,292 +1,335 @@
-.musicHome {
-  margin: 0 auto;
-  width: min(92%, 980px);
+.musicHome,
+.homeQuestions {
+  width: min(920px, 100% - var(--gutter) * 2);
+  margin-inline: auto;
   color: var(--ink);
-  padding-bottom: 62px;
 }
-.musicHome .musicBar,
-.musicHome .musicLogo,
-.musicHome .musicAccount,
-.musicHome .musicFoot div,
-.musicHome .musicFoot a {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.musicHome .musicBar {
-  min-height: 82px;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
+.musicHome {
+  padding-bottom: 36px;
 }
 .musicHome a {
   text-decoration: none;
   color: inherit;
 }
-.musicHome .musicLogo {
-  font-size: 23px;
-  font-weight: 830;
-  letter-spacing: -0.055em;
-}
-.musicLogo svg {
-  fill: #ff6941;
-}
-.musicHome .musicAccount {
-  font-weight: 630;
-  font-size: 14px;
-  padding: 10px 0;
-}
-.musicHome main {
-  width: min(100%, 710px);
-  margin: clamp(32px, 7vh, 80px) auto 0;
-}
-.musicHome h1 {
-  font-size: clamp(40px, 6vw, 68px);
-  letter-spacing: -0.05em;
-  line-height: 1.03;
-  font-weight: 780;
-  margin: 0 0 30px;
-}
-.musicHome h1 span {
-  color: #fa5d33;
-}
-.musicHome .musicActions {
-  border-top: 1px solid var(--line);
-}
-.musicHome .musicActions a {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+.musicBar,
+.musicAccount,
+.musicFoot,
+.musicFoot div,
+.musicFoot a,
+.musicFoot button {
+  display: flex;
   align-items: center;
-  gap: clamp(13px, 3vw, 24px);
-  padding: 22px 2px;
+}
+.musicBar {
+  height: 78px;
+  gap: 20px;
   border-bottom: 1px solid var(--line);
+  position: relative;
 }
-.musicActions .toolArt {
-  width: 76px;
-  height: auto;
-  border-radius: 9px;
+.musicBar .brand {
+  margin-right: auto;
 }
-.musicActions h2 {
-  font:
-    740 clamp(21px, 3vw, 27px)/1.08 Archivo,
-    sans-serif;
-  letter-spacing: -0.04em;
-  margin: 0;
+.musicBar .cl-avatarBox {
+  width: 34px;
+  height: 34px;
 }
-.musicActions p,
-.musicFoot p,
-.musicHome .viewer {
-  font-size: 16px;
-  line-height: 1.42;
-  color: #5c5d56;
-  margin: 5px 0 0;
+.musicBar .cl-userButtonTrigger {
+  padding: 5px;
+  margin-right: -5px;
 }
-.musicHome .musicActions a:hover h2,
-.musicHome .musicAccount:hover {
-  color: var(--green);
+.mainNav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
 }
-.musicHome .musicFoot {
-  padding: 18px 0;
-}
-.musicHome .musicFoot p {
-  font-size: 14px;
-  margin: 0;
-}
-.musicHome .musicFoot div {
-  margin-top: 12px;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-}
-.musicHome .musicFoot a,
-.musicHome .musicFoot button {
+.musicHome .mainNav button,
+.musicHome .mobileNav button,
+.musicHome .mobileNavButton,
+.musicFoot button {
   background: none;
   border: none;
-  padding: 0;
-  min-height: 40px;
-  font-size: 15px;
-  font-weight: 650;
-  color: var(--green);
+  color: var(--gray);
+  padding: 9px 14px;
+  letter-spacing: -0.015em;
+}
+.musicHome .mainNav [aria-current],
+.musicHome .mobileNav [aria-current],
+.musicHome .mainNav button:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.musicHome .mobileNavButton {
+  display: none;
+}
+.musicHome .mobileNav {
+  display: grid;
   gap: 4px;
+  padding-top: 12px;
 }
-.musicHome .musicFoot a:hover,
-.musicHome .musicFoot button:hover {
-  text-decoration: underline;
+.musicHome .mobileNav button {
+  justify-content: start;
+  min-height: 46px;
+  font-size: 16px;
 }
-.musicHome .viewer {
+.musicHome .musicAccount {
+  gap: 3px;
+  font-size: 14px;
+  font-weight: 610;
+  padding: 10px 0 10px 12px;
+}
+.musicHome main {
+  margin: clamp(36px, 6vw, 76px) auto 0;
+}
+.musicHome.focusedHome main {
+  margin: 32px auto 0;
+}
+.musicHome h1 {
+  font-size: clamp(34px, 5.1vw, 58px);
+  letter-spacing: -0.056em;
+  font-weight: 730;
+  line-height: 1.06;
+  margin: 0 0 clamp(24px, 3.4vw, 36px);
+  text-wrap: balance;
+}
+.focusedHome h1 {
+  font-size: clamp(26px, 3.2vw, 34px);
+  margin: 0;
+  letter-spacing: -0.042em;
+}
+.musicActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(16px, 2.2vw, 25px);
+}
+.musicHome .musicActions :is(a, button) {
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 16px 0;
+  align-items: start;
+  justify-content: stretch;
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-radius: 12px;
+  text-align: left;
+}
+.printFrame {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 40%;
-  font-size: 13px;
-  margin: 0 0 0 auto;
+  display: block;
+  grid-column: 1/-1;
+  border-radius: 12px;
+  aspect-ratio: 300/172;
+  width: 100%;
 }
-@media (max-width: 580px) {
-  .musicHome {
-    width: calc(100% - 38px);
+.toolPrint {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.3s ease;
+}
+.musicActions :is(a, button):hover .toolPrint {
+  transform: scale(1.05);
+}
+.musicActions :is(a, button) > svg {
+  margin: 3px 2px 0 0;
+  color: var(--gray);
+  transition: transform 0.2s ease;
+}
+.musicActions :is(a, button):hover > svg {
+  transform: translateX(3px);
+  color: var(--ink);
+}
+.toolName {
+  display: grid;
+  gap: 4px;
+  white-space: normal;
+}
+.toolName strong {
+  font-size: 21px;
+  line-height: 1.22;
+  font-weight: 680;
+  letter-spacing: -0.038em;
+}
+.toolName > span {
+  color: var(--gray);
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 450;
+}
+.musicFoot {
+  margin-top: 38px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+}
+.musicFoot p {
+  font-size: 14px;
+  color: var(--gray);
+}
+.musicFoot div {
+  gap: clamp(12px, 2.5vw, 24px);
+  flex-wrap: wrap;
+}
+.musicFoot div :is(a, button) {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-size: 14px;
+  color: var(--ink);
+  gap: 7px;
+  min-height: 44px;
+  padding: 0;
+}
+.musicFoot div :is(a, button):hover,
+.musicAccount:hover {
+  color: var(--accent);
+}
+.homeQuestions {
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 24px;
+  padding: 40px 0 76px;
+}
+.homeQuestions h2 {
+  font-size: 24px;
+  letter-spacing: -0.04em;
+}
+.homeQuestions details {
+  border-bottom: 1px solid var(--line);
+}
+.homeQuestions summary {
+  font-size: 17px;
+  font-weight: 610;
+  letter-spacing: -0.018em;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  padding: 18px 0;
+  cursor: pointer;
+}
+.homeQuestions details:first-child summary {
+  padding-top: 5px;
+}
+.homeQuestions summary::-webkit-details-marker {
+  display: none;
+}
+.homeQuestions svg {
+  flex: none;
+  color: var(--gray);
+}
+.homeQuestions [open] svg {
+  transform: rotate(45deg);
+}
+.homeQuestions p {
+  color: var(--gray);
+  line-height: 1.6;
+  max-width: 60ch;
+  padding: 0 16px 20px 0;
+}
+@media (max-width: 820px) {
+  .musicBar {
+    height: 62px;
+    gap: 8px;
   }
-  .musicHome .musicLogo {
-    font-size: 20px;
-    gap: 6px;
+  .musicHome .mainNav {
+    display: none;
   }
-  .musicHome .musicBar {
-    min-height: 68px;
+  .musicHome.focusedHome .mobileNavButton {
+    display: flex;
+    min-width: 44px;
+    height: 44px;
+    padding: 8px;
+    color: var(--ink);
+  }
+  .musicHome .mobileNavButton .lucide {
+    width: 22px;
+    height: 22px;
+  }
+  .musicHome .brand {
+    font-size: 19px;
+    gap: 7px;
+  }
+  .musicHome .brand svg.recordLogo {
+    width: 26px;
+    height: 26px;
+  }
+  .musicHome.focusedHome main {
+    margin-top: 20px;
   }
   .musicHome .musicAccount {
     font-size: 13px;
-    gap: 5px;
-  }
-  .musicHome h1 {
-    font-size: 44px;
-    margin-bottom: 24px;
-  }
-  .musicHome .musicActions a {
-    padding: 20px 0;
-    gap: 13px;
-  }
-  .musicHome .toolArt {
-    width: 57px;
-  }
-  .musicActions p {
-    font-size: 14px;
-  }
-  .musicHome .viewer {
-    display: none;
-  }
-  .musicHome .musicFoot p {
-    font-size: 13px;
   }
 }
-@media (max-width: 360px) {
-  .musicHome .toolArt {
-    width: 42px;
+@media (max-width: 700px) {
+  .musicHome {
+    padding-bottom: 18px;
   }
-  .musicHome .musicActions a {
-    gap: 9px;
+  .musicActions {
+    grid-template-columns: 1fr;
+    gap: 0;
   }
-  .musicHome .musicLogo {
+  .musicHome .musicActions :is(a, button) {
+    grid-template-columns: clamp(61px, 18vw, 84px) minmax(0, 1fr) 18px;
+    align-items: center;
+    gap: 14px;
+    padding: 15px 0;
+    border-radius: 0;
+  }
+  .musicActions :is(a, button):not(:first-child) {
+    border-top: 1px solid var(--line);
+  }
+  .printFrame {
+    grid-column: auto;
+    aspect-ratio: 1;
+  }
+  .toolName strong {
     font-size: 18px;
   }
-  .musicHome .musicAccount svg {
-    display: none;
+  .toolName > span {
+    font-size: 14px;
+  }
+  .musicHome h1 {
+    margin-bottom: 14px;
+  }
+  .focusedHome h1 {
+    margin-bottom: 0;
+  }
+  .musicFoot {
+    margin-top: 18px;
+    padding-top: 17px;
+  }
+  .musicFoot div {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0 12px;
+  }
+  .musicFoot div :is(a, button) {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .homeQuestions {
+    grid-template-columns: 1fr;
+    padding-block: 25px;
+    gap: 18px;
+  }
+  .homeQuestions summary {
+    font-size: 16px;
   }
 }
-.dupPage {
-  width: min(90%, 620px);
-  margin: 30px auto 60px;
-}
-.dupPage .backHome {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  margin: 38px 0 15px;
-  text-decoration: none;
-  color: var(--green);
-  font-weight: 600;
-}
-.dupPage label {
-  display: grid;
-  gap: 8px;
-  font-weight: 680;
-  margin-top: 24px;
-}
-.dupPage p {
-  color: var(--gray);
-  margin: 10px 0 18px;
-}
-.dupPage form input,
-.dupPage form textarea {
-  box-sizing: border-box;
-  min-width: 0;
-  width: 100%;
-  padding: 14px;
-  background: #fffef9;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  font-weight: 450;
-}
-.dupPage button {
-  min-height: 44px;
-  margin: 20px 0;
-}
-.dupPage [role='alert'] {
-  color: var(--accent);
-}
-.dupPage article {
-  padding: 18px 0;
-  border-top: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-.dupPage article small {
-  font-weight: 680;
-  color: var(--green);
-}
-.dupPage article h2 {
-  margin: 6px 0;
-  font-size: 20px;
-}
-.dupPage article div {
-  margin-top: 6px;
-}
-.sampleNotice {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-weight: 600;
-  margin-top: 18px;
-  color: var(--gray);
-  font-size: 14px;
-}
-.sampleNotice a {
-  color: var(--green);
-}
-.musicHome .accountHint {
-  color: var(--gray);
-  margin: -12px 0 20px;
-  font-size: 16px;
-}
-.dupPage article[data-tier='review'] small {
-  color: var(--amber);
-}
-.dupPage nav {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.dupPage nav button {
-  margin: 0;
-  padding: 0;
-  background: none;
-  border: 0;
-  border-radius: 0;
-  font-size: 14px;
-  border-bottom: 3px solid transparent;
-}
-.dupPage nav button[aria-pressed='true'] {
-  color: var(--green);
-  border-bottom-color: var(--green);
-}
-.modal .inputSwitch {
-  min-height: 38px;
-  padding: 0;
-  color: var(--green);
-  font-size: 14px;
-}
-.modal form details {
-  margin-top: 14px;
-}
-.modal form summary {
-  cursor: pointer;
-  min-height: 40px;
-  line-height: 40px;
-}
-.dupPage input::file-selector-button,
-.modal input::file-selector-button {
-  border: 0;
-  padding: 8px 10px;
-  border-radius: 5px;
-  background: #e6eee7;
-  color: #174f3d;
-  font-weight: 600;
-  margin-right: 10px;
-  cursor: pointer;
+@media (max-width: 370px) {
+  .musicFoot div :is(a, button) svg {
+    display: none;
+  }
+  .musicHome .musicActions :is(a, button) {
+    gap: 10px;
+  }
+  .musicHome .musicAccount {
+    padding-left: 0;
+  }
 }

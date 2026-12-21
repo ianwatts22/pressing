@@ -1,60 +1,88 @@
-import { ArrowUpRight, ArrowRight, CircleUserRound, Disc3 } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { accountUrl, hasAccounts } from './accountLinks'
+import { ArrowRight, Menu, Link2, ListMusic, Play, ChevronRight } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { accountUrl, hasAccounts, type Panel } from './accountLinks'
+import { Brand, Modal } from './parts'
 import './musicHome.css'
 
-const tools = hasAccounts
-  ? ([
-      [
-        'Sync playlists',
-        'Pair Spotify and Apple Music playlists. Preview what will change.',
-        accountUrl('sync'),
-      ],
-      [
-        'Find duplicates',
-        'Scan a playlist or your Apple Music library for repeat tracks.',
-        accountUrl('scan'),
-      ],
-      ['Share a playlist', 'Copy a public playlist link or share a DJ tracklist.', accountUrl('share')],
-    ] as const)
-  : ([
-      ['Compare playlists', 'See what’s missing between two playlist files.', '/studio?new=1'],
-      ['Find duplicates', 'Check a library or playlist for repeat tracks.', '/studio?duplicates=1'],
-      ['Share a tracklist', 'Paste a playlist or a DJ set and create a link.', '/studio?share=1'],
-    ] as const)
+const tools = [
+  {
+    key: 'sync',
+    label: 'Sync playlists',
+    short: 'Sync',
+    description: 'Keep Spotify and Apple Music in sync.',
+    offline: 'Compare playlists',
+    help: 'See what’s missing between two playlists.',
+    href: '/studio?new=1',
+  },
+  {
+    key: 'scan',
+    label: 'Find duplicates',
+    short: 'Cleanup',
+    description: 'Keep the right album version.',
+    offline: 'Find duplicates',
+    help: 'Check a library or playlist for repeat tracks.',
+    href: '/studio?duplicates=1',
+  },
+  {
+    key: 'share',
+    label: 'Share a playlist',
+    short: 'Share',
+    description: 'Send a playlist or DJ tracklist.',
+    offline: 'Share a tracklist',
+    help: 'Create a link for a playlist or DJ set.',
+    href: '/studio?share=1',
+  },
+] as const
 
-function Artwork({ index }: { index: number }) {
+function Print({ tool }: { tool: Panel }) {
   return (
-    <svg viewBox="0 0 72 72" className="toolArt" aria-hidden="true">
-      <rect width="72" height="72" fill={['#ff663d', '#a8cddf', '#efd65d'][index]} />
-      {index === 0 ? (
-        <>
-          {[22, 50].map((cx, i) => (
-            <g key={cx}>
-              <circle cx={cx} cy={i ? 43 : 29} r="22" fill={i ? '#20231d' : '#fff8de'} />
-              <circle cx={cx} cy={i ? 43 : 29} r="8" fill="#ff663d" />
-              <circle cx={cx} cy={i ? 43 : 29} r="2" fill="#20231d" />
+    <svg className="toolPrint" aria-hidden viewBox="0 0 300 172" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="172" fill={{ sync: '#3449ee', scan: '#ff764d', share: '#bedd84' }[tool]} />
+      {tool === 'sync' ? (
+        <g transform="rotate(-27 150 86)">
+          {[109, 191].map((x, i) => (
+            <g key={x}>
+              <circle cx={x} cy={86} r={77} fill={i ? '#111229' : '#e6f1ff'} />
+              {Array.from({ length: 13 }, (_, j) => (
+                <circle
+                  key={j}
+                  cx={x}
+                  cy="86"
+                  r={32 + 3.35 * j}
+                  stroke={i ? '#525594' : '#9eb3fe'}
+                  strokeWidth=".88"
+                  fill="none"
+                />
+              ))}
+              <circle cx={x} cy={86} r={27} fill={i ? '#c7d4ff' : '#334fe7'} />
+              <circle cx={x} cy={86} r={4} fill="#111229" />
             </g>
           ))}
-        </>
-      ) : index === 1 ? (
-        [0, 1, 2, 3, 4, 5].map((i) => (
-          <ellipse
-            key={i}
-            cx={18 + i * 7.2}
-            cy="36"
-            rx="15"
-            ry="26"
-            transform="rotate(22 36 36)"
-            stroke="#142a37"
-            strokeWidth="2.6"
-            fill="none"
-          />
-        ))
+        </g>
+      ) : tool === 'scan' ? (
+        <g fill="none" stroke="#321414" strokeWidth="2.6" transform="rotate(-32 150 86)">
+          {Array.from({ length: 18 }, (_, i) => (
+            <ellipse
+              key={i}
+              cx={82 + i * 8}
+              cy="86"
+              rx={48}
+              ry="77"
+              stroke={i === 17 ? '#fff5e2' : undefined}
+              strokeWidth={i === 17 ? 8 : undefined}
+            />
+          ))}
+        </g>
       ) : (
-        <g transform="rotate(-18 36 36)" fill="#272519">
-          {[10, 20, 36, 24, 50, 35, 18, 32, 14].map((h, i) => (
-            <rect x={6 + i * 7} y={36 - h / 2} key={i} width="4" height={h} rx="2" />
+        <g transform="rotate(-16 150 86)">
+          {Array.from({ length: 42 }, (_, i) => (
+            <path
+              key={i}
+              d={`M-20 ${i * 5 - 45}Q58 ${i * 5 - 135} 150 ${i * 5 - 21}T320 ${i * 5 - 33}`}
+              fill="none"
+              stroke={i % 12 === 0 ? '#fbffea' : '#102e22'}
+              strokeWidth={i % 12 === 0 ? 4 : 2.6}
+            />
           ))}
         </g>
       )}
@@ -62,74 +90,136 @@ function Artwork({ index }: { index: number }) {
   )
 }
 
+export function MusicTools({ open, cleanup }: { open?: (panel: Panel) => void; cleanup?: string }) {
+  return (
+    <div className="musicActions">
+      {tools.map((tool) => {
+        const online = hasAccounts || !!open
+        const content = (
+          <>
+            <span className="printFrame">
+              <Print tool={tool.key} />
+            </span>
+            <span className="toolName">
+              <strong>{online ? tool.label : tool.offline}</strong>
+              <span>{tool.key === 'scan' && cleanup ? cleanup : online ? tool.description : tool.help}</span>
+            </span>
+            <ArrowRight size={19} aria-hidden />
+          </>
+        )
+        return open ? (
+          <button key={tool.key} onClick={() => open(tool.key)}>
+            {content}
+          </button>
+        ) : (
+          <a key={tool.key} href={online ? accountUrl(tool.key) : tool.href}>
+            {content}
+          </a>
+        )
+      })}
+    </div>
+  )
+}
+
+function Navigation({ panel, go }: { panel?: Panel; go: (tool?: Panel) => void }) {
+  const [menu, setMenu] = useState(false)
+  function visit(tool?: Panel) {
+    setMenu(false)
+    go(tool)
+  }
+  const links = (
+    <>
+      <button aria-current={!panel ? 'page' : undefined} onClick={() => visit()}>
+        Home
+      </button>
+      {tools.map((t) => (
+        <button key={t.key} aria-current={t.key === panel ? 'page' : undefined} onClick={() => visit(t.key)}>
+          {t.short}
+        </button>
+      ))}
+    </>
+  )
+  return (
+    <>
+      <nav className="mainNav" aria-label="Music tools">
+        {links}
+      </nav>
+      <button className="mobileNavButton" aria-label="Open navigation" onClick={() => setMenu(true)}>
+        <Menu size={22} />
+      </button>
+      {menu && (
+        <Modal title="Music tools" close={() => setMenu(false)}>
+          <nav className="mobileNav" aria-label="Music tools">
+            {links}
+          </nav>
+        </Modal>
+      )}
+    </>
+  )
+}
+
 export function MusicHome({
-  focused,
+  panel,
+  go,
   profile,
   children,
   onLinks,
 }: {
-  focused?: boolean
+  panel?: Panel
+  go?: (tool?: Panel) => void
   profile?: ReactNode
   children?: ReactNode
   onLinks?: () => void
 }) {
-  const account = accountUrl()
   return (
-    <div className="musicHome">
+    <div className={'musicHome' + (panel ? ' focusedHome' : '')}>
       <div className="musicBar">
-        <a href="/" className="musicLogo">
-          <Disc3 size={28} strokeWidth={2.4} />
-          Pass the Set
-        </a>
+        <Brand href={profile ? accountUrl() : '/'} />
+        {go && <Navigation panel={panel} go={go} />}
         {profile ??
-          (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY && (
-            <a className="musicAccount" href={account}>
-              <CircleUserRound size={18} />
-              My account
+          (hasAccounts && (
+            <a className="musicAccount" href={accountUrl()}>
+              My account <ChevronRight size={16} />
             </a>
           ))}
       </div>
       <main>
-        {!focused && (
-          <h1>
-            {profile ? 'Your music' : 'Playlist tools'}
-            <span>.</span>
-          </h1>
+        {!panel && (
+          <h1>{profile ? 'Your music' : hasAccounts ? 'Your playlists, in sync.' : 'Playlist tools'}</h1>
         )}
         {children}
-        {!focused && (
+        {!panel && (
           <>
-            {!profile && (
-              <div className="musicActions">
-                {tools.map(([label, desc, href], index) => (
-                  <a key={label} href={href}>
-                    <Artwork index={index} />
-                    <div>
-                      <h2>{label}</h2>
-                      <p>{desc}</p>
-                    </div>
-                    <ArrowRight size={21} />
-                  </a>
-                ))}
-              </div>
-            )}
+            {!profile && <MusicTools />}
             <div className="musicFoot">
               {!profile && (
                 <p>
                   {hasAccounts
-                    ? 'Sign in with a linked account. Music connections are in private beta.'
-                    : 'Files stay on your device. Only shared tracklists leave it.'}
+                    ? 'Sync and cleanup require a linked beta account.'
+                    : 'Files stay on your device unless you share a tracklist.'}
                 </p>
               )}
               <div>
-                {hasAccounts && <a href="/studio?tracklist=1">DJ tracklist</a>}
                 <a href="/studio?demo=playlist">
-                  Try the demo <ArrowUpRight size={15} />
+                  <Play size={15} />
+                  Try the demo
                 </a>
+                {hasAccounts && (
+                  <a href="/studio?tracklist=1">
+                    <ListMusic size={18} />
+                    DJ tracklist
+                  </a>
+                )}
                 {onLinks ? (
-                  <button onClick={onLinks}>Saved links</button>
+                  <button onClick={onLinks}>
+                    <Link2 size={17} />
+                    Saved links
+                  </button>
                 ) : (
-                  <a href="/studio?links=1">Saved links</a>
+                  <a href="/studio?links=1">
+                    <Link2 size={17} />
+                    Saved links
+                  </a>
                 )}
               </div>
             </div>

@@ -64,7 +64,7 @@ try {
     [fan, 'mobile'],
   ]) {
     await page.goto(home)
-    await expect(page.locator('h1')).toContainText('Playlist tools')
+    await expect(page.locator('h1')).toHaveText(/^(Playlist tools|Your playlists, in sync\.)$/)
     await page.evaluate(() => document.fonts.ready)
     await screenshot(page, name)
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

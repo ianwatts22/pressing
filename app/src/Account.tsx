@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ClerkProvider, SignIn, SignUp, UserButton, useAuth, useUser } from '@clerk/react'
+import { ClerkProvider, SignIn, SignUp, UserButton, useAuth } from '@clerk/react'
 import { ConvexProviderWithClerk } from 'convex/react-clerk'
 import { ConvexReactClient, useAction, useConvexAuth, useMutation, useQuery } from 'convex/react'
-import { MusicHome } from './MusicHome'
+
 import type { FunctionReturnType } from 'convex/server'
 import { api } from '../convex/_generated/api'
 import { ArrowRight, ArrowRightLeft } from 'lucide-react'
 import { Brand, ServiceName } from './parts'
 import { accountUrl, requestedTool, type Panel } from './accountLinks'
 import { SharePicker } from './SharePicker'
-import { ConnectedActions } from './ConnectedActions'
+import { MusicHome, MusicTools } from './MusicHome'
 import { Cleanup } from './Cleanup'
 import { SyncPicker } from './SyncPicker'
 import './account.css'
@@ -72,31 +72,35 @@ function SyncCard({ row }: { row: SyncRow }) {
   const Direction = twoWay ? ArrowRightLeft : ArrowRight
   return (
     <article>
-      <div className="syncTitle">
-        <h3>{name}</h3>
-        <span>{checking ? 'Checking' : cadence}</span>
+      <div className="syncMain">
+        <div className="syncTitle">
+          <h3>{name}</h3>
+          <span>{checking ? 'Checking' : cadence}</span>
+        </div>
+        <div className="syncRoute">
+          <ServiceName name="Apple Music" />
+          <Direction size={16} aria-label={twoWay ? 'both ways' : 'to'} />
+          <ServiceName name="Spotify" />
+        </div>
       </div>
-      <div className="syncRoute">
-        <ServiceName name="Apple Music" />
-        <Direction size={16} aria-label={twoWay ? 'both ways' : 'to'} />
-        <ServiceName name="Spotify" />
+      <div className="syncState">
+        <p>
+          {checking ? states.checking : (states[state] ?? 'Check incomplete')}
+          {row.waiting && <strong> · {row.waiting} to check later</strong>}
+          {held > 0 && <strong> · {held} held back</strong>}
+        </p>
+        {checked > 0 && (
+          <small>
+            {twoWay ? 'Last successful check' : 'Last check'}{' '}
+            {new Date(checked).toLocaleString(undefined, {
+              month: 'short',
+              day: 'numeric',
+              hour: 'numeric',
+              minute: '2-digit',
+            })}
+          </small>
+        )}
       </div>
-      <p>
-        {checking ? states.checking : (states[state] ?? 'Check incomplete')}
-        {row.waiting && <strong> · {row.waiting} to check later</strong>}
-        {held > 0 && <strong> · {held} held back</strong>}
-      </p>
-      {checked > 0 && (
-        <small>
-          {twoWay ? 'Last successful check' : 'Last check'}{' '}
-          {new Date(checked).toLocaleString(undefined, {
-            month: 'short',
-            day: 'numeric',
-            hour: 'numeric',
-            minute: '2-digit',
-          })}
-        </small>
-      )}
     </article>
   )
 }
@@ -126,21 +130,45 @@ function Syncs() {
   )
 }
 
+function AccountTools({ open }: { open: (tool: Panel) => void }) {
+  const status = useQuery(api.maintenance.status, {})
+  const latest = status?.history.find((entry) => entry.kind === 'scan' || entry.kind === 'weekly')
+  let cleanup: string | undefined
+  if (status?.running) cleanup = 'Checking your Apple Music library…'
+  else if (latest?.duplicates !== undefined) {
+    cleanup =
+      (latest.partial ? 'Partial scan' : 'Last scan') +
+      ' · ' +
+      latest.duplicates +
+      (latest.duplicates === 1 ? ' duplicate group' : ' duplicate groups')
+  }
+  return <MusicTools open={open} cleanup={cleanup} />
+}
+
 function Profile() {
-  const { user } = useUser()
   const enabled = useQuery(api.users.connected)
   const directory = useAction(api.pairRunner.directory)
   const preview = useAction(api.pairRunner.preview)
   const confirm = useMutation(api.users.confirm)
   const [panel, open] = useState<Panel | undefined>(() => requestedTool(location.search))
+  const [queued, setQueued] = useState(false)
+  useEffect(() => {
+    function restore() {
+      open(requestedTool(location.search))
+      setQueued(false)
+    }
+    window.addEventListener('popstate', restore)
+    return () => window.removeEventListener('popstate', restore)
+  }, [])
   function select(next?: Panel) {
-    history.replaceState(history.state, '', accountUrl(next))
+    if (next === panel) return
+    if (next) setQueued(false)
+    history.pushState(history.state, '', accountUrl(next))
     open(next)
     window.scrollTo(0, 0)
   }
-  const [queued, setQueued] = useState(false)
   const close = () => select()
-  const active = enabled && panel
+  const active = enabled ? panel : undefined
   const ensure = useMutation(api.users.ensure)
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
   useEffect(() => {
@@ -151,15 +179,7 @@ function Profile() {
   }, [ensure])
 
   return (
-    <MusicHome
-      focused={!!active}
-      profile={
-        <>
-          <span className="viewer">{user?.primaryEmailAddress?.emailAddress ?? user?.fullName}</span>
-          <UserButton />
-        </>
-      }
-    >
+    <MusicHome panel={active} go={enabled ? select : undefined} profile={<UserButton />}>
       {status === 'failed' ? (
         <Retry />
       ) : status === 'pending' || enabled === undefined ? (
@@ -170,30 +190,25 @@ function Profile() {
           preview={preview}
           confirm={async (ticket) => {
             await confirm({ ticket })
-            setQueued(true)
           }}
-          close={close}
+          close={() => {
+            setQueued(true)
+            close()
+          }}
         />
       ) : active === 'share' ? (
         <SharePicker directory={() => directory({ readOnly: true })} close={close} />
       ) : active === 'scan' ? (
-        <Cleanup close={close} />
+        <Cleanup />
       ) : (
         <>
           {!enabled && (
             <p className="accessNote">
-              Music connections are in private beta. Spotify and Apple Music aren’t linked to this account
-              yet. You can still try the demo or share a DJ tracklist below.
+              Music connections are in private beta. While your account is unlinked, you can try the demo or
+              share a DJ tracklist.
             </p>
           )}
-          {enabled && (
-            <ConnectedActions
-              open={(next) => {
-                setQueued(false)
-                select(next)
-              }}
-            />
-          )}
+          {enabled && <AccountTools open={select} />}
           {enabled && queued && (
             <p role="status" className="accountHint">
               Daily sync scheduled. Check progress below.
@@ -209,7 +224,13 @@ function Profile() {
 function Session() {
   const { isLoaded, isSignedIn, userId } = useAuth()
   const { isLoading, isAuthenticated } = useConvexAuth()
-  if (!isLoaded) return <Pending />
+  if (!isLoaded)
+    return (
+      <main className="accountPage">
+        <Brand />
+        <Pending />
+      </main>
+    )
   if (!isSignedIn) {
     const tool = requestedTool(location.search)
     const destination = accountUrl(tool)
@@ -285,7 +306,7 @@ export function AccountProviders({ children }: { children: ReactNode }) {
           : undefined
       }
       afterSignOutUrl="/account"
-      appearance={{ variables: { colorPrimary: '#146048', fontFamily: 'Archivo, sans-serif' } }}
+      appearance={{ variables: { colorPrimary: '#334fe7', fontFamily: 'Archivo, sans-serif' } }}
     >
       <ConvexProviderWithClerk client={client} useAuth={useAuth}>
         {children}

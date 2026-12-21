@@ -1,5 +1,5 @@
 import { useRef, useEffect, type ReactNode } from 'react'
-import { X, Disc3, ArrowUpRight } from 'lucide-react'
+import { X, ArrowUpRight } from 'lucide-react'
 import { siSpotify, siApplemusic, siSoundcloud, siYoutubemusic } from 'simple-icons'
 import { services, searchUrl } from './library'
 import { capture } from './analytics'
@@ -90,10 +90,19 @@ export function Sleeve({ set }: { set: boolean }) {
   )
 }
 
-export function Brand() {
+export function Brand({ href = '/' }: { href?: string }) {
   return (
-    <a className="brand" href="/">
-      <Disc3 size={32} strokeWidth={2.5} />
+    <a className="brand" href={href}>
+      <svg aria-hidden="true" className="recordLogo" viewBox="0 0 36 36" width="32" height="32">
+        <circle cx="18" cy="18" r="18" />
+        <g stroke="currentColor" fill="none" strokeLinecap="round" transform="rotate(28 18 18)">
+          <circle cx="18" cy="18" r="4.1" strokeWidth="3.5" />
+          <path
+            d="M9 13a10.3 10.3 0 0 0 0 10M27 23a10.3 10.3 0 0 0 0-10M6 10a14.4 14.4 0 0 0 0 16M30 26a14.4 14.4 0 0 0 0-16"
+            strokeWidth="2"
+          />
+        </g>
+      </svg>
       Pass the Set
     </a>
   )

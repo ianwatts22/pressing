@@ -2,62 +2,54 @@
   display: grid;
   justify-items: center;
   align-content: start;
-  gap: 32px;
-  padding: clamp(28px, 9vh, 96px) 12px;
+  gap: 24px;
+  min-height: 100dvh;
+  padding: clamp(26px, 7vh, 88px) 12px 40px;
 }
 .accountPage .brand {
   margin: 0 auto;
+}
+.accountPage .intent {
+  font-size: 18px;
+  font-weight: 520;
+  letter-spacing: -0.03em;
+  text-align: center;
   color: var(--ink);
-  text-decoration: none;
 }
 .accountCard {
   width: min(400px, 100%);
-  background: #fffef9;
-  padding: clamp(18px, 5vw, 32px);
+  padding: 24px;
+  border-radius: 16px;
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 18px;
 }
 .accountCard h1 {
-  font-size: 27px;
-  letter-spacing: -0.04em;
+  font-size: 26px;
 }
-.accountCard p {
-  margin: 10px 0 24px;
+.accountCard p,
+.musicHome .accountHint {
+  margin: 16px 0;
   overflow-wrap: anywhere;
-  color: var(--gray);
 }
-.accountCard > a {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: white;
-  background: var(--green);
-  font-weight: 650;
-  text-decoration: none;
-  padding: 14px;
-  border-radius: 10px;
+.accountPage .cl-rootBox {
+  color-scheme: light;
+  max-width: 100%;
 }
 .syncList {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 32px;
-}
-.syncList h2,
-.syncList details {
-  grid-column: 1/-1;
+  margin-top: clamp(34px, 5vw, 56px);
 }
 .syncList h2 {
-  font-size: 17px;
-  font-weight: 670;
-  letter-spacing: -0.025em;
+  font-size: 22px;
+  letter-spacing: -0.04em;
+  margin-bottom: 13px;
 }
 .syncList article {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #fffef9;
-  padding: 18px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 20px 0;
 }
 .syncTitle,
 .syncRoute,
@@ -67,153 +59,62 @@
   gap: 6px;
 }
 .syncTitle {
-  justify-content: space-between;
   gap: 10px;
 }
 .syncTitle h3 {
-  font-size: 21px;
-  letter-spacing: -0.03em;
   overflow-wrap: anywhere;
+  font-weight: 675;
+  font-size: 18px;
+  letter-spacing: -0.025em;
+  margin: 0;
 }
 .syncTitle span {
+  color: var(--gray);
+  font-size: 12px;
+  font-weight: 550;
   text-transform: capitalize;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--green);
+  background: var(--soft);
+  border-radius: 5px;
+  padding: 2px 6px;
 }
 .syncRoute {
+  font-size: 14px;
   gap: 10px;
-  font-size: 14px;
-  margin: 11px 0 17px;
+  margin-top: 5px;
   flex-wrap: wrap;
+  color: var(--gray);
 }
-.syncList p,
-.syncList summary {
+.syncState {
+  text-align: right;
   font-size: 14px;
-  line-height: 1.45;
 }
-.syncList summary {
-  color: var(--green);
-  cursor: pointer;
-  padding: 6px 0;
+.syncState p {
+  color: var(--ink);
+  font-weight: 550;
 }
-.syncList strong {
+.syncState strong {
+  font-weight: 530;
   color: var(--amber);
-  font-weight: 600;
 }
-.syncList small {
-  font-size: 13px;
-  color: var(--gray);
-  display: block;
-  margin-top: 4px;
-}
-@media (max-width: 680px) {
-  .syncList {
-    grid-template-columns: 1fr;
-    gap: 9px;
-    margin-bottom: 24px;
-  }
-  .syncList article {
-    padding: 15px;
-  }
-  .syncRoute {
-    margin: 8px 0 11px;
-  }
-}
-.connectedActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 0 0 32px;
-}
-.connectedActions button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 14px 19px;
-  font-size: 16px;
-  font-weight: 650;
-  border-radius: 12px;
-}
-.connectedActions svg {
-  width: 19px;
-  height: 19px;
-}
-.connectedActions button.primary {
-  background: var(--green);
-  color: white;
-}
-.connectedActions button:hover {
-  filter: brightness(0.93);
-}
-@media (max-width: 520px) {
-  .connectedActions button {
-    flex: auto;
-    padding: 13px 9px;
-    font-size: 15px;
-  }
-  .connectedActions {
-    gap: 7px;
-    margin-bottom: 24px;
-  }
-}
-
-.musicHome .accessNote {
-  color: var(--gray);
-  margin-bottom: 16px;
-  max-width: 46ch;
-}
-.accountPage .intent {
-  margin: -10px 0 0;
-  font-size: 18px;
-  letter-spacing: -0.02em;
-  text-align: center;
-}
-@media (max-width: 580px) {
-  .connectedActions button.primary {
-    flex-basis: 100%;
-  }
-}
-
-.scanChoices {
-  margin-top: 22px;
-  border-top: 1px solid var(--line);
-}
-.scanChoices button {
-  display: grid;
-  grid-template-columns: 24px 1fr 18px;
-  gap: 16px;
-  width: 100%;
-  text-align: left;
-  padding: 20px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--green);
-}
-.scanChoices button:hover {
-  background: #efeee9;
-}
-.scanChoices span {
-  color: var(--gray);
-  font-weight: 450;
+.syncList summary {
   font-size: 14px;
-  line-height: 1.45;
-  white-space: normal;
+  cursor: pointer;
+  padding: 12px 0;
 }
-.scanChoices strong {
-  display: block;
-  font-size: 18px;
-  color: #1c1d1b;
+.syncList details p {
+  font-size: 14px;
 }
-.scanChoices svg {
-  width: 100%;
-  height: auto;
+.musicHome .accessNote {
+  max-width: 50ch;
 }
-.appleReview .dupPage {
-  width: 100%;
-  padding: 0;
-  margin: 0;
+@media (max-width: 600px) {
+  .syncList article {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px 0;
+  }
+  .syncState {
+    text-align: left;
+  }
 }
