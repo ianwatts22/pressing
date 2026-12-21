@@ -45,18 +45,13 @@
   margin-bottom: 32px;
 }
 .syncList h2,
-.fileTitle,
 .syncList details {
   grid-column: 1/-1;
 }
-.syncList h2,
-.musicHome .fileTitle {
+.syncList h2 {
   font-size: 17px;
   font-weight: 670;
   letter-spacing: -0.025em;
-}
-.musicHome .fileTitle {
-  margin-bottom: 10px;
 }
 .syncList article {
   border: 1px solid var(--line);
@@ -162,4 +157,63 @@
     gap: 7px;
     margin-bottom: 24px;
   }
+}
+
+.musicHome .accessNote {
+  color: var(--gray);
+  margin-bottom: 16px;
+  max-width: 46ch;
+}
+.accountPage .intent {
+  margin: -10px 0 0;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+@media (max-width: 580px) {
+  .connectedActions button.primary {
+    flex-basis: 100%;
+  }
+}
+
+.scanChoices {
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.scanChoices button {
+  display: grid;
+  grid-template-columns: 24px 1fr 18px;
+  gap: 16px;
+  width: 100%;
+  text-align: left;
+  padding: 20px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--green);
+}
+.scanChoices button:hover {
+  background: #efeee9;
+}
+.scanChoices span {
+  color: var(--gray);
+  font-weight: 450;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.scanChoices strong {
+  display: block;
+  font-size: 18px;
+  color: #1c1d1b;
+}
+.scanChoices svg {
+  width: 100%;
+  height: auto;
+}
+.appleReview .dupPage {
+  width: 100%;
+  padding: 0;
+  margin: 0;
 }

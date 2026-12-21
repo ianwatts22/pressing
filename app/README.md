@@ -1,6 +1,6 @@
 # Pass the Set web app
 
-The TypeScript engine runs locally in the browser so a listener never has to upload their whole library. TanStack Start prerenders the page shell. Convex provides transactional revisions, reactive updates and scheduled link expiry.
+The TypeScript engine runs in Convex for connected playlist checks and in the browser for shared tracklist comparisons. TanStack Start prerenders the page shell. Convex provides transactional revisions, reactive updates and scheduled link expiry.
 
 ## Run
 
@@ -21,7 +21,7 @@ The browser suite serves the built files, uses two isolated profiles and the dep
 
 A browser generates two independent 256-bit keys per share. AES-GCM encrypts a strictly validated projection of the source tracks with a fresh nonce per revision. The fragment after # carries the document ID and read key. The per-link edit key authorizes updates and revocation. The backend retains its SHA-256 digest. Revisions require the expected current version. Snapshots cannot be edited. The same link expires after 30 days regardless of updates. Readers cannot list links. The store limits encrypted payloads to 192 KiB. The preview accepts 100 publish or update operations per hour across the deployment. This shared cap can be exhausted, so add per-publisher controls before a larger rollout.
 
-The browser book of followed links and editing keys is local to the origin. Avoid shared devices for private sets. This preview has no account recovery or cross-device editor login. When the listener supplies an export for a live comparison, their file stays in tab memory and choices stay in browser storage. Reopening a link requires selecting that file again.
+The browser book of followed links and editing keys is local to the origin. Avoid shared devices for private sets. This preview has no account recovery or cross-device editor login. On a linked account, **Match my library** reads Apple Music through Convex. Private destination tracks stay in memory for that comparison and clear on session change. Reopen the comparison to refresh it. Builds without Clerk keep the offline file tools.
 
 ## Personal library audit on this Mac
 
@@ -62,7 +62,7 @@ The repository's docs/ directory contains a frozen legacy Pages build. Its origi
 
 In the private launcher at [Your music](http://127.0.0.1:4357/?home=1), compare a pair and preview the merge. Confirm Spotify visibility and edit access, reconnect Apple Music and choose Start two-way sync. That first run is immediate. Manual, daily and weekly pairs share a daily Convex dispatch at 18:10 UTC for due automatic runs. Sync now also rechecks held matches. The existing dial task remains separate.
 
-A linked owner can also use [the account page](https://passtheset.vercel.app/account) without exporting files. An operator must separately enable `users:setConnectedTools` for the verified Clerk subject and linked parent pair. A status link alone gives no music access. New sync previews compare two existing playlists without catalog search. Confirming within ten minutes queues a daily additions-only sync. The worker checks both playlists again and verifies up to 40 candidates per run. Apple Music cleanup is a separate read-only scan. Keep the page open during a scan. Results are not saved to the database.
+A linked owner can also use [the account page](https://passtheset.vercel.app/account) without exporting files. An operator must separately enable `users:setConnectedTools` for the verified Clerk subject and linked parent pair. A status link alone gives no music access. New sync previews compare two existing playlists without catalog search. Confirming within ten minutes queues a daily additions-only sync. The worker checks both playlists again and verifies up to 40 candidates per run. **Find duplicates** scans one linked playlist or your Apple Music library. **Share a playlist** only lists public provider links. Both tools are read-only. Keep the page open during a scan. Results are not saved to the database.
 
 Each enrollment stores playlist IDs, an ordered playlist digest, counts and scheduling state in Convex. Account-created pairs also store an Apple playlist label and a sealed approval. They share their parent’s encrypted connection and take turns using it. Disabling the account tools invalidates pending previews and blocks new requests. Existing schedules continue until paused or disconnected in the private launcher. Disconnect dependent pairs before disconnecting their parent.
 

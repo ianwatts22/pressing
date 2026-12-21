@@ -1,6 +1,14 @@
 'use node'
 import { randomUUID } from 'node:crypto'
-import { applePlaylists, spotifyPlaylists, createReadSession } from '../engine/readers'
+import { gzipSync } from 'node:zlib'
+import { duplicateReview, type DuplicateReview } from '../engine/duplicateReview'
+import {
+  spotifyTracks,
+  appleTracks,
+  applePlaylists,
+  spotifyPlaylists,
+  createReadSession,
+} from '../engine/readers'
 import { ConvexError, v } from 'convex/values'
 import { z } from 'zod'
 import { action, internalAction, type ActionCtx } from './_generated/server'
@@ -247,10 +255,18 @@ const entry = v.object({
   id: v.string(),
   name: v.string(),
   sharedId: v.optional(v.string()),
+  shareUrl: v.optional(v.string()),
   count: v.optional(v.number()),
   linked: v.boolean(),
 })
-type Item = { id: string; name: string; sharedId?: string; count?: number; linked: boolean }
+type Item = {
+  id: string
+  name: string
+  sharedId?: string
+  shareUrl?: string
+  count?: number
+  linked: boolean
+}
 type Visibility = 'public' | 'private' | 'both'
 function visibility(grant: Grant, scope?: string): Visibility {
   if (!scope) return grant.public ? 'public' : 'private'
@@ -260,29 +276,36 @@ function visibility(grant: Grant, scope?: string): Visibility {
   if (!pub && !priv) throw new ConvexError({ code: 'permission' })
   return pub && priv ? 'both' : pub ? 'public' : 'private'
 }
+function readable(scope?: string): Visibility {
+  return !scope || scope.split(' ').includes('playlist-read-private') ? 'both' : 'public'
+}
 export const directory = action({
-  args: {},
+  args: { readOnly: v.optional(v.boolean()) },
   returns: v.object({
     apple: v.array(entry),
     spotify: v.array(entry),
     spotifyAccess: v.union(v.literal('public'), v.literal('private'), v.literal('both')),
   }),
-  handler: async (ctx): Promise<{ apple: Item[]; spotify: Item[]; spotifyAccess: Visibility }> =>
+  handler: async (
+    ctx,
+    { readOnly },
+  ): Promise<{ apple: Item[]; spotify: Item[]; spotifyAccess: Visibility }> =>
     readConnected(ctx, false, async (data) => {
       const token = await spotifyAccess(ctx, data)
       const session = createReadSession(data.signal)
-      const allowed = visibility(data.grant, token.scope)
+      const allowed = readOnly ? readable(token.scope) : visibility(data.grant, token.scope)
       const [apple, spotify] = await Promise.all([
         applePlaylists(data.developer, data.grant.user, session, false, true),
         spotifyPlaylists(token.access_token, session, { owner: data.grant.owner, visibility: allowed }),
       ])
       function items(rows: typeof apple, side: 'apple' | 'spotify') {
         const linked = new Set(data.linked.map((pair) => pair[side]))
-        return rows.map(({ id, name, count, sharedId }) => ({
+        return rows.map(({ id, name, count, sharedId, shareUrl }) => ({
           id,
           name,
           count,
           sharedId,
+          shareUrl,
           linked: linked.has(id) || (!!sharedId && linked.has(sharedId)),
         }))
       }
@@ -350,5 +373,58 @@ export const preview = action({
         appleVisibility: actual.appleVisibility,
         public: actual.public,
       }
+    }),
+})
+
+// Keep shared links in the browser. Compress the normalized library to fit Convex's
+// 16 MiB response limit, including for libraries above the array length limit.
+export const library = action({
+  args: {},
+  returns: v.object({ songs: v.bytes(), market: v.string(), skipped: v.number(), degraded: v.number() }),
+  handler: async (ctx): Promise<{ songs: ArrayBuffer; market: string; skipped: number; degraded: number }> =>
+    readConnected(ctx, true, async ({ developer, grant, signal }) => {
+      const session = createReadSession(signal)
+      const library = await appleTracks(developer, grant.user, null, () => {}, session)
+      const bytes = gzipSync(JSON.stringify(library.tracks))
+      if (bytes.length > 10 * 1024 * 1024) throw new ConvexError({ code: 'tooLarge' })
+      return {
+        songs: Uint8Array.from(bytes).buffer,
+        market: (await session.storefront) ?? '',
+        skipped: library.skipped,
+        degraded: library.degradedCatalog ?? 0,
+      }
+    }),
+})
+
+export const playlistDuplicates = action({
+  args: { side: v.union(v.literal('spotify'), v.literal('apple')), id: v.string(), name: v.string() },
+  handler: async (
+    ctx,
+    { side, id, name },
+  ): Promise<{ count: number; rows: DuplicateReview[]; skipped: number; degraded: number }> =>
+    readConnected(ctx, false, async (data) => {
+      const session = createReadSession(data.signal)
+      const { developer, grant } = data
+      const invalid = () => {
+        throw new ConvexError({ code: 'changed' })
+      }
+      async function read() {
+        if (side === 'apple') {
+          if (!/^p\.[\w-]+$/.test(id)) return invalid()
+          const playlists = await applePlaylists(developer, grant.user, session, false, true)
+          if (!playlists.some((p) => p.id === id && p.name === name)) return invalid()
+          return appleTracks(developer, grant.user, id, () => {}, session)
+        }
+        if (!/^[a-zA-Z0-9]{22}$/.test(id)) return invalid()
+        const token = await spotifyAccess(ctx, data)
+        const playlists = await spotifyPlaylists(token.access_token, session, {
+          owner: grant.owner,
+          visibility: readable(token.scope),
+        })
+        if (!playlists.some((p) => p.id === id && p.name === name)) return invalid()
+        return spotifyTracks(token.access_token, id, () => {}, session)
+      }
+      const { tracks, skipped, degradedCatalog } = await read()
+      return { count: tracks.length, rows: duplicateReview(tracks), skipped, degraded: degradedCatalog ?? 0 }
     }),
 })

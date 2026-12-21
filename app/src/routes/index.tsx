@@ -3,9 +3,9 @@ import { Front, faq } from '../Front'
 import css from '../front.css?url'
 
 const url = 'https://passtheset.vercel.app/'
-const title = 'Pass the Set — Compare playlists, find duplicates and share tracklists'
+const title = 'Pass the Set — Sync playlists, find duplicates and share music'
 const description =
-  'Plan a playlist sync between Spotify and Apple Music. Compare exports, catch duplicates and check album versions. Share playlists and DJ tracklists in one link.'
+  'Preview a playlist sync between Spotify and Apple Music. Find duplicates, check album versions and share playlist links.'
 
 export const Route = createFileRoute('/')({
   head: () => ({

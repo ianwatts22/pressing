@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
   Check,
@@ -15,12 +15,22 @@ import { demo, identity, plan, manifest, suggest, type Batch, type Row, type Sta
 import './workspace.css'
 import { Brand, Cover, Listen, Modal, Sleeve, ServiceName, facts } from './parts'
 import { date, download, load, saveLinks, setDemo, storedChoices, storedLinks } from './library'
-import { Links, Received, Share } from './Links'
+import { Links, Received, Share, type InitialRevision } from './Links'
 import { Import } from './Import'
 import { readHash, summarizeChange, type SavedLink } from './sharing'
 import { MusicHome } from './MusicHome'
 import { Duplicates } from './Duplicates'
 import { capture } from './analytics'
+import { accountUrl, hasAccounts } from './accountLinks'
+
+const LibraryMatch = lazy(() => import('./LibraryMatch'))
+
+function legacyRoute(params: URLSearchParams) {
+  if (!hasAccounts || params.has('links') || params.has('tracklist')) return
+  if (params.has('duplicates')) return accountUrl('scan')
+  if (params.has('new')) return accountUrl('sync')
+  if (params.has('share')) return accountUrl('share')
+}
 
 type Panel = 'share' | 'links' | 'import' | 'library' | null
 const label: Record<State, string> = {
@@ -70,15 +80,21 @@ export function Studio() {
       ? null
       : params.has('links')
         ? 'links'
-        : params.has('new') || params.has('share')
+        : params.has('tracklist') || (!hasAccounts && (params.has('new') || params.has('share')))
           ? 'import'
           : null,
   )
+  const [matching, setMatching] = useState(false)
   const [notice, setNotice] = useState('')
   const [session, setSession] = useState(0)
   const [choices, setChoices] = useState(() => load<Record<string, string>>(storedChoices, {}))
+  const redirect = !current && !hash.startsWith('#listen') && legacyRoute(params)
+  useEffect(() => {
+    if (redirect && new URL(redirect, location.href).href !== location.href) location.replace(redirect)
+  }, [redirect])
   useEffect(() => {
     const change = () => {
+      setMatching(false)
       setHash(location.hash)
       setPanel(null)
     }
@@ -116,6 +132,7 @@ export function Studio() {
     }
   }
   function open(b: Batch) {
+    setMatching(false)
     compare(undefined)
     history.replaceState(
       null,
@@ -145,7 +162,7 @@ export function Studio() {
     if (!current && !location.hash) history.replaceState(null, '', location.pathname)
     setPanel(null)
   }
-  function render(batch: Batch, shared?: SavedLink) {
+  function render(batch: Batch, shared?: SavedLink, initial?: InitialRevision) {
     const saved = links.find((l) => l.id === shared?.id)
     const view: Batch =
       shared && comparison?.id === shared.id
@@ -157,8 +174,8 @@ export function Studio() {
           }
         : batch
     const rowsProps = {
-      batch: view,
       shared,
+      initial,
       choices,
       save,
       open,
@@ -176,30 +193,49 @@ export function Studio() {
         }
       },
     }
-    return (
-      <>
+    function match(b: Batch) {
+      if (!shared) return open(b)
+      compare({
+        id: shared.id,
+        scope: b.scope,
+        destination: b.destination,
+        destinationRole: b.destinationRole,
+      })
+      setPanel(null)
+    }
+    function workspace(data: Batch) {
+      return (
         <Workspace
           key={shared?.id ?? session}
           {...rowsProps}
+          batch={data}
           sharing={panel === 'share'}
           book={{ links, update, close }}
         />
-        {panel === 'library' && (
-          <Import
+      )
+    }
+    if (hasAccounts && (matching || panel === 'library')) {
+      return (
+        <Suspense fallback={<p role="status">Opening your library…</p>}>
+          <LibraryMatch
+            key={shared?.id ?? session}
             current={view}
-            close={close}
-            open={(b) =>
-              shared
-                ? compare({
-                    id: shared.id,
-                    scope: b.scope,
-                    destination: b.destination,
-                    destinationRole: b.destinationRole,
-                  })
-                : open(b)
-            }
-            reset={reset}
-          />
+            visible={panel === 'library'}
+            close={() => {
+              setMatching(true)
+              close()
+            }}
+          >
+            {workspace}
+          </LibraryMatch>
+        </Suspense>
+      )
+    }
+    return (
+      <>
+        {workspace(view)}
+        {!hasAccounts && panel === 'library' && (
+          <Import current={view} close={close} open={match} reset={reset} />
         )}
       </>
     )
@@ -208,14 +244,15 @@ export function Studio() {
     if (confirm('Forget all saved match choices in this browser?')) save({})
   }
   if (!link && !invalidShare && !current) {
-    if (params.has('duplicates')) return <Duplicates />
+    if (redirect) return <a href={redirect}>Continue to your account</a>
+    if (!hasAccounts && params.has('duplicates')) return <Duplicates />
     return (
       <>
         <MusicHome onLinks={() => setPanel('links')} />
         {panel === 'links' && <Links links={links} update={update} close={close} />}
         {panel === 'import' && (
           <Import
-            intent={params.has('share') ? 'share' : 'compare'}
+            intent={params.has('tracklist') || params.has('share') ? 'share' : 'compare'}
             close={close}
             open={open}
             reset={reset}
@@ -233,10 +270,16 @@ export function Studio() {
             <Link2 />
             Links{links.length ? ' (' + links.length + ')' : ''}
           </button>
-          <button className="primary" onClick={() => setPanel('import')}>
-            <Plus />
-            New playlist
-          </button>
+          {hasAccounts ? (
+            <button className="primary" onClick={() => location.assign(accountUrl('sync'))}>
+              Sync playlists
+            </button>
+          ) : (
+            <button className="primary" onClick={() => setPanel('import')}>
+              <Plus />
+              New playlist
+            </button>
+          )}
         </div>
       </header>
       <main className="wrap">
@@ -253,12 +296,8 @@ export function Studio() {
         )}
         <footer>
           Preview only · No account changes
-          {import.meta.env.VITE_CLERK_PUBLISHABLE_KEY && (
-            <a
-              href={(import.meta.env.VITE_ACCOUNT_ORIGIN || '') + '/account'}
-              target="_blank"
-              rel="noreferrer"
-            >
+          {hasAccounts && (
+            <a href={accountUrl()} target="_blank" rel="noreferrer">
               Account
             </a>
           )}
@@ -268,7 +307,7 @@ export function Studio() {
         </footer>
       </main>
       {panel === 'links' && <Links links={links} update={update} close={close} />}
-      {panel === 'import' && <Import close={close} open={open} reset={reset} />}
+      {!hasAccounts && panel === 'import' && <Import close={close} open={open} reset={reset} />}
       {notice && (
         <div className="toast" role="status">
           {notice}
@@ -281,6 +320,7 @@ export function Studio() {
 type WorkspaceProps = {
   batch: Batch
   shared?: SavedLink
+  initial?: InitialRevision
   choices: Record<string, string>
   save: (next: Record<string, string>) => void
   open: (b: Batch) => void
@@ -295,6 +335,7 @@ type WorkspaceProps = {
 function Workspace({
   batch,
   shared,
+  initial,
   choices,
   save,
   open,
@@ -309,8 +350,8 @@ function Workspace({
   const [search, setSearch] = useState('')
   const [selected, select] = useState(batch.scope[0] === 'demo-set' ? 1 : 0)
   const [limit, setLimit] = useState(100)
-  const [baseline] = useState(shared?.revision)
-  const [original] = useState(batch.source)
+  const baseline = initial?.revision
+  const original = initial?.source ?? batch.source
   const delta = useMemo(() => summarizeChange(original, batch.source), [original, batch.source])
   const [mobileTrack, setMobileTrack] = useState<string | null>(null)
   useEffect(() => {
@@ -470,7 +511,7 @@ function Workspace({
       )}
     </aside>
   )
-  const latest = shared && Math.max(baseline ?? 0, saved?.revision ?? 0) < shared.revision
+  const latest = shared && (saved?.revision ?? baseline ?? 0) < shared.revision
   return (
     <div className="reviewDesk">
       {sample && (

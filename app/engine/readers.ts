@@ -12,6 +12,7 @@ type Playlist = {
   id: string
   name: string
   sharedId?: string
+  shareUrl?: string
   artwork?: string
   count?: number
 }
@@ -304,6 +305,14 @@ async function playlists(
         const item: Playlist = { id: key, name }
         const sharedId = id(object(object(entry.attributes).playParams).globalId)
         if (sharedId) item.sharedId = sharedId
+        if (typeof editable === 'object' && entry.public === true && /^[a-zA-Z0-9]{22}$/.test(key))
+          item.shareUrl = 'https://open.spotify.com/playlist/' + key
+        if (
+          editable === true &&
+          object(entry.attributes).isPublic === true &&
+          /^pl\.[a-zA-Z0-9_-]+$/.test(sharedId)
+        )
+          item.shareUrl = 'https://music.apple.com/playlist/' + sharedId
         if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) item.count = count
         if (strict && typeof url === 'string') item.artwork = url
         result.push(item)

@@ -1,3 +1,4 @@
+import { accountUrl, hasAccounts } from './accountLinks'
 import { MusicHome } from './MusicHome'
 import { useEffect, useState } from 'react'
 import {
@@ -23,28 +24,43 @@ function Service({ icon, label }: { icon: SimpleIcon; label: string }) {
   )
 }
 
-export const faq = [
-  [
-    'Can I sync Spotify and Apple Music playlists?',
-    'You can compare exports and download a sync plan. See existing syncs in My account. Starting a new automatic sync isn’t available here yet.',
-  ],
-  [
-    'How do you catch duplicates and wrong versions?',
-    'We compare recording codes, credits, album titles, durations and version labels when available. We look for a copy you’ve saved and flag uncertain matches for review.',
-  ],
-  [
-    'What files can I use?',
-    'Bring a CSV, TSV, JSON or text export. You can also paste one artist and title per line, with optional timestamps for DJ sets.',
-  ],
-  [
-    'Can I share a playlist or DJ set?',
-    'Yes. Share a snapshot or publish updates to the same link. Anyone with the link can read and copy the tracklist for 30 days. You can revoke it sooner from Saved links in the same browser.',
-  ],
-  [
-    'Who can see my library?',
-    'Your library export and release choices stay in your browser. A shared link includes the tracklist you choose to publish.',
-  ],
-] as const
+export const faq = hasAccounts
+  ? ([
+      [
+        'How does playlist sync work?',
+        'Pick an Apple Music playlist or a Spotify playlist you own. We’ll suggest a match by name. Confirm the pair to add verified songs in both directions daily. Existing tracks, order and artwork stay in place.',
+      ],
+      [
+        'Will cleanup delete anything?',
+        'No. Compare duplicate recordings, artist albums and compilation copies, and see where each track appears in your playlists.',
+      ],
+      [
+        'Who can connect music accounts?',
+        'Sync and cleanup are in private beta for accounts with linked music services. Anyone can try the demo or share a DJ tracklist.',
+      ],
+    ] as const)
+  : ([
+      [
+        'Can I sync Spotify and Apple Music playlists?',
+        'You can compare exports and download a sync plan. See existing syncs in My account. Starting a new automatic sync isn’t available here yet.',
+      ],
+      [
+        'How do you catch duplicates and wrong versions?',
+        'We compare recording codes, credits, album titles, durations and version labels when available. We look for a copy you’ve saved and flag uncertain matches for review.',
+      ],
+      [
+        'What files can I use?',
+        'Bring a CSV, TSV, JSON or text export. You can also paste one artist and title per line, with optional timestamps for DJ sets.',
+      ],
+      [
+        'Can I share a playlist or DJ set?',
+        'Yes. Share a snapshot or publish updates to the same link. Anyone with the link can read and copy the tracklist for 30 days. You can revoke it sooner from Saved links in the same browser.',
+      ],
+      [
+        'Who can see my library?',
+        'Your library export and release choices stay in your browser. A shared link includes the tracklist you choose to publish.',
+      ],
+    ] as const)
 
 const brands = [
   { name: 'Pass the Set', icon: Disc3, style: 'record' },
@@ -221,13 +237,10 @@ export function Front({ preview = false }: { preview?: boolean }) {
               <br />
               in sync<span>.</span>
             </h1>
-            <p>
-              Compare Spotify and Apple Music exports. Catch duplicates and keep the album versions you
-              picked.
-            </p>
+            <p>Sync Spotify and Apple Music playlists. Check your library for duplicate recordings.</p>
             <div className="ctas">
-              <a className="start" href="/studio?new=1">
-                Compare playlists <ArrowRight size={18} />
+              <a className="start" href={hasAccounts ? accountUrl('sync') : '/studio?new=1'}>
+                Sync playlists <ArrowRight size={18} />
               </a>
               <a href="/studio?demo=playlist">
                 Try the demo <ArrowUpRight size={17} />
@@ -252,15 +265,13 @@ export function Front({ preview = false }: { preview?: boolean }) {
             <h2>How it works</h2>
             <ol>
               <li>
-                <strong>Bring a playlist.</strong> Paste a tracklist or import an export from your music app.
+                <strong>Choose a playlist.</strong> Search by name or paste a link from a connected service.
               </li>
               <li>
-                <strong>Check your library.</strong> Compare against a second export to find saved copies and
-                flag different edits.
+                <strong>Preview the pair.</strong> Check which tracks could be added on each side.
               </li>
               <li>
-                <strong>Export your plan.</strong> Review uncertain matches and download a JSON file of
-                suggested additions.
+                <strong>Start daily sync.</strong> Only verified recordings are added.
               </li>
             </ol>
           </div>

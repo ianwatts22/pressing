@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ClerkProvider, SignIn, SignUp, UserButton, useAuth, useUser } from '@clerk/react'
 import { ConvexProviderWithClerk } from 'convex/react-clerk'
 import { ConvexReactClient, useAction, useConvexAuth, useMutation, useQuery } from 'convex/react'
@@ -7,8 +7,10 @@ import type { FunctionReturnType } from 'convex/server'
 import { api } from '../convex/_generated/api'
 import { ArrowRight, ArrowRightLeft } from 'lucide-react'
 import { Brand, ServiceName } from './parts'
-import { ConnectedActions, type Panel } from './ConnectedActions'
-import { AppleReview } from './AppleReview'
+import { accountUrl, requestedTool, type Panel } from './accountLinks'
+import { SharePicker } from './SharePicker'
+import { ConnectedActions } from './ConnectedActions'
+import { Cleanup } from './Cleanup'
 import { SyncPicker } from './SyncPicker'
 import './account.css'
 
@@ -16,7 +18,7 @@ function Retry() {
   return (
     <>
       <p role="alert">We couldn’t open your account.</p>
-      <a href="/account">Try again</a>
+      <a href={accountUrl(requestedTool(location.search))}>Try again</a>
     </>
   )
 }
@@ -30,7 +32,7 @@ function Pending() {
   return expired ? (
     <>
       <p role="status">Still connecting to your account…</p>
-      <a href="/account">Retry connection</a>
+      <a href={accountUrl(requestedTool(location.search))}>Retry connection</a>
     </>
   ) : (
     <p role="status">Checking your account…</p>
@@ -107,7 +109,7 @@ function Syncs() {
         Checking your syncs…
       </p>
     )
-  if (!rows.length) return <p className="accountHint">Start with a playlist file or paste a tracklist.</p>
+  if (!rows.length) return null
   return (
     <>
       <section className="syncList" aria-label="Playlist syncs">
@@ -120,7 +122,6 @@ function Syncs() {
           <p>Only verified additions go through. Tracks held back need another check. Nothing is removed.</p>
         </details>
       </section>
-      <h2 className="fileTitle">File tools</h2>
     </>
   )
 }
@@ -130,11 +131,15 @@ function Profile() {
   const enabled = useQuery(api.users.connected)
   const directory = useAction(api.pairRunner.directory)
   const preview = useAction(api.pairRunner.preview)
-  const scan = useAction(api.pairRunner.scan)
   const confirm = useMutation(api.users.confirm)
-  const [panel, open] = useState<Panel>()
+  const [panel, open] = useState<Panel | undefined>(() => requestedTool(location.search))
+  function select(next?: Panel) {
+    history.replaceState(history.state, '', accountUrl(next))
+    open(next)
+    window.scrollTo(0, 0)
+  }
   const [queued, setQueued] = useState(false)
-  const close = () => open(undefined)
+  const close = () => select()
   const active = enabled && panel
   const ensure = useMutation(api.users.ensure)
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
@@ -157,7 +162,7 @@ function Profile() {
     >
       {status === 'failed' ? (
         <Retry />
-      ) : status === 'pending' ? (
+      ) : status === 'pending' || enabled === undefined ? (
         <Pending />
       ) : active === 'sync' ? (
         <SyncPicker
@@ -169,15 +174,23 @@ function Profile() {
           }}
           close={close}
         />
+      ) : active === 'share' ? (
+        <SharePicker directory={() => directory({ readOnly: true })} close={close} />
       ) : active === 'scan' ? (
-        <AppleReview scan={() => scan({})} close={close} />
+        <Cleanup close={close} />
       ) : (
         <>
+          {!enabled && (
+            <p className="accessNote">
+              Music connections are in private beta. Spotify and Apple Music aren’t linked to this account
+              yet. You can still try the demo or share a DJ tracklist below.
+            </p>
+          )}
           {enabled && (
             <ConnectedActions
               open={(next) => {
                 setQueued(false)
-                open(next)
+                select(next)
               }}
             />
           )}
@@ -198,13 +211,23 @@ function Session() {
   const { isLoading, isAuthenticated } = useConvexAuth()
   if (!isLoaded) return <Pending />
   if (!isSignedIn) {
+    const tool = requestedTool(location.search)
+    const destination = accountUrl(tool)
+    const intent =
+      tool &&
+      {
+        sync: 'Sign in to sync playlists',
+        scan: 'Sign in to find duplicates',
+        share: 'Sign in to share a playlist',
+      }[tool]
     return (
       <main className="accountPage">
         <Brand />
+        {intent && <p className="intent">{intent}</p>}
         {new URLSearchParams(location.search).has('signup') ? (
-          <SignUp routing="hash" signInUrl="/account" forceRedirectUrl="/account" />
+          <SignUp routing="hash" signInUrl={destination} forceRedirectUrl={destination} />
         ) : (
-          <SignIn routing="hash" signUpUrl="/account?signup=1" forceRedirectUrl="/account" />
+          <SignIn routing="hash" signUpUrl={accountUrl(tool, true)} forceRedirectUrl={destination} />
         )}
       </main>
     )
@@ -225,11 +248,32 @@ function Session() {
 }
 
 export default function Account() {
+  return (
+    <AccountProviders>
+      <Session />
+    </AccountProviders>
+  )
+}
+
+export function AccountProviders({ children }: { children: ReactNode }) {
   const [client] = useState(() => new ConvexReactClient(import.meta.env.VITE_CONVEX_URL))
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      queueMicrotask(() => {
+        if (!mounted.current) void client.close()
+      })
+    }
+  }, [client])
   const origin = import.meta.env.VITE_ACCOUNT_ORIGIN
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
   useEffect(() => {
-    if (origin && location.origin !== origin) location.replace(origin + '/account')
+    if (origin && location.origin !== origin)
+      location.replace(
+        accountUrl(requestedTool(location.search), new URLSearchParams(location.search).has('signup')),
+      )
   }, [origin])
   if (origin && location.origin !== origin) return <p>Opening account…</p>
   return (
@@ -244,7 +288,7 @@ export default function Account() {
       appearance={{ variables: { colorPrimary: '#146048', fontFamily: 'Archivo, sans-serif' } }}
     >
       <ConvexProviderWithClerk client={client} useAuth={useAuth}>
-        <Session />
+        {children}
       </ConvexProviderWithClerk>
     </ClerkProvider>
   )
