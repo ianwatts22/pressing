@@ -10,8 +10,8 @@
   margin: 0 auto;
 }
 .accountPage .intent {
-  font-size: 18px;
-  font-weight: 520;
+  font-size: clamp(24px, 5vw, 30px);
+  font-weight: 680;
   letter-spacing: -0.03em;
   text-align: center;
   color: var(--ink);
@@ -31,9 +31,28 @@
   margin: 16px 0;
   overflow-wrap: anywhere;
 }
+.accountPage .intent ~ * :is(.cl-signIn-start, .cl-signUp-start) .cl-header {
+  display: none;
+}
+.accountPage .cl-footerActionLink {
+  color: var(--accent);
+}
 .accountPage .cl-rootBox {
-  color-scheme: light;
   max-width: 100%;
+}
+.accountPage .cl-formFieldInput:not([type='checkbox']) {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 16px;
+}
+.accountPage .cl-formFieldInput::placeholder {
+  color: var(--gray);
+  opacity: 1;
+}
+.accountPage .cl-formButtonPrimary {
+  min-height: 44px;
+  font-size: 15px;
 }
 .syncList {
   margin-top: clamp(34px, 5vw, 56px);
