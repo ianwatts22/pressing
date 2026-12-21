@@ -139,3 +139,26 @@ it('reports partial results for timeouts, malformed results or missing hydrated 
     .mockResolvedValueOnce({ data: [] })
   expect((await search(Date.now() + 1000)).incomplete).toBe(true)
 })
+
+it('hydrates earlier hits when a later search fails', async () => {
+  const session = createReadSession()
+  session.storefront = Promise.resolve('ca')
+  const song = {
+    type: 'songs',
+    id: '201',
+    attributes: { name: 'Tides', artistName: 'Rivers', durationInMillis: 183000 },
+  }
+  vi.spyOn(session.apple, 'request')
+    .mockResolvedValueOnce({ results: { songs: { data: [song] } } })
+    .mockRejectedValueOnce(new Error('partial'))
+    .mockResolvedValueOnce({ data: [song] })
+  expect(
+    await searchAppleReleases(
+      [source, { ...source, title: 'Other' }],
+      'dev',
+      session,
+      Date.now() + 10000,
+      new AbortController().signal,
+    ),
+  ).toMatchObject({ terms: 2, checked: 1, incomplete: true, tracks: [{ id: '201' }] })
+})

@@ -781,8 +781,9 @@ export async function searchAppleReleases(
   const ids = new Set<string>()
   let checked = 0
   let stopped = false
+  const searchUntil = deadline - Math.min(30000, Math.max(0, deadline - Date.now()) / 4)
   async function worker() {
-    while (!stopped && queue.length && Date.now() < deadline) {
+    while (!stopped && queue.length && Date.now() < searchUntil) {
       const [term, group] = queue.shift()!
       const url = new URL(apple + 'catalog/' + market + '/search')
       url.searchParams.set('term', term)
@@ -790,7 +791,8 @@ export async function searchAppleReleases(
       url.searchParams.set('limit', '25')
       try {
         const page = await session.apple.request(url, auth(developer))
-        if (!page.results || typeof page.results !== 'object') throw Error('Missing results')
+        if (!page.results || typeof page.results !== 'object' || Array.isArray(page.results))
+          throw Error('Missing results')
         const songs = object(page.results).songs
         const data = songs === undefined ? [] : object(songs).data
         if (!Array.isArray(data)) throw Error('Incomplete song search')
@@ -818,13 +820,14 @@ export async function searchAppleReleases(
   await Promise.all(Array.from({ length: Math.min(3, session.apple.parallel) }, worker))
   const pending = [...ids].sort()
   const tracks: Track[] = []
-  for (let i = 0; i < pending.length && !stopped && Date.now() < deadline; i += 100) {
+  for (let i = 0; i < pending.length && Date.now() < deadline; i += 100) {
     try {
       const batch = await catalogBatch(pending.slice(i, i + 100), market, developer, session)
       tracks.push(...batch.values())
     } catch {
       signal.throwIfAborted()
       stopped = true
+      break
     }
   }
   return {

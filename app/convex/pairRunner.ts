@@ -22,6 +22,7 @@ import { retryDelay } from '../engine/operations'
 import { recordingEvidence, relatedCodes } from '../engine/catalogEvidence'
 import type { Track } from '../engine/types'
 import { code } from '../engine/matcher'
+import { boundedRecovery, playlistImpact } from '../engine/playlistRecovery'
 import { auditApple } from '../engine/appleCleanup'
 import { signDeveloperToken } from './musicKit'
 
@@ -187,13 +188,15 @@ export const appleCleanup = internalAction({
     const grant = grantSchema.parse(unseal(row.grant))
     if (grant.binding.apple !== row.apple || grant.binding.spotify !== row.spotify)
       throw Error('Connection changed')
-    return auditApple(
+    const audit = await auditApple(
       signDeveloperToken(false),
       grant.user,
       transferName,
       AbortSignal.timeout(510000),
       detailLimit,
+      (tracks) => alternateCodes(ctx, tracks),
     )
+    return { ...audit, recovery: boundedRecovery(audit.recovery) }
   },
 })
 
@@ -262,12 +265,19 @@ async function alternateCodes(ctx: ActionCtx, sources: Track[]) {
   return links
 }
 
+type AccountAudit = Omit<Awaited<ReturnType<typeof auditApple>>, 'recovery'> & {
+  recovery: ReturnType<typeof playlistImpact>
+}
+
 export const scan = action({
   args: {},
-  handler: async (ctx): Promise<Awaited<ReturnType<typeof auditApple>>> =>
-    readConnected(ctx, true, ({ developer, grant, signal }) =>
-      auditApple(developer, grant.user, null, signal, 1000, (tracks) => alternateCodes(ctx, tracks)),
-    ),
+  handler: async (ctx): Promise<AccountAudit> =>
+    readConnected(ctx, true, async ({ developer, grant, signal }) => {
+      const audit = await auditApple(developer, grant.user, null, signal, 1000, (tracks) =>
+        alternateCodes(ctx, tracks),
+      )
+      return { ...audit, recovery: playlistImpact(audit.recovery) }
+    }),
 })
 
 const entry = v.object({

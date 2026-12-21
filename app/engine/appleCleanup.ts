@@ -224,9 +224,24 @@ export async function auditApple(
   const resolved = (r: (typeof baseline)[number]) => !!r.target || r.advice?.choice === 'prefer'
   const gaps = baseline.filter((r) => !resolved(r)).map((r) => r.source)
   const lookup = gaps.filter((t) => code(t) && t.available && t.seconds)
-  const links = related && lookup.length ? await related(lookup) : new Map<string, string[]>()
-  const aliasCodes = [...new Set([...links.values()].flat())].filter((k) => !keys.includes(k))
-  const aliases = await appleReleases(aliasCodes.slice(0, 100), developer, session)
+  let links = new Map<string, string[]>()
+  const aliases: Track[] = []
+  let partialAliases = false
+  if (related && lookup.length) {
+    try {
+      links = await related(lookup)
+      const aliasCodes = [...new Set([...links.values()].flat())].filter(
+        (k) => !keys.slice(0, 500).includes(k),
+      )
+      partialAliases = aliasCodes.length > 100 || new Set(lookup.map(code)).size > 500
+      for (let i = 0; i < Math.min(100, aliasCodes.length); i += 20) {
+        aliases.push(...(await appleReleases(aliasCodes.slice(i, i + 20), developer, session)))
+      }
+    } catch {
+      signal.throwIfAborted()
+      partialAliases = true
+    }
+  }
   const extra = await searchAppleReleases(lookup, developer, session, deadline, signal)
   const catalog = [...new Map([...releases, ...aliases, ...extra.tracks].map((t) => [t.id, t])).values()]
   const current = await Promise.all(saved.map(async (t) => currentCredit(t, await session.catalog.get(t.id))))
@@ -281,7 +296,7 @@ export async function auditApple(
   const search = {
     checked: extra.checked,
     terms: extra.terms,
-    incomplete: extra.incomplete || aliasCodes.length > 100,
+    incomplete: extra.incomplete || partialAliases,
     aliases: aliases.length,
     linkedCodes: links.size,
     additional: rows.filter(resolved).length - baseline.filter(resolved).length,

@@ -23,6 +23,7 @@ type PlaylistRecovery = {
   blockers: string[]
   before: (string | null)[][]
   aliases: (string | null)[][]
+  keepers: (string | null)[][]
   changes: Slot[]
 }
 
@@ -150,11 +151,13 @@ export function playlistRecovery(
     const issues = new Set<string>()
     if (list.skipped || list.degradedCatalog) issues.add(uncertain)
     const changes: Slot[] = []
+    const keepers = ordered.map((): string | null => null)
     ordered.forEach((track, index) => {
       if (!track) return
       if (!valid(track) || !track.available) issues.add(uncertain)
       const alias = unique.get(track.libraryId ?? track.id)
       const keeper = targets.get(track.id) ?? (alias && targets.get(alias.id))
+      if (keeper) keepers[index] = evidence(track)
       if (keeper && (!sameClaim(keeper, track) || (alias && alias.id !== keeper.id))) issues.add(stale)
       const p = byId.get(track.id) ?? (alias && byId.get(alias.id))
       if (!p) return
@@ -184,6 +187,7 @@ export function playlistRecovery(
       id: list.id,
       name: list.name,
       blockers: [...issues],
+      keepers: chunks(keepers),
       before: chunks(ordered.map((t) => t?.id ?? null)),
       aliases: chunks(ordered.map((t) => t?.libraryId ?? null)),
       changes,
@@ -206,20 +210,30 @@ export function previewReplay(plan: RecoveryPlan, current: PlaylistSnapshot): st
   if (!snapshot || snapshot.blockers.length || snapshot.name !== current.name) return null
   const before = snapshot.before.flat()
   const aliases = snapshot.aliases.flat()
+  const keepers = snapshot.keepers?.flat()
   const ordered = positions(current)
   if (
     !ordered ||
     ordered.length !== before.length ||
     aliases.length !== before.length ||
+    keepers?.length !== before.length ||
     ordered.some(
-      (t, i) => !t || !valid(t) || !t.available || t.id !== before[i] || (t.libraryId ?? null) !== aliases[i],
+      (t, i) =>
+        !t ||
+        !valid(t) ||
+        !t.available ||
+        t.id !== before[i] ||
+        (keepers[i] !== null && evidence(t) !== keepers[i]) ||
+        (t.libraryId ?? null) !== aliases[i],
     )
   )
     return null
   const result = current.tracks.map((t) => t.id)
+  const seen = new Set<number>()
   for (const change of snapshot.changes) {
     const i = change.position - 1
-    if (i < 0 || i >= result.length) return null
+    if (i < 0 || i >= result.length || seen.has(i)) return null
+    seen.add(i)
     if (
       !Number.isInteger(i) ||
       result[i] !== change.before ||
@@ -230,4 +244,32 @@ export function previewReplay(plan: RecoveryPlan, current: PlaylistSnapshot): st
     result[i] = change.after
   }
   return result
+}
+
+// The account screen needs counts, never the full contents of affected playlists.
+export function playlistImpact(plan: RecoveryPlan | null) {
+  if (!plan) return null
+  return {
+    slots: plan.slots,
+    blocked: plan.blocked,
+    playlists: plan.playlists.map(({ id, name, changes }) => ({ id, name, count: changes.length })),
+  }
+}
+
+// Bound the operator-only snapshot separately from the account summary and song details.
+export function boundedRecovery(plan: RecoveryPlan | null, budget = 6_000_000) {
+  if (!plan) return null
+  for (const playlist of plan.playlists) {
+    budget -= new TextEncoder().encode(JSON.stringify(playlist)).length
+    if (budget < 0 || plan.playlists.length > 8192)
+      return {
+        ...plan,
+        blocked: true,
+        coverageComplete: false,
+        blockedSlots: plan.slots,
+        playlists: [],
+        blockers: [...plan.blockers, 'Snapshot omitted because it exceeds the response budget.'],
+      }
+  }
+  return plan
 }

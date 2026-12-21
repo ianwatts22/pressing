@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest'
 import type { PlaylistSnapshot } from './consolidate'
-import { playlistRecovery, previewReplay, type RecoveryProposal } from './playlistRecovery'
+import {
+  boundedRecovery,
+  playlistImpact,
+  playlistRecovery,
+  previewReplay,
+  type RecoveryProposal,
+} from './playlistRecovery'
 import type { Track } from './types'
 
 const source: Track = {
@@ -127,4 +133,32 @@ it('holds a plan when the preferred copy already on the playlist has a contradic
   const result = plan([changed])
   expect(result).toMatchObject({ blocked: true, blockedSlots: 1 })
   expect(previewReplay(result, changed)).toBeNull()
+})
+
+it('only sends affected playlist counts and names to the account screen', () => {
+  expect(playlistImpact(plan())).toEqual({
+    slots: 2,
+    blocked: false,
+    playlists: [{ id: list.id, name: list.name, count: 2 }],
+  })
+})
+
+it('checks preferred copies for drift before replay and rejects old plans', () => {
+  const result = plan()
+  const changed = { ...list, tracks: [source, other, { ...target, explicit: false }, source] }
+  expect(previewReplay(result, changed)).toBeNull()
+  expect(previewReplay(result, list)).not.toBeNull()
+  expect(
+    previewReplay({ ...result, playlists: result.playlists.map((p) => ({ ...p, keepers: [] })) }, list),
+  ).toBeNull()
+})
+it('omits an oversized operator snapshot without losing the counts', () => {
+  const result = plan()
+  expect(boundedRecovery(result, 20)).toMatchObject({
+    slots: 2,
+    blocked: true,
+    coverageComplete: false,
+    playlists: [],
+  })
+  expect(boundedRecovery(result)).toBe(result)
 })

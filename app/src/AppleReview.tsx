@@ -1,12 +1,13 @@
 import { useState, useEffect, useMemo } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronDown, Disc3, Search, ListMusic, ChevronRight } from 'lucide-react'
 import { ConvexError } from 'convex/values'
-import type { auditApple } from '../engine/appleCleanup'
+import type { FunctionReturnType } from 'convex/server'
+import type { api } from '../convex/_generated/api'
 import { choice, choices, type Choice } from './duplicateChoice'
 import type { Advice } from '../engine/duplicateReview'
 import './appleReview.css'
 
-type Audit = Awaited<ReturnType<typeof auditApple>>
+type Audit = FunctionReturnType<typeof api.pairRunner.scan>
 type Copy = Audit['duplicateExamples'][number]['other'][number]
 type Match = Audit['duplicateExamples'][number] & {
   advice?: Advice
@@ -163,7 +164,10 @@ function Coverage({ audit }: { audit: Audit }) {
 
 function PlaylistImpact({ audit }: { audit: Audit }) {
   const plan = audit.recovery
-  if (!plan?.slots) return null
+  if (!plan?.slots)
+    return plan?.blocked ? (
+      <p className="appleHold">Playlist impact couldn’t be verified. Keep the originals.</p>
+    ) : null
   return (
     <details className="appleCoverage appleImpact">
       <summary>
@@ -177,11 +181,10 @@ function PlaylistImpact({ audit }: { audit: Audit }) {
       {plan.blocked && <p className="appleHold">Incomplete plan. Keep the original playlists.</p>}
       <ul>
         {[...plan.playlists]
-          .sort((a, b) => b.changes.length - a.changes.length || a.name.localeCompare(b.name))
+          .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
           .map((list) => (
             <li key={list.id}>
-              <span>{list.name || 'Untitled playlist'}</span>{' '}
-              <strong>{list.changes.length.toLocaleString()}</strong>
+              <span>{list.name || 'Untitled playlist'}</span> <strong>{list.count.toLocaleString()}</strong>
             </li>
           ))}
       </ul>
