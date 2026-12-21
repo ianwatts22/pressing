@@ -12,14 +12,23 @@ type Match = Audit['duplicateExamples'][number] & {
   advice?: Advice
   reason?: string
   transfer?: boolean
+  savedPick?: { album: string; id: string }
   catalog?: boolean
 }
 
 function alternatives(audit: Audit): Match[] {
+  const saved = new Map<string, { album: string; id: string }>()
+  for (const group of [
+    ...audit.duplicateExamples,
+    ...audit.reviewExamples.filter((r) => r.advice?.choice === 'prefer'),
+  ]) {
+    for (const copy of group.other) saved.set(copy.id, { album: group.keep, id: group.keepId })
+  }
   return audit.details.flatMap((item) => {
     const keep = item.to ?? item.reviewTo
     const keepId = item.toId ?? item.reviewToId
     if (!keep || !keepId) return []
+    const catalog = (item.to ? item.status : item.reviewOrigin) === 'catalog'
     return [
       {
         title: item.title,
@@ -29,7 +38,8 @@ function alternatives(audit: Audit): Match[] {
         other: [{ album: item.from, id: item.fromId, playlists: item.playlists }],
         transfer: item.transfer,
         advice: item.advice,
-        catalog: (item.to ? item.status : item.reviewOrigin) === 'catalog',
+        catalog,
+        savedPick: catalog && item.advice?.choice === 'prefer' ? saved.get(item.fromId) : undefined,
         reason: item.to ? undefined : item.reviewReason || 'Check this version before choosing.',
       },
     ]
@@ -68,7 +78,8 @@ function Result({ row, compilation }: { row: Match; compilation: boolean }) {
         <span>
           <strong>{row.title}</strong>
           <span>{row.artist}</span>
-          {tier !== 'Keep all' && (
+          {row.savedPick && <span className="applePick">Pick · {row.savedPick.album}</span>}
+          {tier !== 'Keep all' && !row.savedPick && (
             <span className="applePick">
               {row.catalog ? 'Catalog' : 'Pick'} · {row.keep}
             </span>
@@ -84,10 +95,22 @@ function Result({ row, compilation }: { row: Match; compilation: boolean }) {
               ? 'Recording code and rating match. Durations agree within one second.'
               : 'Recording code, credits, duration and rating match.')}
         </p>
+        {row.savedPick && (
+          <div>
+            <small>Preferred · In your library</small>
+            <Album {...row.savedPick} />
+          </div>
+        )}
         <div>
           <small>
-            {tier === 'Keep all' ? 'Alternative' : tier === 'Likely' ? 'Suggested' : 'Preferred'} ·{' '}
-            {row.catalog ? 'Apple Music catalog' : 'In your library'}
+            {row.savedPick
+              ? 'Optional alternative'
+              : tier === 'Keep all'
+                ? 'Alternative'
+                : tier === 'Likely'
+                  ? 'Suggested'
+                  : 'Preferred'}{' '}
+            · {row.catalog ? 'Apple Music catalog' : 'In your library'}
           </small>
           <Album id={row.keepId} album={row.keep} />
         </div>
@@ -150,6 +173,7 @@ function Matches({ audit, compilation, picks }: { audit: Audit; compilation: boo
       row.title,
       row.artist,
       row.keep,
+      row.savedPick?.album ?? '',
       ...row.other.flatMap((copy) => [copy.album, ...copy.playlists.map((p) => p.name)]),
     ].some((value) => value.toLowerCase().includes(query))
   })
@@ -237,6 +261,12 @@ function Matches({ audit, compilation, picks }: { audit: Audit; compilation: boo
 
 function Report({ audit }: { audit: Audit }) {
   const picks = useMemo(() => alternatives(audit), [audit])
+  const noAlternative =
+    audit.compilationEntries -
+    audit.alreadySaved -
+    audit.catalogMatches -
+    audit.reviewSaved -
+    audit.reviewCatalog
   const [compilation, setCompilation] = useState(picks.length > 0)
   return (
     <>
@@ -252,6 +282,12 @@ function Report({ audit }: { audit: Audit }) {
           Duplicates
         </button>
       </div>
+      {compilation && noAlternative > 0 && (
+        <p>
+          Keep {noAlternative.toLocaleString()} other compilation entries as they are. No clear alternative
+          found.
+        </p>
+      )}
       <Matches key={String(compilation)} compilation={compilation} picks={picks} audit={audit} />
     </>
   )

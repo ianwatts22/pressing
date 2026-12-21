@@ -210,3 +210,40 @@ it('prefers the original single over its remix collection when the recording is 
     advice: { choice: 'prefer' },
   })
 })
+it('avoids an album credited to an unrelated artist while allowing joint credits', () => {
+  for (const [artist, choice] of [
+    ['Jade', 'keepAll'],
+    ['Jade & Dawn', 'prefer'],
+  ]) {
+    const single = { ...saved, artist: artist!, id: '303', isSingle: true, album: 'Aurora - Single' }
+    expect(
+      duplicateReview([single, { ...saved, artist: artist!, albumArtist: 'Dawn' }])[0]?.advice?.choice,
+    ).toBe(choice)
+  }
+})
+it('preserves distinct DJ mixes even when both releases are mixed', () => {
+  const pair = [
+    { ...saved, album: 'Polar Mixed by Jade' },
+    { ...collection, album: 'Festival Mixed by River' },
+  ]
+  expect(duplicateReview(pair)[0]?.advice?.choice).toBe('keepAll')
+  expect(compilationReview(pair, [], '')[0]?.advice?.choice).toBe('keepAll')
+})
+it('accounts for ratings on all competing releases when recommending a compilation alternative', () => {
+  const group = [collection, { ...saved, explicit: false }, { ...saved, id: '303', album: 'Polar (Deluxe)' }]
+  expect(compilationReview(group, [], '')[0]?.advice?.choice).toBe('keepAll')
+})
+it('prefers a dated single over an undated copy or a remix album', () => {
+  const single = { ...saved, isSingle: true, album: 'Aurora - Single' }
+  const remixes = { ...saved, id: '304', album: 'Aurora (Remixes)', isSingle: false }
+  const undated = {
+    ...single,
+    id: '300',
+    releaseSlot: undefined,
+    barcode: '123456789012',
+    barcodeSlot: '1/1',
+  }
+  const group = [collection, remixes, undated, single]
+  expect(duplicateReview(group)[0]?.keep).toBe(single)
+  expect(compilationReview(group, [], '')[0]?.reviewTarget).toBe(single)
+})

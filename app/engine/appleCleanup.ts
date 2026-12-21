@@ -8,7 +8,7 @@ import {
   reviewableRecording,
   references,
   reviewAdvice,
-  reviewOrder,
+  preferredSuggestion,
 } from './duplicateReview'
 import type { Track } from './types'
 
@@ -47,14 +47,14 @@ function possibleArtistRelease(source: Track, choice: Track) {
   )
 }
 
-function uniqueRelease(source: Track, candidates: Track[], repeated: Set<string>) {
+function uniqueRelease(source: Track, candidates: Track[], repeated: Set<string>, choose = preferredCopy) {
   const families = new Set(candidates.filter((t) => !t.isSingle).map((t) => albumFamily(t.album)))
   const ratings = new Set(candidates.map((t) => t.explicit).filter((r) => r !== null))
   const ambiguous =
     families.size > 1 ||
     ratings.size > 1 ||
     [source, ...candidates].some((t) => repeated.has(t.id) || (!!t.libraryId && repeated.has(t.libraryId)))
-  return { ambiguous, target: candidates.length && !ambiguous ? preferredCopy(candidates) : null }
+  return { ambiguous, target: candidates.length && !ambiguous ? choose(candidates) : null }
 }
 
 function playlistPositions(saved: Track[], lists: PlaylistSnapshot[]) {
@@ -107,10 +107,8 @@ export function compilationReview(
         target || ambiguous || reviewSaved.length
           ? reviewSaved
           : found.filter((t) => possibleArtistRelease(source, t))
-      const proposal = uniqueRelease(
-        source,
-        reviewOrder(reviewOptions, (t) => places.get(t)?.size ?? 0),
-        repeated,
+      const proposal = uniqueRelease(source, reviewOptions, repeated, (tracks) =>
+        preferredSuggestion(tracks, (t) => places.get(t)?.size ?? 0),
       )
       // An unrated copy must not connect known edits or incompatible runtimes.
       const evidence = [...owned, ...found].filter(
@@ -130,7 +128,9 @@ export function compilationReview(
         source,
         target,
         reviewTarget,
-        advice: reviewTarget ? reviewAdvice(reviewTarget, [source]) : undefined,
+        advice: reviewTarget
+          ? reviewAdvice(reviewTarget, [source, ...reviewOptions.filter((t) => t !== reviewTarget)])
+          : undefined,
         reviewOrigin: reviewTarget ? (reviewSaved.length ? 'saved' : 'catalog') : null,
         transfer: refs.has(transferId),
         refs,

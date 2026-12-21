@@ -1,6 +1,6 @@
 import { planConsolidation } from './consolidate'
 import { albumFamily, editionName, normalizeEdition, preferredCopy } from './editions'
-import { albumCredit, code, compareCatalogRelease, isCompilation, words } from './matcher'
+import { albumCredit, code, compareCatalogRelease, isCompilation, songCredits, words } from './matcher'
 import type { Track } from './types'
 
 export type DuplicateReview = {
@@ -64,20 +64,28 @@ export function reviewableRecording(a: Track, b: Track) {
 // Suggestions are evidence for a listener, never authorization for a replacement.
 export type Advice = { choice: 'prefer' | 'keepAll'; reason: string }
 
-function releaseTieBreak(t: Track) {
-  const album = words(t.album)
-  if (/\b(remixes|reworks)\b/.test(album)) return 2
-  return / ep$/.test(album) ? 0 : 1
+export function preferredSuggestion(tracks: Track[], usage?: (t: Track) => number) {
+  const originals = tracks.filter((t) => !isCompilation(t) && !/\b(remixes|reworks)\b/.test(words(t.album)))
+  const candidates = originals.length ? originals : [...tracks]
+  const ep = (t: Track) => Number(/ ep$/.test(words(t.album)))
+  return preferredCopy(
+    candidates.sort(
+      (a, b) =>
+        ep(b) - ep(a) ||
+        (usage?.(b) ?? 0) - (usage?.(a) ?? 0) ||
+        Number(!!b.releaseSlot) - Number(!!a.releaseSlot) ||
+        (a.releaseSlot ?? '').localeCompare(b.releaseSlot ?? '') ||
+        a.id.localeCompare(b.id),
+    ),
+  )
 }
 
-export function reviewOrder(tracks: Track[], usage?: (t: Track) => number) {
-  return [...tracks].sort(
-    (a, b) =>
-      releaseTieBreak(a) - releaseTieBreak(b) ||
-      (usage?.(b) ?? 0) - (usage?.(a) ?? 0) ||
-      (a.releaseSlot ?? '~').localeCompare(b.releaseSlot ?? '~') ||
-      a.id.localeCompare(b.id),
-  )
+function creditedArtist(track: Track) {
+  const artist = albumCredit(track)
+  if (!artist) return false
+  if (artist === songCredits(track).artist) return true
+  // Apple can combine the lead and guests in a single display credit.
+  return track.artist.split(/;|,\s+|\s+&\s+/).some((name) => words(name) === artist)
 }
 
 export function reviewAdvice(keep: Track, others: Track[]): Advice {
@@ -104,7 +112,10 @@ export function reviewAdvice(keep: Track, others: Track[]): Advice {
     /\b(?:mixed by|continuous mix|dj mix|mixed|gapless)\b/.test(
       words(t.album + ' ' + t.version + ' ' + t.title),
     )
-  if (others.some((t) => mixed(t) !== mixed(keep)))
+  if (
+    group.some(mixed) &&
+    others.some((t) => words(t.album) !== words(keep.album) || mixed(t) !== mixed(keep))
+  )
     return leave('A DJ mix can have different transitions. Preserve both versions.')
   if (
     group.some((t) =>
@@ -115,7 +126,7 @@ export function reviewAdvice(keep: Track, others: Track[]): Advice {
     return leave('These releases may use different masters.')
   if (keep.explicit === null && group.some((t) => !t.releaseSlot && !(t.barcode && t.barcodeSlot)))
     return leave('Both the content rating and some release details are missing.')
-  if (!albumCredit(keep)) return leave('The album artist is missing.')
+  if (!creditedArtist(keep)) return leave('The album artist could not be verified.')
   const why = keep.explicit === null ? 'Ratings are unlisted.' : 'Ratings match.'
   const time = Math.max(...times) === Math.min(...times) ? 'identical runtimes' : 'runtimes within one second'
   return {
@@ -194,7 +205,7 @@ export function duplicateReview(
         false,
         true,
       ).replaceIds.length > 0
-    const pick = exact ? keep : preferredCopy(reviewOrder(group, usage))
+    const pick = exact ? keep : preferredSuggestion(group, usage)
     const rest = group.filter((t) => t !== pick)
     rows.push({
       keep: pick,
