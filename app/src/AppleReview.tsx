@@ -2,11 +2,18 @@ import { useState, useEffect, useMemo } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronDown, Disc3, Search, ListMusic, ChevronRight } from 'lucide-react'
 import { ConvexError } from 'convex/values'
 import type { auditApple } from '../engine/appleCleanup'
+import { choice, choices, type Choice } from './duplicateChoice'
+import type { Advice } from '../engine/duplicateReview'
 import './appleReview.css'
 
 type Audit = Awaited<ReturnType<typeof auditApple>>
 type Copy = Audit['duplicateExamples'][number]['other'][number]
-type Match = Audit['duplicateExamples'][number] & { reason?: string; transfer?: boolean; catalog?: boolean }
+type Match = Audit['duplicateExamples'][number] & {
+  advice?: Advice
+  reason?: string
+  transfer?: boolean
+  catalog?: boolean
+}
 
 function alternatives(audit: Audit): Match[] {
   return audit.details.flatMap((item) => {
@@ -21,6 +28,7 @@ function alternatives(audit: Audit): Match[] {
         keepId,
         other: [{ album: item.from, id: item.fromId, playlists: item.playlists }],
         transfer: item.transfer,
+        advice: item.advice,
         catalog: (item.to ? item.status : item.reviewOrigin) === 'catalog',
         reason: item.to ? undefined : item.reviewReason || 'Check this version before choosing.',
       },
@@ -53,25 +61,33 @@ function Positions({ playlists }: Pick<Copy, 'playlists'>) {
 }
 
 function Result({ row, compilation }: { row: Match; compilation: boolean }) {
+  const tier = choice(!row.reason, row.advice)
   return (
     <details className="appleMatch">
       <summary>
         <span>
           <strong>{row.title}</strong>
           <span>{row.artist}</span>
+          {tier !== 'Keep all' && (
+            <span className="applePick">
+              {row.catalog ? 'Catalog' : 'Pick'} · {row.keep}
+            </span>
+          )}
         </span>
         <ChevronDown aria-hidden="true" size={18} />
       </summary>
       <div className="appleEvidence">
         <p>
-          {row.reason ||
+          {row.advice?.reason ||
+            row.reason ||
             (compilation
               ? 'Recording code and rating match. Durations agree within one second.'
               : 'Recording code, credits, duration and rating match.')}
         </p>
         <div>
           <small>
-            {row.reason ? 'Compare' : 'Preferred'} · {row.catalog ? 'Apple Music catalog' : 'In your library'}
+            {tier === 'Keep all' ? 'Alternative' : tier === 'Likely' ? 'Suggested' : 'Preferred'} ·{' '}
+            {row.catalog ? 'Apple Music catalog' : 'In your library'}
           </small>
           <Album id={row.keepId} album={row.keep} />
         </div>
@@ -114,15 +130,18 @@ function Coverage({ audit }: { audit: Audit }) {
 function Matches({ audit, compilation, picks }: { audit: Audit; compilation: boolean; picks: Match[] }) {
   const strong = compilation ? audit.alreadySaved + audit.catalogMatches : audit.recordingGroups
   const uncertain = compilation ? audit.reviewCatalog + audit.reviewSaved : audit.reviewGroups
-  const [review, setReview] = useState(!strong && !!uncertain)
+  const likely = (compilation ? audit.suggestedReleases : audit.suggestedGroups) ?? 0
+  const totals = { Matched: strong, Likely: likely, 'Keep all': uncertain - likely }
+  const [tier, setTier] = useState<Choice>(choices.find((key) => totals[key]) ?? 'Matched')
   const [transfer, onlyTransfer] = useState(false)
   const [search, setSearch] = useState('')
   const [limit, setLimit] = useState(20)
-  const rows: Match[] = compilation
-    ? picks.filter((row) => !!row.reason === review)
-    : review
-      ? audit.reviewExamples
-      : audit.duplicateExamples
+  const candidates: Match[] = compilation
+    ? picks
+    : tier === 'Matched'
+      ? audit.duplicateExamples
+      : audit.reviewExamples
+  const rows = candidates.filter((row) => choice(!row.reason, row.advice) === tier)
   const query = search.trim().toLowerCase()
   const shown = rows.filter((row) => {
     if (transfer && !row.transfer) return false
@@ -134,33 +153,31 @@ function Matches({ audit, compilation, picks }: { audit: Audit; compilation: boo
       ...row.other.flatMap((copy) => [copy.album, ...copy.playlists.map((p) => p.name)]),
     ].some((value) => value.toLowerCase().includes(query))
   })
-  const total = review ? uncertain : strong
+  const total = totals[tier]
   return (
     <>
       <div className="appleTier" role="group" aria-label="Match strength">
-        <button
-          aria-pressed={!review}
-          onClick={() => {
-            setReview(false)
-            setLimit(20)
-          }}
-        >
-          Matched · {strong}
-        </button>
-        <button
-          aria-pressed={review}
-          onClick={() => {
-            setReview(true)
-            setLimit(20)
-          }}
-        >
-          Needs review · {uncertain}
-        </button>
+        {choices.map((key) => (
+          <button
+            key={key}
+            aria-pressed={tier === key}
+            onClick={() => {
+              setTier(key)
+              setLimit(20)
+            }}
+          >
+            {key} <span>{totals[key]}</span>
+          </button>
+        ))}
       </div>
       <p>
-        {compilation
-          ? 'Compare compilations with artist releases. Some also appear in Duplicates.'
-          : 'Compare saved copies of the same song.'}
+        {tier === 'Keep all'
+          ? 'Leave these as they are. The versions may differ.'
+          : tier === 'Likely'
+            ? 'Suggested picks based on recording codes, credits and timing. Some ratings are missing.'
+            : compilation
+              ? 'Artist releases that match your compilation tracks. Some also appear in Duplicates.'
+              : 'Preferred copies with matching recording codes, credits, timing and ratings.'}
       </p>
       <div className="appleSearch">
         <Search size={17} aria-hidden="true" />
@@ -204,7 +221,7 @@ function Matches({ audit, compilation, picks }: { audit: Audit; compilation: boo
       )}
       {shown.slice(0, limit).map((row) => (
         <Result
-          key={JSON.stringify([review, row.keepId, row.other[0]?.id])}
+          key={JSON.stringify([tier, row.keepId, row.other[0]?.id])}
           row={row}
           compilation={compilation}
         />
@@ -313,7 +330,7 @@ export function AppleReview({
         <Scanning />
       ) : (
         <>
-          <p>Review repeat songs and compilation copies. Nothing gets added or removed.</p>
+          <p>Find the best copy of each song. Nothing gets added or removed.</p>
           {error && <p role="alert">{error}</p>}
           <div className="scanChoices">
             <button onClick={start}>

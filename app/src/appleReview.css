@@ -92,7 +92,9 @@
   gap: 6px;
 }
 .appleReview .appleTier button {
-  padding: 8px 10px;
+  flex: 1;
+  justify-content: center;
+  padding: 8px 4px;
   font-size: 14px;
 }
 .appleReview .appleTier [aria-pressed='true'] {
@@ -147,6 +149,12 @@
   font-size: 17px;
   letter-spacing: -0.018em;
 }
+.appleReview .applePick {
+  display: block;
+  margin-top: 4px;
+  color: var(--green);
+  font-weight: 600;
+}
 .appleReview .appleMatch summary svg {
   flex: none;
 }
@@ -184,6 +192,16 @@
 }
 .appleReview .appleEvidence svg {
   vertical-align: middle;
+}
+@media (max-width: 500px) {
+  .appleReview .appleTier button {
+    display: block;
+  }
+  .appleReview .appleTier span {
+    display: block;
+    margin-top: 3px;
+    font-size: 16px;
+  }
 }
 @media (max-width: 360px) {
   .appleReview .appleTier button {

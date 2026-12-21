@@ -149,3 +149,64 @@ it('holds group-wide conflicts before seeking additional catalog matches', () =>
     expect(row).toMatchObject({ reviewTarget: null, status: 'ambiguous' })
   }
 })
+
+const saved = { ...artist, explicit: null, releaseSlot: '2012-01-01/1/1' }
+const collection = { ...hits, explicit: null, releaseSlot: '2021-02-04/1/7' }
+it('picks an artist release without converting two missing ratings into a verified edit', () => {
+  const pair = [saved, collection]
+  expect(duplicateReview(pair, false)[0]).toMatchObject({
+    tier: 'review',
+    keep: saved,
+    advice: { choice: 'prefer' },
+  })
+  expect(compilationReview(pair, [], '')[0]).toMatchObject({
+    target: null,
+    reviewTarget: saved,
+    advice: { choice: 'prefer' },
+  })
+  expect(planConsolidation(pair, saved.id, [], true, false, true).replaceIds).toEqual([])
+  expect(pair.map((t) => t.explicit)).toEqual([null, null])
+})
+it.each([
+  ['unknown versus explicit', { explicit: true }],
+  ['missing release context', { releaseSlot: undefined }],
+  ['continuous mix', { album: 'Dawn Mixed by Captain' }],
+  ['unstable reference', { id: 'local-row-3' }],
+] as const)('keeps all copies for %s', (_, patch) => {
+  const pair = [saved, { ...collection, ...patch }]
+  expect(duplicateReview(pair, false)[0]).toMatchObject({ tier: 'review', advice: { choice: 'keepAll' } })
+  expect(compilationReview(pair, [], '')[0]).toMatchObject({ target: null, advice: { choice: 'keepAll' } })
+})
+it('accepts a guest credit reorder with subsecond rounding only for a recommendation', () => {
+  const pair = [
+    { ...artist, title: 'Aurora (feat. Dawn & Moon)' },
+    { ...hits, title: 'Aurora (feat. Moon & Dawn)', seconds: 224.75 },
+  ]
+  expect(duplicateReview(pair, false)[0]).toMatchObject({ tier: 'review', advice: { choice: 'prefer' } })
+  expect(planConsolidation(pair, artist.id, [], true, false, true).replaceIds).toEqual([])
+})
+it('ties favor playlist coverage after deluxe preference, independent of input order', () => {
+  const deluxe = { ...saved, id: '301', album: 'Polar (Deluxe)' }
+  const other = { ...deluxe, id: '302' }
+  const counts = new Map<Track, number>([
+    [saved, 6],
+    [other, 3],
+  ])
+  for (const pair of [
+    [saved, deluxe, other],
+    [other, deluxe, saved],
+  ]) {
+    expect(duplicateReview(pair, false, (t) => counts.get(t) ?? 0)[0]).toMatchObject({
+      keep: other,
+      advice: { choice: 'prefer' },
+    })
+  }
+})
+it('prefers the original single over its remix collection when the recording is unchanged', () => {
+  const single = { ...saved, album: 'Aurora - Single', isSingle: true }
+  const remixes = { ...single, id: '303', album: 'Aurora (Remixes) - EP' }
+  expect(duplicateReview([remixes, single], false)[0]).toMatchObject({
+    keep: single,
+    advice: { choice: 'prefer' },
+  })
+})
