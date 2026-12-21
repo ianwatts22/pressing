@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
-import { ArrowLeft, ArrowUpRight, ChevronDown, Disc3, Search, ListMusic, ChevronRight } from 'lucide-react'
+import { Modal } from './parts'
+import { siApplemusic } from 'simple-icons'
+import { History, ArrowUpRight, ChevronDown, Disc3, Search, ListMusic, ChevronRight } from 'lucide-react'
 import { ConvexError } from 'convex/values'
 import type { FunctionReturnType } from 'convex/server'
 import { useQuery } from 'convex/react'
@@ -419,15 +421,8 @@ function failure(error: unknown) {
   return 'Couldn’t complete the scan. Try again later.'
 }
 
-export function AppleReview({
-  scan,
-  close,
-  playlist,
-}: {
-  scan: () => Promise<Audit>
-  close: () => void
-  playlist?: () => void
-}) {
+export function AppleReview({ scan, playlist }: { scan: () => Promise<Audit>; playlist?: () => void }) {
+  const [manage, showManage] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [report, setReport] = useState<Audit>()
@@ -449,10 +444,46 @@ export function AppleReview({
   }
   return (
     <section className="appleReview" aria-label={playlist ? 'Find duplicates' : 'Apple Music cleanup'}>
-      <button className="bare" onClick={close}>
-        <ArrowLeft /> Back
-      </button>
-      <h2>{playlist && !report && !busy && !batch ? 'Find duplicates' : 'Apple Music cleanup'}</h2>
+      <div className="cleanupHeading">
+        <h1>
+          {playlist && !report && !busy && !batch ? (
+            'Find duplicates'
+          ) : (
+            <>
+              <svg
+                aria-label="Apple Music"
+                role="img"
+                width="28"
+                height="28"
+                viewBox="0 0 24 24"
+                fill="#fb3359"
+              >
+                <path d={siApplemusic.path} />
+              </svg>
+              Library cleanup
+            </>
+          )}
+        </h1>
+        <button
+          className="bare iconAction"
+          aria-label="Scan history and settings"
+          onClick={() => showManage(true)}
+        >
+          <History />
+          <span>Scan history</span>
+        </button>
+      </div>
+      {manage && (
+        <Modal title="Library scans" close={() => showManage(false)}>
+          <AppleMaintenance expanded />
+          {playlist && !busy && batch && batch.phase !== 'preparing' && batch.phase !== 'checking' && (
+            <button onClick={playlist}>
+              <ListMusic />
+              Check one playlist
+            </button>
+          )}
+        </Modal>
+      )}
       {busy ? (
         <Scanning />
       ) : batch === undefined ? (
@@ -472,27 +503,29 @@ export function AppleReview({
           ) : (
             <Breakdown result={report?.coverageBreakdown} />
           )}
-          <AppleMaintenance />
-          {playlist && batch && !report && batch.phase !== 'preparing' && batch.phase !== 'checking' && (
-            <button className="bare" onClick={playlist}>
-              <ListMusic />
-              Check one playlist
-            </button>
-          )}
           {report && (!batch || batch.phase === 'preview') && (
             <>
               {!batch && report.batchReason && <p className="appleHold">{report.batchReason}</p>}
-              <Report audit={report} />
+              {batch ? (
+                <details className="fullReport">
+                  <summary>Full library report</summary>
+                  <Report audit={report} />
+                </details>
+              ) : (
+                <Report audit={report} />
+              )}
             </>
           )}
         </>
       ) : (
         <>
-          <p>Compare versions and preview a cleanup. Scans are read only.</p>
+          <p>Choose what to scan. Your music stays unchanged.</p>
           {error && <p role="alert">{error}</p>}
           <div className="scanChoices">
             <button onClick={start}>
-              <Disc3 />
+              <svg viewBox="0 0 24 24" fill="#fb3359">
+                <path d={siApplemusic.path} />
+              </svg>
               <span>
                 <strong>Scan Apple Music</strong>All saved songs and their playlists
               </span>

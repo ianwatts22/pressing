@@ -1,7 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAction, useConvexConnectionState } from 'convex/react'
 import { ConvexError } from 'convex/values'
-import { ArrowRight, CheckCircle2, Disc3 } from 'lucide-react'
+import { Modal } from './parts'
+import {
+  ArrowRight,
+  ListPlus,
+  ListMusic,
+  CheckCircle2,
+  Disc3,
+  Search,
+  ChevronRight,
+  ChevronDown,
+  Check,
+  Ellipsis,
+  ListMinus,
+  RefreshCw,
+} from 'lucide-react'
 import { api } from '../convex/_generated/api'
 import type { BatchView } from '../engine/cleanupBatch'
 
@@ -37,124 +51,336 @@ function Sleeve({ src }: { src?: string }) {
 
 function Comparison({ item }: { item: Copy }) {
   return (
-    <>
-      <span className="batchTitle">
-        <strong>{item.title}</strong> · {item.artist}
-      </span>
-      <span className="batchPair">
-        <span>
+    <div className="editionDetail">
+      <div className="editionPair">
+        <div>
           <Sleeve src={item.fromArt} />
-          <span>
-            <small>Old copy</small>
-            {item.from}
-          </span>
-        </span>
-        <ArrowRight size={16} aria-hidden />
-        <span>
+          <small>Current</small>
+          <strong>{item.from}</strong>
+        </div>
+        <ArrowRight size={20} aria-hidden />
+        <div>
           <Sleeve src={item.toArt} />
-          <span>
-            <small>{item.saved ? 'Keep' : 'Save'}</small>
-            {item.to}
-          </span>
-        </span>
-      </span>
-      <span className="batchWhy">
-        {item.reason || 'Same recording and rating'} ·{' '}
-        {item.positions
-          ? count(item.positions, 'playlist addition')
-          : item.overlaps?.length
-            ? 'Both copies saved'
-            : 'Library only'}
-      </span>
+          <small>{item.saved ? 'Keep' : 'Save'}</small>
+          <strong>{item.to}</strong>
+        </div>
+      </div>
+      <p>{item.reason || 'Same recording and rating'}</p>
+      {item.positions > 0 && <p>Append the preferred copy to {count(item.positions, 'playlist')}.</p>}
       {!!item.overlaps?.length && (
-        <span className="batchWhy appleHold">One fewer entry in each · {item.overlaps.join(' · ')}</span>
+        <p className="appleHold">
+          Removing the old copy shortens {count(item.overlaps.length, 'playlist')} by one song each. The
+          preferred version stays in place.
+        </p>
       )}
-    </>
+      {item.overlaps?.length ? (
+        <ul>
+          {item.overlaps.map((name, i) => (
+            <li key={i}>{name}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   )
 }
 
 function Copies({ items }: { items: Copy[] }) {
   return (
-    <details className="batchCopies">
-      <summary>Compare {count(items.length, 'copy', 'copies')}</summary>
-      <ul>
-        {items.map((item, i) => (
-          <li key={i}>
-            <Comparison item={item} />
-          </li>
-        ))}
-      </ul>
-    </details>
-  )
-}
-
-function ChooseCopies({
-  items,
-  selection,
-  change,
-}: {
-  items: Copy[]
-  selection: number[]
-  change: (next: number[]) => void
-}) {
-  const standard = defaults(items)
-  const repeats = items
-    .flatMap((item, i) => (item.overlaps?.length && !selection.includes(i) ? [i] : []))
-    .slice(0, limit - selection.length)
-  return (
-    <div className="batchCopies">
-      <div className="batchChoices">
-        <strong role="status">
-          {selection.length} of {items.length} selected
-        </strong>
-        {selection.length > 0 ? (
-          <button className="bare" onClick={() => change([])}>
-            Clear all
-          </button>
-        ) : (
-          standard.length > 0 && (
-            <button className="bare" onClick={() => change(standard)}>
-              {standard.length === items.length
-                ? 'Select all'
-                : 'Select ' + standard.length + ' without repeats'}
-            </button>
-          )
-        )}
-      </div>
-      {repeats.length > 0 && (
-        <button
-          className="batchRepeats"
-          onClick={() => change([...selection, ...repeats].sort((a, b) => a - b))}
-        >
-          Include {count(repeats.length, 'playlist repeat')}
-        </button>
-      )}
-      <ul>
-        {items.map((item, i) => {
-          const checked = selection.includes(i)
-          return (
-            <li key={i}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={!checked && selection.length >= limit}
-                  onChange={() =>
-                    change(
-                      checked ? selection.filter((n) => n !== i) : [...selection, i].sort((a, b) => a - b),
-                    )
-                  }
-                />
-                <Comparison item={item} />
-              </label>
-            </li>
-          )
-        })}
-      </ul>
+    <div className="reviewCopies">
+      {items.map((item, i) => (
+        <details key={i}>
+          <summary>
+            <Sleeve src={item.toArt} />
+            <span>
+              <strong>{item.title}</strong>
+              <small>{item.artist}</small>
+            </span>
+            <ChevronDown aria-hidden />
+          </summary>
+          <Comparison item={item} />
+        </details>
+      ))}
     </div>
   )
 }
 
+type Filter = 'All' | 'Selected' | 'Repeats'
+function ChooseCopies({
+  items,
+  selection,
+  change,
+  expired,
+  review,
+  dismiss,
+  rescan,
+  children,
+}: {
+  items: Copy[]
+  selection: number[]
+  change: (next: number[]) => void
+  expired: boolean
+  review: () => void
+  dismiss: () => void
+  rescan: () => void
+  children: ReactNode
+}) {
+  const [tab, filterBy] = useState<Filter>('All')
+  const filter = expired && tab === 'Selected' ? 'All' : tab
+  const [query, search] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [detail, show] = useState<number>()
+  const [options, settings] = useState(false)
+  const current = detail === undefined ? undefined : items[detail]
+  const term = query.trim().toLowerCase()
+  const totals = {
+    All: items.length,
+    Selected: selection.length,
+    Repeats: items.filter((t) => t.overlaps?.length).length,
+  }
+  const visible = items.flatMap((item, i) => {
+    if (filter === 'Selected' && !selection.includes(i)) return []
+    if (filter === 'Repeats' && !item.overlaps?.length) return []
+    if (
+      term &&
+      ![item.title, item.artist, item.from, item.to, ...(item.overlaps ?? [])].some((text) =>
+        text.toLowerCase().includes(term),
+      )
+    )
+      return []
+    return [i]
+  })
+  const remaining = limit - selection.length
+  const selectMore = visible
+    .filter((i) => !selection.includes(i) && (filter === 'Repeats' || !items[i]?.overlaps?.length))
+    .slice(0, remaining)
+  function toggle(i: number) {
+    if (expired) return
+    if (selection.includes(i)) change(selection.filter((n) => n !== i))
+    else if (remaining > 0) change([...selection, i].sort((a, b) => a - b))
+  }
+  function clearSearch() {
+    search('')
+    setSearching(false)
+  }
+  return (
+    <>
+      <div className="pickBar">
+        {searching ? (
+          <div className="appleSearch">
+            <Search size={17} />
+            <input
+              type="search"
+              autoFocus
+              placeholder="Song, artist or album"
+              aria-label="Search replacements"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') clearSearch()
+              }}
+            />
+            <button className="bare" onClick={clearSearch}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <>
+            <div role="group" className="pickTabs" aria-label="Filter replacements">
+              {(['All', 'Selected', 'Repeats'] as const).map((key) =>
+                (key === 'Selected' && expired) || (key === 'Repeats' && !totals.Repeats) ? null : (
+                  <button key={key} aria-pressed={filter === key} onClick={() => filterBy(key)}>
+                    {key}
+                    <span>{totals[key]}</span>
+                  </button>
+                ),
+              )}
+            </div>
+            <button
+              className="bare iconAction"
+              aria-label="Search replacements"
+              onClick={() => setSearching(true)}
+            >
+              <Search />
+            </button>
+          </>
+        )}
+      </div>
+      {searching && (
+        <small>
+          Searching {filter.toLowerCase()} · {visible.length} {visible.length === 1 ? 'song' : 'songs'}
+        </small>
+      )}
+      {filter === 'Repeats' && (
+        <p className="overlapNote">
+          Both versions are in the same playlist. Removing one shortens it by one song.
+        </p>
+      )}
+      {expired && (
+        <p className="overlapNote">Past scan · Refresh to check your library before making changes.</p>
+      )}
+      {visible.length > 0 ? (
+        <ul className="trackChoices">
+          {visible.map((i) => {
+            const item = items[i]!
+            const checked = selection.includes(i)
+            const repeat = !!item.overlaps?.length
+            return (
+              <li key={i}>
+                {!expired && (
+                  <label className="choiceCheck">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${item.title} by ${item.artist}${repeat ? ', shortens playlists' : ''}`}
+                      disabled={!checked && !remaining}
+                      checked={checked}
+                      onChange={() => toggle(i)}
+                    />
+                    <span>
+                      <Check size={15} strokeWidth={3} />
+                    </span>
+                  </label>
+                )}
+                <button
+                  className="trackCompare"
+                  onClick={() => show(i)}
+                  aria-label={`Compare ${item.title} by ${item.artist}, ${item.from} to ${item.to}`}
+                >
+                  <span className="rowTrack">
+                    <strong>{item.title}</strong>
+                    <span>{item.artist}</span>
+                    {repeat && (
+                      <small>
+                        <ListMinus size={14} />
+                        Shortens {count(item.overlaps!.length, 'playlist')}
+                      </small>
+                    )}
+                  </span>
+                  <span className="rowRelease oldRelease">
+                    <Sleeve src={item.fromArt} />
+                    <span>
+                      <small>Current</small>
+                      <span>{item.from}</span>
+                    </span>
+                  </span>
+                  <ArrowRight className="releaseArrow" />
+                  <span className="rowRelease newRelease">
+                    <Sleeve src={item.toArt} />
+                    <span>
+                      <small>{item.saved ? 'Keep' : 'Save'}</small>
+                      <span>{item.to}</span>
+                    </span>
+                  </span>
+                  <ChevronRight className="rowChevron" aria-hidden />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <div className="noPicks">
+          <strong>{term ? 'No matching songs' : 'No songs selected'}</strong>
+          <button
+            className="bare"
+            onClick={() => {
+              filterBy('All')
+              clearSearch()
+            }}
+          >
+            Show all songs
+          </button>
+        </div>
+      )}
+      <div className="selectionDock">
+        <div className="dockInner">
+          <button
+            className="bare iconAction"
+            aria-label="Plan details and options"
+            onClick={() => settings(true)}
+          >
+            <Ellipsis />
+          </button>
+          {expired ? (
+            <>
+              <span>Preview expired</span>
+              <button className="primary" onClick={rescan}>
+                <RefreshCw /> Scan again
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="pickCount">
+                <strong role="status">
+                  {selection.length} of {limit} selected
+                </strong>
+                <button className="textControl" disabled={!selection.length} onClick={() => change([])}>
+                  Clear all
+                </button>
+                {!!selectMore.length && (
+                  <button
+                    className="textControl"
+                    onClick={() => change([...selection, ...selectMore].sort((a, b) => a - b))}
+                  >
+                    {filter === 'Repeats'
+                      ? 'Add ' + selectMore.length + ' repeats'
+                      : selection.length
+                        ? 'Add ' + selectMore.length
+                        : 'Select ' + selectMore.length}
+                  </button>
+                )}
+              </div>
+              <button className="primary" disabled={!selection.length} onClick={review}>
+                Review <ArrowRight />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {options && (
+        <Modal title="Cleanup plan" close={() => settings(false)}>
+          <p>
+            {count(items.length, 'recommendation')}. Review up to {limit} at a time. Your library stays
+            unchanged until you confirm additions.
+          </p>
+          {children}
+          <button
+            className="discardBatch"
+            onClick={() => {
+              settings(false)
+              dismiss()
+            }}
+          >
+            Dismiss plan
+          </button>
+        </Modal>
+      )}
+      {current && detail !== undefined && (
+        <Modal title="Compare versions" close={() => show(undefined)}>
+          <div className="detailSong">
+            <strong>{current.title}</strong>
+            <small>{current.artist}</small>
+          </div>
+          <Comparison key={detail} item={current} />
+          {!expired && (
+            <button
+              className="primary"
+              disabled={!remaining && !selection.includes(detail)}
+              onClick={() => {
+                toggle(detail)
+                show(undefined)
+              }}
+            >
+              {selection.includes(detail)
+                ? 'Deselect song'
+                : !remaining
+                  ? '25 songs selected'
+                  : 'Select song'}
+            </button>
+          )}
+        </Modal>
+      )}
+    </>
+  )
+}
 function Instructions({ batch }: { batch: BatchView }) {
   return (
     <>
@@ -210,10 +436,9 @@ export function AppleBatch({
   const [confirm, ask] = useState<'prepare' | 'dismiss'>()
   const [pending, setPending] = useState<Step>()
   const [error, setError] = useState('')
-  const plan = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (confirm) plan.current?.scrollIntoView({ block: 'nearest' })
-  }, [confirm])
+    if (confirm || pending) window.scrollTo(0, 0)
+  }, [confirm, pending])
   const lock = useRef(false)
   const [expiredAt, setExpiredAt] = useState<number>()
   const expired = expiredAt === batch.expires || Date.now() >= batch.expires
@@ -245,7 +470,7 @@ export function AppleBatch({
       : chosen.every((item) => !item.positions || item.lists)
         ? new Set(chosen.flatMap((item) => item.lists ?? [])).size
         : undefined
-  const selecting = preview && !expired && confirm !== 'prepare'
+  const selecting = preview && (!confirm || (confirm === 'prepare' && expired))
   const heading = {
     preview: expired
       ? 'Your preview expired'
@@ -280,131 +505,164 @@ export function AppleBatch({
   }
 
   return (
-    <section ref={plan} className="appleBatch" aria-label="Cleanup plan" aria-busy={working}>
-      <h3 aria-live="polite">
-        {phase === 'done' && <CheckCircle2 aria-hidden size={21} />}
-        {working && <Disc3 aria-hidden size={21} />}
-        {pending === 'dismiss'
-          ? 'Closing plan…'
-          : pending === 'prepare'
-            ? 'Preparing replacements…'
-            : pending
-              ? 'Checking your library…'
-              : heading}
-      </h3>
-      {!online ? (
-        <p className="appleHold">Reconnecting. Wait for a fresh check before deleting anything.</p>
-      ) : working ? (
-        <p>
-          Checks can take several minutes. If interrupted, reopen this page in 10 minutes. Nothing is deleted
-          automatically.
-        </p>
-      ) : (
+    <section className="appleBatch" aria-label="Cleanup plan" aria-busy={working}>
+      {selecting && online && !working ? (
         <>
-          {selecting && (
-            <p>
-              {items.length > limit ? 'Choose up to 25 at a time. ' : 'Choose which copies to replace. '}
-              {items.some((t) => t.overlaps?.length)
-                ? 'Repeats are off by default. Removing one leaves the preferred copy in place.'
-                : 'Nothing changes until you confirm.'}
-            </p>
-          )}
-          {!!removed && !expired && (prepare || ready) && (
-            <p className="appleHold">
-              Deleting the old copies removes {count(removed, 'playlist entry', 'playlist entries')} in total.
-              Preferred copies stay in place.
-            </p>
-          )}
-          {prepare && !selecting && !(preview && expired) && (
-            <>
-              <p>
-                {library
-                  ? 'Save ' + count(library, 'preferred version') + ' to your library.'
-                  : 'Preferred versions are already saved.'}{' '}
-                {additions > 0 && (
-                  <>
-                    Append {count(additions, 'track')} to{' '}
-                    {playlistCount ? count(playlistCount, 'private playlist') : 'your private playlists'}
-                    {additions > 1 ? ' in their original relative order' : ''}.{' '}
-                  </>
-                )}
-                Collect the old copies in <strong>{name}</strong>, a private playlist.
-              </p>
-              <p>
-                You’ll remove the old copies yourself on a Mac. Favorites and play history may not carry over.
-              </p>
-            </>
-          )}
-          {batch.reason && <p className="appleHold">{batch.reason}</p>}
-          {ready && !expired && !error && confirm !== 'dismiss' && <Instructions batch={batch} />}
-          {ready && expired && <p>Already removed the songs? Verify cleanup instead.</p>}
-          {phase === 'partial' && (
-            <p>Wait for Music to sync, then verify again. Don’t delete more tracks yet.</p>
-          )}
-          {phase === 'done' && (
-            <p>
-              Old copies are gone. We confirmed the preferred versions in your library and checked affected
-              playlists.
-            </p>
-          )}
-          {!selecting && phase !== 'done' && !(preview && expired) && <Copies items={chosen} />}
           {error && <p role="alert">{error}</p>}
-          {confirm === 'dismiss' ? (
-            <>
-              <p>Forget this plan and its verification progress? Everything in Apple Music stays as it is.</p>
-              <div className="batchActions">
-                <button onClick={() => ask(undefined)}>Cancel</button>
-                <button onClick={() => run('dismiss')}>Forget plan</button>
-              </div>
-            </>
-          ) : confirm === 'prepare' && prepare && !(preview && expired) ? (
-            <>
-              <div className="batchActions">
-                <button className="primary" onClick={() => run('prepare')}>
-                  Confirm additions
-                </button>
-                <button onClick={() => ask(undefined)}>Cancel</button>
-              </div>
-            </>
-          ) : (
-            <div className="batchActions">
-              {preview && expired && (
-                <button className="primary" onClick={rescan}>
-                  Scan again
-                </button>
-              )}
-              {prepare && !(preview && expired) && (
-                <button className="primary" disabled={!chosen.length} onClick={() => ask('prepare')}>
-                  {preview ? 'Prepare cleanup' : 'Resume preparation'}
-                </button>
-              )}
-              {(phase === 'blocked' || (ready && (expired || error))) && (
-                <button className="primary" onClick={() => run('recheck')}>
-                  Recheck replacements
-                </button>
-              )}
-              {(ready || phase === 'partial') && (
-                <button
-                  className={ready && (expired || error) ? '' : 'primary'}
-                  onClick={() => run('verify')}
-                >
-                  Verify cleanup
-                </button>
-              )}
-              {phase === 'done' || preview ? (
-                <button className="bare" onClick={() => run('dismiss')}>
-                  {phase === 'done' ? 'Done' : 'Dismiss plan'}
-                </button>
-              ) : (
-                <button className="bare" onClick={() => ask('dismiss')}>
-                  Dismiss plan
-                </button>
-              )}
-            </div>
-          )}
-          {selecting && <ChooseCopies items={items} selection={selection} change={select} />}
-          {selecting && children}
+          <ChooseCopies
+            items={items}
+            selection={selection}
+            change={select}
+            expired={expired}
+            review={() => ask('prepare')}
+            rescan={rescan}
+            dismiss={() => ask('dismiss')}
+          >
+            {children}
+          </ChooseCopies>
         </>
+      ) : (
+        <div className="batchState">
+          <h3 aria-live="polite">
+            {phase === 'done' && <CheckCircle2 aria-hidden size={21} />}
+            {working && <Disc3 aria-hidden size={21} />}
+            {confirm === 'dismiss'
+              ? 'Forget this plan?'
+              : pending === 'dismiss'
+                ? 'Closing plan…'
+                : pending === 'prepare'
+                  ? 'Preparing replacements…'
+                  : pending
+                    ? 'Checking your library…'
+                    : heading}
+          </h3>
+          {!online ? (
+            <p className="appleHold">Reconnecting. Wait for a fresh check before deleting anything.</p>
+          ) : working ? (
+            <p>
+              Checks can take several minutes. If interrupted, reopen this page in 10 minutes. Nothing is
+              deleted automatically.
+            </p>
+          ) : (
+            <>
+              {!!removed && !expired && (prepare || ready) && (
+                <p className="appleHold">
+                  Deleting the old copies removes {count(removed, 'playlist entry', 'playlist entries')} in
+                  total. Preferred copies stay in place.
+                </p>
+              )}
+              {prepare && confirm !== 'dismiss' && !(preview && expired) && (
+                <>
+                  <ul className="impactList">
+                    <li>
+                      <CheckCircle2 />
+                      {library
+                        ? 'Save ' + count(library, 'preferred version') + ' to your library'
+                        : 'Preferred versions already saved'}
+                    </li>
+                    {additions > 0 && (
+                      <li>
+                        <ListPlus />
+                        <span>
+                          Append {count(additions, 'track')} to{' '}
+                          {playlistCount
+                            ? count(playlistCount, 'private playlist')
+                            : 'your private playlists'}
+                          {additions > 1 ? ' in their original relative order' : ''}
+                        </span>
+                      </li>
+                    )}
+                    <li>
+                      <ListMusic />
+                      <span>
+                        Collect old copies in <strong>{name}</strong>, a private playlist
+                      </span>
+                    </li>
+                  </ul>
+                  <p>You remove the old copies on a Mac. Favorites and play history may not carry over.</p>
+                </>
+              )}
+              {batch.reason && <p className="appleHold">{batch.reason}</p>}
+              {ready && !expired && !error && confirm !== 'dismiss' && <Instructions batch={batch} />}
+              {ready && expired && <p>Already removed the songs? Verify cleanup instead.</p>}
+              {phase === 'partial' && (
+                <p>Wait for Music to sync, then verify again. Don’t delete more tracks yet.</p>
+              )}
+              {phase === 'done' && (
+                <p>
+                  Old copies are gone. We confirmed the preferred versions in your library and checked
+                  affected playlists.
+                </p>
+              )}
+              {confirm !== 'dismiss' && phase !== 'done' && !(preview && expired) && (
+                <details className="batchDetails">
+                  <summary>
+                    View {count(chosen.length, 'song')}
+                    <ChevronDown size={16} />
+                  </summary>
+                  <Copies items={chosen} />
+                </details>
+              )}
+              {error && <p role="alert">{error}</p>}
+              {confirm === 'dismiss' ? (
+                <>
+                  <p>You’ll lose the verification progress. Everything in Apple Music stays as it is.</p>
+                  <div className="batchActions">
+                    <button onClick={() => ask(undefined)}>Cancel</button>
+                    <button onClick={() => run('dismiss')}>Forget plan</button>
+                  </div>
+                </>
+              ) : confirm === 'prepare' && prepare && !(preview && expired) ? (
+                <>
+                  <div className="batchActions">
+                    <button className="primary" onClick={() => run('prepare')}>
+                      Confirm additions
+                    </button>
+                    <button onClick={() => ask(undefined)}>Cancel</button>
+                  </div>
+                </>
+              ) : (
+                <div className="batchActions">
+                  {preview && expired && (
+                    <button className="primary" onClick={rescan}>
+                      Scan again
+                    </button>
+                  )}
+                  {prepare && !(preview && expired) && (
+                    <button className="primary" disabled={!chosen.length} onClick={() => ask('prepare')}>
+                      {preview ? 'Prepare cleanup' : 'Resume preparation'}
+                    </button>
+                  )}
+                  {(phase === 'blocked' || (ready && (expired || error))) && (
+                    <button className="primary" onClick={() => run('recheck')}>
+                      Recheck replacements
+                    </button>
+                  )}
+                  {(ready || phase === 'partial') && (
+                    <button
+                      className={ready && (expired || error) ? '' : 'primary'}
+                      onClick={() => run('verify')}
+                    >
+                      Verify cleanup
+                    </button>
+                  )}
+                  {phase === 'done' || preview ? (
+                    <button
+                      className="bare"
+                      onClick={() => (phase === 'done' ? run('dismiss') : ask('dismiss'))}
+                    >
+                      {phase === 'done' ? 'Done' : 'Dismiss plan'}
+                    </button>
+                  ) : (
+                    <button className="bare" onClick={() => ask('dismiss')}>
+                      Dismiss plan
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
       )}
     </section>
   )

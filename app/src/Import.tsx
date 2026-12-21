@@ -102,7 +102,7 @@ export function Import({
         <form onSubmit={submit}>
           <input type="hidden" name="from" value="DJ set" />
           <label>
-            Paste a tracklist
+            Tracks
             <textarea
               required
               name="set"
@@ -110,14 +110,14 @@ export function Import({
               placeholder={'00:00 Air - All I Need\n04:12 Solange - Losing You\n08:30 Masego - Tadow'}
             />
           </label>
-          <p>One artist and track per line. Timestamps are optional.</p>
+          <p>One artist and title per line. Timestamps are optional.</p>
           <label>
             Set name (optional)
             <input name="name" placeholder="My DJ set" maxLength={90} />
           </label>
           {error && <p role="alert">{error}</p>}
           <button disabled={busy} className="primary">
-            Review tracklist
+            {busy ? 'Reading…' : 'Review tracklist'}
           </button>
         </form>
       </Modal>
@@ -139,8 +139,8 @@ export function Import({
       close={close}
     >
       <form onSubmit={submit}>
-        {comparing && <p>See which tracks from the first playlist are missing in the second.</p>}
-        {intent === 'share' && <p>Review your tracks before creating a link.</p>}
+        {comparing && <p>Find tracks missing from the second playlist.</p>}
+        {intent === 'share' && <p>Review the list before sharing.</p>}
         {current ? (
           <p>
             {current.name} · {current.source.length} tracks
@@ -149,7 +149,7 @@ export function Import({
           <>
             {paste ? (
               <label>
-                {comparing ? 'First playlist' : 'Paste a tracklist'}
+                {comparing ? 'First playlist' : 'Tracks'}
                 <textarea
                   name="set"
                   rows={4}
@@ -190,7 +190,11 @@ export function Import({
             />
           </label>
         )}
-        <p>CSV, TSV, JSON or text · One track per line</p>
+        <p>
+          {paste && intent === 'share'
+            ? 'One artist and title per line. Timestamps are optional.'
+            : 'Accepts CSV, TSV, JSON and text files.'}
+        </p>
         {comparing && (
           <div className="pair">
             <label>
@@ -212,7 +216,7 @@ export function Import({
           </div>
         )}
         <details>
-          <summary>File format & preferences</summary>
+          <summary>Options and file formats</summary>
           <p>
             Include title and artist. Album, duration, ISRC and rating help identify the right version. DJ
             sets can include timestamps.

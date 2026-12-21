@@ -1,90 +1,353 @@
-.reviewDesk .sampleNotice {
-  align-items: center;
-  font-size: 13px;
-  gap: 6px;
-  margin-top: 8px;
+.studioBar {
   border-bottom: 1px solid var(--line);
 }
-.reviewDesk .sampleNotice a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  gap: 4px;
-  text-decoration: none;
+.studioBar .wrap,
+.studioPage {
+  width: min(92%, 1100px);
+  margin-inline: auto;
 }
-.reviewDesk .sampleNotice a:hover {
-  text-decoration: underline;
+.studioBar .wrap {
+  display: flex;
+  align-items: center;
+  min-height: 72px;
+  gap: 12px;
+}
+.studioBar .brand {
+  margin-right: auto;
+}
+.studioBar button {
+  min-height: 44px;
+}
+.studioPage footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--gray);
+  padding: 20px 0 32px;
+  border-top: 1px solid var(--line);
+}
+.studioPage footer a:first-of-type {
+  margin-left: auto;
+}
+.reviewDesk .sampleNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--gray);
+}
+.reviewDesk .sampleNotice .text {
+  min-height: 44px;
+  padding-right: 0;
 }
 .reviewDesk .hero {
-  margin: 26px 0;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  margin: 34px 0;
 }
-.reviewDesk .hero .actions {
-  gap: 4px;
+.reviewDesk .sleeve {
+  width: 108px;
+  flex: none;
+  border-radius: 10px;
 }
-.reviewDesk .actions button,
-.reviewDesk .tools nav button,
-.reviewDesk .controls button,
-.reviewDesk summary,
-.reviewDesk .modal .bare {
+.reviewDesk .overview {
+  min-width: 0;
+}
+.reviewDesk .overview p {
+  font-size: 14px;
+}
+.reviewDesk .route,
+.reviewDesk .serviceName,
+.reviewDesk .actions,
+.reviewDesk .buttonRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.reviewDesk .route {
+  margin: 9px 0 4px;
+  color: var(--gray);
+  font-size: 14px;
+}
+.reviewDesk .route .lucide {
+  width: 17px;
+  height: 17px;
+}
+.reviewDesk .serviceName {
+  font-weight: 580;
+  color: var(--ink);
+  gap: 6px;
+}
+.reviewDesk .actions {
+  margin-left: auto;
+  flex-direction: column;
+  align-items: end;
+  flex-shrink: 0;
+  gap: 0;
+}
+.reviewDesk .actions button {
   min-height: 44px;
 }
 .reviewDesk .actions .text {
-  text-decoration: underline;
+  padding-right: 0;
 }
-.reviewDesk .tools {
-  flex-wrap: wrap;
-  gap: 0 16px;
+.reviewDesk .update {
+  margin-bottom: 22px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 10px;
 }
-.reviewDesk .tools nav {
-  flex-wrap: wrap;
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(340px, 1fr);
+  gap: clamp(24px, 4vw, 54px);
+  padding-bottom: 56px;
+  align-items: start;
+}
+.workspace .queue {
+  min-width: 0;
+}
+.workspace .tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 0 14px;
-  overflow: visible;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+  flex-wrap: wrap;
 }
-.reviewDesk .tools nav button {
-  gap: 4px;
-  padding: 8px 0;
+.workspace .tools nav {
+  display: flex;
+  gap: 0 16px;
+  flex-wrap: wrap;
 }
-.reviewDesk .tools nav span {
-  font-size: 12px;
-  padding: 1px 4px;
+.workspace .tools nav button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 10px 0;
+  min-height: 46px;
+  color: var(--gray);
+  border-radius: 0;
+  background: transparent;
+  gap: 5px;
 }
-.reviewDesk .tools .search {
-  min-height: 44px;
+.workspace .tools nav button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.workspace .tools nav button:hover {
+  color: var(--ink);
+}
+.workspace .tools nav span {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.workspace .search {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   min-width: 0;
   max-width: 138px;
+  font-size: 14px;
+  margin: 0;
+  color: var(--gray);
 }
-.reviewDesk .track {
+.workspace .search svg {
+  flex: none;
+  width: 17px;
+}
+.workspace .search input[type='search'] {
+  margin: 0;
+  padding: 6px 2px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+}
+.workspace .track {
+  display: flex;
+  gap: 13px;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  justify-content: start;
+  width: 100%;
+  min-height: 66px;
+  text-align: left;
   scroll-margin-block: 104px 18px;
 }
-.reviewDesk .track .info b {
+.workspace .track[aria-pressed='true'] {
+  background: var(--soft);
+}
+.workspace .track > .lucide {
+  width: 15px;
+  color: var(--gray);
+  visibility: hidden;
+}
+.workspace .track[aria-pressed='true'] > .lucide,
+.workspace .track:hover > .lucide {
+  visibility: visible;
+}
+.workspace .index {
+  min-width: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--gray);
+  font-weight: 450;
+}
+.workspace .cover {
+  flex-shrink: 0;
+  border-radius: 6px;
+}
+.workspace .info {
+  min-width: 0;
+  margin-right: auto;
+}
+.workspace .info > * {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.workspace .info b {
   letter-spacing: -0.015em;
 }
-.reviewDesk aside .option {
-  border-color: var(--line);
-  margin-bottom: 6px;
-  padding: 12px;
+.workspace .status {
+  display: inline-flex;
+  color: var(--gray);
+  align-items: center;
+  font-size: 13px;
+  font-weight: 540;
+  flex: none;
 }
-.reviewDesk aside .option[aria-pressed='true'] {
-  border-color: #66987d;
+.workspace .review {
+  color: var(--amber);
+  font-weight: 640;
 }
-.reviewDesk summary {
-  padding: 12px 0;
+.workspace .review::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  margin-right: 6px;
 }
-.reviewDesk .controls {
-  border-top: 1px solid var(--line);
-  margin-top: 0;
-  padding-top: 8px;
+.workspace > aside {
+  position: sticky;
+  top: 20px;
+  padding: 22px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 18px;
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
 }
-.reviewDesk aside .controls button {
+.workspace aside {
+  overflow-wrap: anywhere;
+}
+.workspace .source {
+  display: flex;
+  gap: 14px;
+  margin-top: 18px;
+  align-items: center;
+}
+.workspace .source b {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.workspace .reason {
+  margin: 14px 0;
   font-size: 14px;
 }
-@media (max-width: 900px) {
-  .reviewDesk .tools .search {
+.workspace aside h3 {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  margin-top: 16px;
+}
+.workspace aside .option,
+.workspace aside .option[aria-pressed='true'] {
+  padding: 12px 0;
+  display: flex;
+  border: 0;
+  border-radius: 0;
+  width: 100%;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  background: transparent;
+}
+.workspace .option .radio {
+  margin-top: 3px;
+  height: 16px;
+  width: 16px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid var(--gray);
+}
+.workspace .option[aria-pressed='true'] .radio {
+  border: 5px solid var(--action);
+}
+.workspace aside .option[aria-pressed='true'] b,
+.workspace aside .option:hover b {
+  color: var(--accent);
+}
+.workspace .listen a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  text-decoration: none;
+  font-size: 14px;
+}
+.workspace .listen a:hover {
+  text-decoration: underline;
+}
+.workspace .controls {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+}
+.workspace .controls button {
+  min-height: 44px;
+  padding: 6px 0;
+}
+.workspace .controls button:last-child {
+  margin-left: auto;
+}
+.workspace .modal aside > .line {
+  display: none;
+}
+@media (max-width: 1040px) {
+  .workspace .track {
+    gap: 9px;
+  }
+  .workspace .tools nav {
+    gap: 0 10px;
+  }
+  .workspace .search {
     max-width: none;
+    flex: 1 1 100%;
+  }
+  .workspace .search input[type='search'] {
+    min-height: 44px;
   }
 }
 @media (max-width: 800px) {
+  .studioBar .wrap {
+    min-height: 64px;
+    gap: 6px;
+  }
   .reviewDesk .hero {
+    display: grid;
     margin: 20px 0 12px;
     gap: 14px;
     grid-template-columns: min(18vw, 86px) minmax(0, 1fr);
@@ -92,90 +355,143 @@
   .reviewDesk .sleeve {
     width: 100%;
   }
-  .reviewDesk .actions .buttonRow button {
-    min-height: 44px;
-    font-size: 13px;
+  .reviewDesk .actions {
+    flex-direction: row;
+    grid-column: 1/-1;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 6px;
   }
-  .reviewDesk .actions .text {
-    font-size: 13px;
+  .workspace {
+    display: block;
+    padding-bottom: 32px;
   }
-  .reviewDesk .queue {
-    overflow: visible;
-    max-height: none;
+  .workspace > aside {
+    display: none;
   }
-  .reviewDesk .queue .tools {
+  .workspace .tools {
+    position: sticky;
+    top: 0;
     z-index: 1;
-    background: #f8f6ee;
+    background: var(--paper);
   }
-  .reviewDesk .tools nav {
-    position: static;
-    gap: 0 12px;
+  .workspace .tools nav {
+    gap: 0 14px;
+    justify-content: space-between;
+    width: min(100%, 450px);
   }
-  .reviewDesk .tools nav button {
-    gap: 3px;
+  .workspace .search {
+    font-size: 16px;
   }
-  .reviewDesk .tools nav button span {
-    padding: 1px 3px;
+  .workspace .index:not(.stamp) {
+    display: none;
   }
-  .reviewDesk .track {
+  .workspace .track {
+    min-height: 64px;
     gap: 10px;
     padding: 9px 0;
     border-radius: 0;
     border-bottom: 1px solid var(--line);
   }
-  .reviewDesk .track[aria-pressed='true']:not(:active) {
+  .workspace .track[aria-pressed='true']:not(:active) {
     background: transparent;
   }
-  .reviewDesk .track .lucide {
-    display: block;
+  .workspace .track > .lucide {
     visibility: visible;
-    color: var(--gray);
     width: 14px;
   }
-  .reviewDesk .track .status {
+  .workspace .track .status {
     font-size: 12px;
-    padding: 3px 7px;
   }
-  .reviewDesk .workspace > aside {
+  .workspace .track .cover {
+    width: 38px;
+    height: 38px;
+  }
+}
+@media (max-width: 480px) {
+  .reviewDesk .route,
+  .reviewDesk .overview p,
+  .reviewDesk .sampleNotice,
+  .reviewDesk .sampleNotice .text,
+  .reviewDesk .actions button,
+  .studioBar button,
+  .workspace .tools nav button,
+  .workspace .tools nav span {
+    font-size: 13px;
+  }
+  .studioBar button,
+  .reviewDesk .actions button {
+    padding: 9px;
+    gap: 6px;
+  }
+  .studioBar .brand {
+    font-size: 18px;
+    gap: 5px;
+  }
+  .reviewDesk .route,
+  .reviewDesk .serviceName {
+    gap: 5px;
+  }
+  .reviewDesk .actions .text {
+    padding-inline: 0;
+  }
+  .reviewDesk .actions .text svg,
+  .reviewDesk .sampleNotice svg {
     display: none;
   }
-}
-.reviewDesk .workspace dialog {
-  width: min(94vw, 480px);
-  overscroll-behavior: contain;
-}
-.reviewDesk .workspace .modal > .line {
-  position: sticky;
-  top: 0;
-  background: #fffef9;
-  border-bottom: 1px solid var(--line);
-}
-.reviewDesk .workspace .modal .bare {
-  width: 44px;
-}
-.reviewDesk .modal aside {
-  position: static;
-  max-height: none;
-  border: 0;
-  padding: 0;
-  overflow: visible;
-}
-.reviewDesk .modal aside > .line {
-  display: none;
-}
-@media (max-width: 375px) {
-  .reviewDesk .sampleNotice {
-    font-size: 12px;
+  .reviewDesk .serviceName svg {
+    width: 16px;
   }
-  .reviewDesk .tools nav {
-    gap: 0 8px;
+  .workspace .tools nav {
+    gap: 0 12px;
   }
+  .workspace .tools nav button {
+    gap: 4px;
+  }
+  .workspace .track .stamp {
+    font-size: 11px;
+  }
+}
+@media (max-width: 390px) {
+  .studioBar button svg,
   .reviewDesk .actions button svg {
     display: none;
   }
+  .studioBar .wrap {
+    gap: 0;
+    flex-wrap: wrap;
+  }
+  .studioBar .brand {
+    font-size: 16px;
+  }
+  .workspace .tools nav {
+    gap: 0 8px;
+  }
+  .workspace .track {
+    gap: 7px;
+  }
 }
 @media (max-height: 450px) {
-  .reviewDesk .queue .tools {
+  .workspace .tools {
     position: static;
+  }
+}
+.studioBar .syncLink {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 620;
+  min-height: 44px;
+  padding-left: 6px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.reviewDesk .sampleNotice strong {
+  color: var(--ink);
+}
+@media (max-width: 390px) {
+  .studioBar .syncLink {
+    font-size: 13px;
   }
 }

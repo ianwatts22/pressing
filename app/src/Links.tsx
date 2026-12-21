@@ -160,9 +160,9 @@ export function Share({
       }}
     >
       {created ? (
-        <>
+        <div className="linkReady">
           <p>
-            <strong>{created.name}</strong> · {count} tracks ·{' '}
+            <strong>{created.name}</strong> · {count} {count === 1 ? 'track' : 'tracks'} ·{' '}
             {created.mode === 'sync' ? 'Live revision ' + created.revision : 'Snapshot'}
           </p>
           <input
@@ -181,15 +181,15 @@ export function Share({
             Expires {date(created.expiresAt)}. Manage it under Links. Clearing site data removes your edit
             access.
           </p>
-        </>
+        </div>
       ) : (
         <>
           <label>
-            Shared name
+            Playlist name
             <input maxLength={90} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <p>
-            {count} tracks
+            {count} {count === 1 ? 'track' : 'tracks'}
             {omitted.size ? ' · ' + omitted.size + ' skipped' : ''}. Only track details and timestamps are
             shared.
           </p>
@@ -197,14 +197,14 @@ export function Share({
             <Camera />
             <span>
               <b>Snapshot</b>
-              <small>Share this version only.</small>
+              <small>The list stays as it is now.</small>
             </span>
           </button>
           <button className="option" aria-pressed={mode === 'sync'} onClick={() => choose('sync')}>
             <RefreshCw />
             <span>
               <b>Sync link</b>
-              <small>Publish updates to the same link.</small>
+              <small>Publish new versions at the same link.</small>
             </span>
           </button>
           {syncs.length > 0 && (
@@ -230,7 +230,7 @@ export function Share({
               )}
             </>
           )}
-          <p>Anyone with the link can copy the list for 30 days. Only share with permission.</p>
+          <p>Anyone with the link can copy the list for 30 days. Share only with permission.</p>
           {error && <p role="alert">{error}</p>}
           <button disabled={!count || !name.trim() || pending} className="primary" onClick={send}>
             {pending ? 'Saving…' : mode === 'update' ? 'Publish revision' : 'Create link'}
