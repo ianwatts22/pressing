@@ -451,6 +451,7 @@ async function cleanupAccount(
     throttle?: boolean
     dropResponse?: boolean
     noSave?: boolean
+    overlap?: boolean
     stagedDrift?: boolean
   } = {},
 ) {
@@ -460,7 +461,7 @@ async function cleanupAccount(
   const library = ['100', '200', '300']
   let description = ''
   const names = new Map([['p.night', 'Night']])
-  const lists = new Map([['p.night', ['100', '300']]])
+  const lists = new Map([['p.night', opts.overlap ? ['100', '300', '200'] : ['100', '300']]])
   const posts: string[] = []
   const playlist = (id: string) => ({
     id,
@@ -485,6 +486,7 @@ async function cleanupAccount(
       id: lib ? ref : id,
       attributes: {
         name: title,
+        artwork: { url: `https://is1-ssl.mzstatic.com/image/thumb/${id}/{w}x{h}bb.jpg` },
         artistName,
         albumName: album,
         durationInMillis: 210000,
@@ -555,9 +557,9 @@ async function cleanupAccount(
   const view = await status()
   expect(view, scan.batchReason).toMatchObject({
     phase: 'preview',
-    additions: 2,
+    additions: opts.overlap ? 1 : 2,
     playlistCount: 1,
-    items: [{ saved: true }, { saved: false }],
+    items: [{ saved: !opts.overlap }, { saved: !!opts.overlap }],
   })
   const ticket = view!.ticket
   const run = (step: 'prepare' | 'verify' | 'recheck' | 'dismiss') =>
@@ -568,6 +570,31 @@ async function cleanupAccount(
   }
   return { t, run, viewer, stranger, toggle, posts, status, lists, library, ticket, remove }
 }
+it('prepares only selected overlaps, keeping the preferred song in place and verifying survivors', async () => {
+  const { run, viewer, status, posts, lists, ticket, remove } = await cleanupAccount({ overlap: true })
+  expect(await status()).toMatchObject({
+    coverageBreakdown: { groups: 1, planned: 1, catalog: 1, overlaps: 1 },
+    items: [
+      {},
+      {
+        overlaps: ['Night'],
+        fromArt: 'https://is1-ssl.mzstatic.com/image/thumb/100/160x160bb.jpg',
+        toArt: 'https://is1-ssl.mzstatic.com/image/thumb/200/160x160bb.jpg',
+      },
+    ],
+  })
+  await expect(run('prepare')).rejects.toThrow()
+  expect(posts).toEqual([])
+  await viewer.action(client.pairRunner.cleanup, { ticket, step: 'prepare', selection: [1] })
+  expect(await status()).toMatchObject({ phase: 'ready', remaining: 1, items: [{ saved: true }] })
+  expect(posts).toEqual(['/playlists', '/playlists/p.stage/tracks'])
+  expect(lists.get('p.stage')).toEqual(['100'])
+  expect(lists.get('p.night')).toEqual(['100', '300', '200'])
+  remove('100')
+  await run('verify')
+  expect(await status()).toMatchObject({ phase: 'done', remaining: 0 })
+  expect(lists.get('p.night')).toEqual(['300', '200'])
+})
 it('prepares only an approved batch and verifies manual removals and all replacements', async () => {
   const { run, viewer, stranger, status, posts, lists, ticket, remove } = await cleanupAccount()
   expect(await stranger.query(client.users.cleanupStatus, {})).toBeNull()

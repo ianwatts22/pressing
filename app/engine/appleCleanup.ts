@@ -1,11 +1,18 @@
-import { confirmsEdition, type Inventory } from './cleanupBatch'
+import { confirmsEdition, compatible, type VerifiedPair, type Inventory } from './cleanupBatch'
 import type { AppleInventory } from './readers'
 import { alternateEditions, currentCredit } from './compilationSearch'
 import { playlistRecovery, type RecoveryProposal } from './playlistRecovery'
 import { cleanupImpact, editionDuplicates, type PlaylistSnapshot } from './consolidate'
 import { preferredCopy, normalizeEdition, albumFamily } from './editions'
 import { albumCredit, code, eligibleForSuggestion, isCompilation, songCredits, words } from './matcher'
-import { applePlaylists, appleTracks, appleReleases, searchAppleReleases, createReadSession } from './readers'
+import {
+  catalogArt,
+  applePlaylists,
+  appleTracks,
+  appleReleases,
+  searchAppleReleases,
+  createReadSession,
+} from './readers'
 import {
   byCode,
   creditedArtist,
@@ -162,6 +169,18 @@ export function compilationReview(
     .sort((a, b) => Number(b.transfer) - Number(a.transfer))
 }
 
+export function libraryGroups(saved: Track[]) {
+  const { repeated } = references(saved)
+  const groups = editionDuplicates(saved).filter((group) => !differentMix(group))
+  const choices = groups.map((group) => ({
+    group,
+    keepId: preferredCopy(group).id,
+    repeated: group.some((t) => repeated.has(t.id)),
+  }))
+  const recordingCheck = cleanupImpact(choices, [], true)
+  return { repeated, groups, choices, recordingCheck }
+}
+
 export async function auditApple(
   developer: string,
   user: string,
@@ -169,7 +188,7 @@ export async function auditApple(
   signal: AbortSignal,
   detailLimit = 0,
   related?: (tracks: Track[]) => Promise<Map<string, string[]>>,
-  inspect?: (inventory: Inventory, proposals: RecoveryProposal[]) => Promise<void>,
+  inspect?: (inventory: Inventory, proposals: VerifiedPair[], reasons: Map<string, string>) => Promise<void>,
 ) {
   const deadline = Date.now() + 410000
   const inventory: AppleInventory | undefined = inspect ? { rows: new Map(), writable: new Set() } : undefined
@@ -195,16 +214,8 @@ export async function auditApple(
   await Promise.all([read(), read()])
   const complete =
     !countMismatches && !library.skipped && !library.degradedCatalog && lists.length === names.length
-  const { repeated } = references(saved)
-  const groups = editionDuplicates(saved).filter((group) => !differentMix(group))
-  const choices = groups.map((group) => ({
-    group,
-    keepId: preferredCopy(group).id,
-    repeated: group.some((t) => repeated.has(t.id)),
-  }))
+  const { repeated, groups, choices, recordingCheck } = libraryGroups(saved)
   const impact = cleanupImpact(choices, lists, complete)
-  // Even when playlist coverage is partial, show independently verified recording pairs for review.
-  const recordingCheck = cleanupImpact(choices, [], true)
   const transferList = lists.find((p) => p.id === transfer?.id)
   const usage = playlistPositions(saved, lists)
   function positions(refs?: Map<string, Set<number>>) {
@@ -280,6 +291,8 @@ export async function auditApple(
     const target = group.find((t) => t.id === keepId)!
     for (const source of group) if (source !== target) proposals.push({ source, target, kind: 'strict' })
   }
+  // Other compilation leads can point to a saved track without passing the full group check.
+  const strict = proposals.filter((p) => p.kind === 'strict')
   const existing = new Set(proposals.map((p) => p.source.id))
   const protectedIds = new Set(
     review
@@ -289,11 +302,13 @@ export async function auditApple(
   for (const row of rows) {
     if (!resolved(row) || existing.has(row.source.id) || protectedIds.has(row.source.id)) continue
     const target = row.target ?? row.reviewTarget!
-    proposals.push({
+    const proposal: RecoveryProposal = {
       source: row.source,
       target,
       kind: target.library ? (row.target ? 'strict' : 'suggested') : 'catalog',
-    })
+    }
+    proposals.push(proposal)
+    if (proposal.kind === 'catalog' && row.target) strict.push(proposal)
   }
   if (
     inspect &&
@@ -302,24 +317,32 @@ export async function auditApple(
     !library.degradedCatalog &&
     !lists.some((l) => l.degradedCatalog)
   ) {
-    const strict = proposals.filter(
-      (p) =>
-        p.kind === 'strict' ||
-        (p.kind === 'catalog' && rows.some((r) => r.source === p.source && r.target === p.target)),
-    )
-    const verified: RecoveryProposal[] = []
+    const reasons = new Map<string, string>()
+    for (const p of strict)
+      if (p.kind === 'strict') reasons.set(code(p.source), 'Catalog edition could not be verified')
+    const verified: VerifiedPair[] = []
     for (const p of strict) {
-      if (protectedIds.has(p.source.id) || protectedIds.has(p.target.id)) continue
+      if (protectedIds.has(p.source.id) || protectedIds.has(p.target.id)) {
+        if (p.kind === 'strict') reasons.set(code(p.source), 'Conflicting versions or credits')
+        continue
+      }
+      const source = await session.catalog.get(p.source.id)
       const target = p.target.library ? await session.catalog.get(p.target.id) : p.target
-      if (
-        target &&
-        !isCompilation(target) &&
-        confirmsEdition(p.source, await session.catalog.get(p.source.id)) &&
-        confirmsEdition(p.target, target)
-      )
-        verified.push(p)
+      if (!source || !target) continue
+      const reason = isCompilation(target)
+        ? 'Catalog marks the preferred release as a compilation'
+        : !compatible(source, target)
+          ? 'Catalog credits, rating or timing differ'
+          : !confirmsEdition(p.source, source) || !confirmsEdition(p.target, target)
+            ? 'Library and catalog editions disagree'
+            : undefined
+      if (reason) {
+        if (p.kind === 'strict') reasons.set(code(p.source), reason)
+        continue
+      }
+      verified.push({ ...p, fromArt: catalogArt(source), toArt: catalogArt(target) })
     }
-    await inspect({ ...inventory, names }, verified)
+    await inspect({ ...inventory, names }, verified, reasons)
   }
   const coverage = complete && !lists.some((p) => p.skipped || p.degradedCatalog)
   const recovery = playlistRecovery(current, lists, proposals, coverage)
@@ -361,6 +384,7 @@ export async function auditApple(
               artist: keep.artist,
               title: keep.title,
               keep: keep.album,
+              recordingCode: code(keep),
               keepId,
               other: group
                 .filter((t) => t.id !== keepId)

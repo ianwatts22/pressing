@@ -1,5 +1,14 @@
 'use node'
-import { preview as batchPreview, proposeBatch, UnsafeBatch, type Batch } from '../engine/cleanupBatch'
+import { scanSummary } from './maintenanceSummary'
+import {
+  breakdown,
+  selectBatch,
+  type GroupReport,
+  preview as batchPreview,
+  proposeBatch,
+  UnsafeBatch,
+  type Batch,
+} from '../engine/cleanupBatch'
 import { cleanupReads, runCleanup } from '../engine/cleanupRun'
 import { cleanupProvider, CleanupRateLimited } from '../engine/cleanupProvider'
 import { createHash, randomUUID } from 'node:crypto'
@@ -297,6 +306,7 @@ async function alternateCodes(ctx: ActionCtx, sources: Track[]) {
 }
 
 type AccountAudit = Omit<Awaited<ReturnType<typeof auditApple>>, 'recovery'> & {
+  coverageBreakdown?: GroupReport
   batchReason: string
   recovery: ReturnType<typeof playlistImpact>
 }
@@ -309,6 +319,7 @@ export const scan = action({
     readConnected(ctx, 'plan', async ({ developer, grant, signal, id, until, credential, linked }) => {
       const ticket = randomUUID()
       let value: Doc<'users'>['cleanup']
+      let coverageBreakdown: GroupReport | undefined
       const audit = await auditApple(
         developer,
         grant.user,
@@ -316,19 +327,18 @@ export const scan = action({
         signal,
         1000,
         (tracks) => alternateCodes(ctx, tracks),
-        async (inv, proposals) => {
+        async (inv, proposals, reasons) => {
           const synced = new Set(linked.map((p) => p.apple))
-          for (const list of inv.names)
-            if (synced.has(list.id) || (list.sharedId && synced.has(list.sharedId)))
-              inv.writable.delete(list.id)
           const batch = await proposeBatch(
             inv,
             proposals,
             'Delete These · ' + ticket.slice(0, 8).toUpperCase(),
+            { reasons, synced },
           )
+          coverageBreakdown = breakdown({ reasons, synced }, batch)
           if (!batch) return
           value = {
-            view: batchPreview(batch, ticket),
+            view: { ...batchPreview(batch, ticket), coverageBreakdown },
             protectedLists: [...batch.affected.map((list) => list.id), ...(batch.shared ?? [])],
             box: seal({ batch, account: linkedAccount(grant.user) }),
             retryAt: 0,
@@ -341,10 +351,12 @@ export const scan = action({
         until,
         grant: credential,
         initial: true,
+        summary: scanSummary(id, audit),
         value: value ?? null,
       })
       return {
         ...audit,
+        coverageBreakdown,
         batchReason: value
           ? ''
           : 'No batch could be verified. Only exact matches with known playlist positions and private, editable playlists outside active syncs qualify.',
@@ -356,10 +368,11 @@ export const scan = action({
 export const cleanup = action({
   args: {
     ticket: v.string(),
+    selection: v.optional(v.array(v.number())),
     step: v.union(v.literal('prepare'), v.literal('recheck'), v.literal('verify'), v.literal('dismiss')),
   },
   returns: v.null(),
-  handler: async (ctx, { ticket, step }): Promise<null> => {
+  handler: async (ctx, { ticket, step, selection }): Promise<null> => {
     if (!ticket) throw new ConvexError({ code: 'changed' })
     if (step === 'dismiss') return ctx.runMutation(internal.users.dismissCleanup, { ticket })
     return readConnected(
@@ -367,8 +380,11 @@ export const cleanup = action({
       'scan',
       async ({ id, until, grant, credential, saved, developer, signal, linked }) => {
         if (!saved) throw new ConvexError({ code: 'changed' })
-        const { batch, account } = unseal(saved.box) as { batch: Batch; account: string }
+        const { batch: original, account } = unseal(saved.box) as { batch: Batch; account: string }
         if (account !== linkedAccount(grant.user)) throw new ConvexError({ code: 'changed' })
+        const selecting = step === 'prepare' && saved.view.phase === 'preview'
+        if (!selecting && selection !== undefined) throw new ConvexError({ code: 'changed' })
+        const batch = selecting ? selectBatch(original, selection) : original
         const protectedLists = () => [
           ...batch.affected.map((list) => list.id),
           ...(batch.shared ?? []),
@@ -387,6 +403,7 @@ export const cleanup = action({
             : !batch.staged)
         )
           throw new ConvexError({ code: 'changed' })
+        if (selecting) Object.assign(view, batchPreview(batch, ticket), { coverageBreakdown: undefined })
         view.phase = prepare ? 'preparing' : 'checking'
         view.reason = ''
         view.expires = until

@@ -279,21 +279,125 @@
   color: var(--green);
   padding: 12px 0;
 }
+.batchChoices {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.appleReview .batchChoices .bare {
+  padding-right: 0;
+}
 .appleReview .batchCopies ul {
   list-style: none;
   padding: 0;
-  max-height: 40vh;
+  margin: 0;
+  max-height: min(52dvh, 32rem);
   overflow-y: auto;
+  scrollbar-width: thin;
 }
-.appleReview .batchCopies li {
-  margin-bottom: 12px;
+.batchCopies li + li,
+.batchChoices {
+  border-top: 1px solid var(--line);
 }
-.batchCopies li span {
+.batchChoices {
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.batchCopies label,
+details.batchCopies li {
+  display: block;
+  padding: 14px 2px;
+}
+.batchCopies label {
+  cursor: pointer;
+}
+.batchCopies input {
+  float: right;
+  margin: 0 2px 5px 10px;
+  width: 19px;
+  height: 19px;
+  accent-color: var(--green);
+}
+.batchTitle {
   display: block;
   color: var(--gray);
 }
-.batchCopies li span:last-child {
+.batchTitle strong {
+  color: var(--ink);
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.batchPair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  margin: 10px 0;
+  clear: both;
+}
+.batchPair > span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  line-height: 1.26;
+}
+.batchPair > span:last-child {
+  font-weight: 620;
+}
+.batchPair > svg,
+.batchPair small {
+  color: var(--gray);
+}
+.batchPair small {
+  display: block;
+  font-size: 12px;
+  font-weight: 550;
+  margin-bottom: 3px;
+}
+.batchPair > span:last-child small,
+.batchWhy {
   color: var(--green);
+}
+.batchWhy {
+  font-size: 13px;
+  display: block;
+}
+.batchPair img,
+.batchPair .missingArt {
+  flex: none;
+  object-fit: cover;
+  width: 48px;
+  height: 48px;
+  border-radius: 5px;
+  box-shadow: 0 1px 3px #2d28151c;
+}
+.missingArt {
+  display: grid;
+  place-items: center;
+  background: #edece5;
+  color: var(--gray);
+}
+@media (max-width: 620px) {
+  .batchPair {
+    gap: 6px;
+    align-items: start;
+  }
+  .batchPair > span {
+    display: grid;
+    gap: 7px;
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 13px;
+  }
+  .batchPair > svg {
+    margin-top: 18px;
+  }
+  .batchPair img,
+  .batchPair .missingArt {
+    width: 56px;
+    height: 56px;
+  }
 }
 .appleBatch .batchActions {
   display: flex;
@@ -306,4 +410,96 @@
 }
 .appleReview .batchActions .bare {
   color: var(--gray);
+}
+
+.appleSchedule {
+  border-block: 1px solid var(--line);
+  margin: 20px 0;
+  font-size: 14px;
+}
+.weeklySetting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+}
+.weeklySetting > svg {
+  color: var(--green);
+  flex: none;
+}
+.appleSchedule small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--gray);
+  margin-top: 3px;
+}
+.weeklySetting button {
+  margin-left: auto;
+  padding: 0;
+  min-width: 44px;
+  background: transparent;
+  border: none;
+}
+.weeklySetting button span {
+  display: block;
+  background: var(--gray);
+  width: 42px;
+  padding: 3px;
+  border-radius: 18px;
+}
+.weeklySetting button span::before {
+  content: '';
+  display: block;
+  background: white;
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+}
+.weeklySetting button[aria-checked='true'] span {
+  background: var(--green);
+}
+.weeklySetting button[aria-checked='true'] span::before {
+  transform: translateX(18px);
+}
+.appleSchedule summary {
+  cursor: pointer;
+  font-weight: 620;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.appleSchedule span,
+.appleSchedule time {
+  color: var(--gray);
+  font-size: 13px;
+  font-weight: 450;
+}
+.appleSchedule ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: min(42dvh, 360px);
+  overflow-y: auto;
+}
+.appleSchedule li {
+  padding: 12px 4px;
+  border-top: 1px solid var(--line);
+}
+.appleSchedule li div {
+  display: flex;
+  justify-content: space-between;
+  gap: 3px 10px;
+  flex-wrap: wrap;
+}
+.appleReview .batchBreakdown {
+  border-bottom: 0;
+}
+.appleReview .batchRepeats {
+  width: 100%;
+  margin: 6px 0;
+  color: var(--amber);
+}
+.batchCopies label:has(:disabled) {
+  cursor: default;
+  opacity: 0.65;
 }
