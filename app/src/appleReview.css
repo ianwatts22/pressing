@@ -212,3 +212,23 @@
     font-size: 14px;
   }
 }
+
+.appleReview .appleImpact {
+  color: inherit;
+  border-block: 1px solid var(--line);
+}
+.appleReview .appleHold {
+  color: var(--amber);
+}
+.appleReview .appleImpact ul {
+  padding: 0;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.appleReview .appleImpact li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 4px;
+  font-variant-numeric: tabular-nums;
+}

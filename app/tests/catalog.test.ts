@@ -199,3 +199,18 @@ it('retains the credited and canonical name from one identified MusicBrainz arti
   })
   expect(parseRecording(detail(), id(1), isrc).recording.lead).toBeUndefined()
 })
+
+it('limits alternate codes to fresh unambiguous cached recordings', async () => {
+  const t = convexTest(schema, modules)
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(index))
+    .mockResolvedValueOnce(Response.json({ ...detail(), isrcs: [isrc, 'USZZZ2600002'] }))
+  vi.stubGlobal('fetch', fetcher)
+  await t.action(catalog.refresh, { isrc })
+  const query = () => t.query(catalog.alternateRecordings, { codes: [isrc, 'USZZZ2600003'] })
+  expect(await query()).toMatchObject([{ isrc, recording: { isrcs: [isrc, 'USZZZ2600002'] } }])
+  vi.setSystemTime(Date.now() + 31 * 86400000)
+  expect(await query()).toEqual([])
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})

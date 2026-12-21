@@ -19,6 +19,9 @@ import { pairBatchSize, anchorFor, applyPair, pairDiff, WriteDeclined } from '..
 import { seal, unseal } from '../engine/privateGrant'
 import { governSearch, pauseSearch } from '../engine/searchGate'
 import { retryDelay } from '../engine/operations'
+import { recordingEvidence, relatedCodes } from '../engine/catalogEvidence'
+import type { Track } from '../engine/types'
+import { code } from '../engine/matcher'
 import { auditApple } from '../engine/appleCleanup'
 import { signDeveloperToken } from './musicKit'
 
@@ -243,11 +246,27 @@ async function spotifyAccess(ctx: ActionCtx, { grant, signal, id, until }: Reade
   return token
 }
 
+async function alternateCodes(ctx: ActionCtx, sources: Track[]) {
+  const codes = [...new Set(sources.map(code).filter(Boolean))].slice(0, 500)
+  const links = new Map<string, string[]>()
+  for (let i = 0; i < codes.length; i += 50) {
+    const hits = await ctx.runQuery(internal.catalog.alternateRecordings, { codes: codes.slice(i, i + 50) })
+    for (const { isrc, recording } of hits) {
+      const tracks = sources.filter((t) => code(t) === isrc)
+      const entry = { recording, releases: [] }
+      const hit = { isrc, fresh: true, ambiguous: false, entries: [entry] }
+      if (tracks.length && tracks.every((t) => recordingEvidence(t, hit)))
+        links.set(isrc, relatedCodes(tracks[0]!, entry))
+    }
+  }
+  return links
+}
+
 export const scan = action({
   args: {},
   handler: async (ctx): Promise<Awaited<ReturnType<typeof auditApple>>> =>
     readConnected(ctx, true, ({ developer, grant, signal }) =>
-      auditApple(developer, grant.user, null, signal, 1000),
+      auditApple(developer, grant.user, null, signal, 1000, (tracks) => alternateCodes(ctx, tracks)),
     ),
 })
 
