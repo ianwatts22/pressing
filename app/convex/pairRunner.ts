@@ -1,5 +1,8 @@
 'use node'
-import { randomUUID } from 'node:crypto'
+import { preview as batchPreview, proposeBatch, UnsafeBatch, type Batch } from '../engine/cleanupBatch'
+import { cleanupReads, runCleanup } from '../engine/cleanupRun'
+import { cleanupProvider, CleanupRateLimited } from '../engine/cleanupProvider'
+import { createHash, randomUUID } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
 import { duplicateReview, type DuplicateReview } from '../engine/duplicateReview'
 import {
@@ -201,13 +204,20 @@ export const appleCleanup = internalAction({
 })
 
 type Lease = { id: Doc<'playlistPairs'>['_id']; until: number; linked: { apple: string; spotify: string }[] }
-type Reader = Lease & { grant: Grant; developer: string; signal: AbortSignal }
+type Reader = Lease & {
+  credential: string
+  saved?: Doc<'users'>['cleanup']
+  grant: Grant
+  developer: string
+  signal: AbortSignal
+}
 async function readConnected<T>(
   ctx: ActionCtx,
   scan: boolean,
   read: (data: Reader) => Promise<T>,
+  cleanupTicket?: string,
 ): Promise<T> {
-  const lease = await ctx.runMutation(internal.users.beginRead, { scan })
+  const lease = await ctx.runMutation(internal.users.beginRead, { scan, cleanupTicket })
   const { id, until, linked } = lease
   const signal = AbortSignal.timeout(scan ? 510000 : 120000)
   let result: T
@@ -216,7 +226,16 @@ async function readConnected<T>(
     const grant = grantSchema.parse(unseal(lease.grant))
     if (grant.binding.apple !== lease.apple || grant.binding.spotify !== lease.spotify)
       throw new ConvexError({ code: 'changed' })
-    result = await read({ id, until, linked, grant, developer: signDeveloperToken(false), signal })
+    result = await read({
+      id,
+      until,
+      linked,
+      grant,
+      credential: lease.grant,
+      saved: lease.cleanup,
+      developer: signDeveloperToken(false),
+      signal,
+    })
   } catch (e) {
     if (e instanceof ConvexError) throw e
     const reason = e instanceof Error ? e.message : ''
@@ -266,18 +285,129 @@ async function alternateCodes(ctx: ActionCtx, sources: Track[]) {
 }
 
 type AccountAudit = Omit<Awaited<ReturnType<typeof auditApple>>, 'recovery'> & {
+  batchReason: string
   recovery: ReturnType<typeof playlistImpact>
 }
 
+const linkedAccount = (user: string) => createHash('sha256').update(user).digest('hex')
+const day = 86400000
 export const scan = action({
   args: {},
   handler: async (ctx): Promise<AccountAudit> =>
-    readConnected(ctx, true, async ({ developer, grant, signal }) => {
-      const audit = await auditApple(developer, grant.user, null, signal, 1000, (tracks) =>
-        alternateCodes(ctx, tracks),
+    readConnected(ctx, true, async ({ developer, grant, signal, id, until, credential }) => {
+      const ticket = randomUUID()
+      let value: Doc<'users'>['cleanup']
+      const audit = await auditApple(
+        developer,
+        grant.user,
+        null,
+        signal,
+        1000,
+        (tracks) => alternateCodes(ctx, tracks),
+        async (inv, proposals) => {
+          const batch = await proposeBatch(
+            inv,
+            proposals,
+            'Delete These · ' + ticket.slice(0, 8).toUpperCase(),
+          )
+          if (!batch) return
+          value = {
+            view: batchPreview(batch, ticket),
+            box: seal({ batch, account: linkedAccount(grant.user) }),
+            retryAt: 0,
+            purgeAt: Date.now() + day,
+          }
+        },
       )
-      return { ...audit, recovery: playlistImpact(audit.recovery) }
+      await ctx.runMutation(internal.users.checkpointCleanup, {
+        id,
+        until,
+        grant: credential,
+        initial: true,
+        value: value ?? null,
+      })
+      return {
+        ...audit,
+        batchReason: value
+          ? ''
+          : 'No batch could be verified. Only exact matches with known playlist positions and private, editable destinations qualify.',
+        recovery: playlistImpact(audit.recovery),
+      }
     }),
+})
+
+export const cleanup = action({
+  args: {
+    ticket: v.string(),
+    step: v.union(v.literal('prepare'), v.literal('recheck'), v.literal('verify'), v.literal('dismiss')),
+  },
+  returns: v.null(),
+  handler: async (ctx, { ticket, step }): Promise<null> => {
+    if (!ticket) throw new ConvexError({ code: 'changed' })
+    if (step === 'dismiss') return ctx.runMutation(internal.users.dismissCleanup, { ticket })
+    return readConnected(
+      ctx,
+      true,
+      async ({ id, until, grant, credential, saved, developer, signal }) => {
+        if (!saved) throw new ConvexError({ code: 'changed' })
+        const { batch, account } = unseal(saved.box) as { batch: Batch; account: string }
+        if (account !== linkedAccount(grant.user)) throw new ConvexError({ code: 'changed' })
+        const view = saved.view
+        const prepare = step === 'prepare'
+        if (
+          view.phase === 'done' ||
+          (prepare
+            ? batch.staged ||
+              !['preview', 'paused', 'preparing'].includes(view.phase) ||
+              (view.phase === 'preview' && view.expires <= Date.now())
+            : !batch.staged)
+        )
+          throw new ConvexError({ code: 'changed' })
+        view.phase = prepare ? 'preparing' : 'checking'
+        view.reason = ''
+        view.expires = until
+        const purgeAt = view.phase === 'preparing' ? Date.now() + 7 * day : saved.purgeAt
+        let retryAt = 0
+        async function checkpoint() {
+          await ctx.runMutation(internal.users.checkpointCleanup, {
+            id,
+            until,
+            grant: credential,
+            initial: false,
+            value: { view, box: seal({ batch, account }), retryAt, purgeAt },
+          })
+        }
+        await checkpoint()
+        const provider = cleanupProvider(developer, grant.user, signal, async () => {
+          if (!prepare || until - Date.now() < 45000) throw new Error('Window closed')
+          await checkpoint()
+        })
+        try {
+          const remaining = await runCleanup(
+            batch,
+            prepare,
+            cleanupReads(developer, grant.user, signal, batch),
+            provider,
+            checkpoint,
+          )
+          view.remaining = remaining
+          view.phase = !remaining ? 'done' : remaining === batch.items.length ? 'ready' : 'partial'
+          view.expires = Date.now() + 900000
+        } catch (e) {
+          if (e instanceof ConvexError) throw e
+          if (e instanceof CleanupRateLimited) retryAt = Date.now() + e.retryAfterMs
+          view.phase = batch.staged ? 'blocked' : 'paused'
+          view.reason =
+            e instanceof UnsafeBatch || e instanceof CleanupRateLimited
+              ? e.message
+              : 'Apple couldn’t confirm every step. Keep the originals and try again later.'
+        }
+        await checkpoint()
+        return null
+      },
+      ticket,
+    )
+  },
 })
 
 const entry = v.object({

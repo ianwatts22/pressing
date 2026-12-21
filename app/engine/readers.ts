@@ -9,7 +9,9 @@ import type { Track } from './types'
 
 const spotify = 'https://api.spotify.com/v1/'
 const apple = 'https://api.music.apple.com/v1/'
-type Playlist = {
+export type AppleSlot = { id: string; ref: string; track?: Track }
+export type AppleInventory = { rows: Map<string, AppleSlot[]>; writable: Set<string>; only?: Set<string> }
+export type Playlist = {
   id: string
   name: string
   sharedId?: string
@@ -151,8 +153,9 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
 }
 
 // One account pair per audit. Discard the session after each run.
-export function createReadSession(signal?: AbortSignal) {
+export function createReadSession(signal?: AbortSignal, inventory?: AppleInventory) {
   return {
+    inventory,
     spotify: provider('Spotify', 3, signal),
     apple: provider('Apple Music', 4, signal),
     storefront: undefined as Promise<string> | undefined,
@@ -304,6 +307,16 @@ async function playlists(
           object(entry.tracks).total ??
           object(object(object(entry.relationships).tracks).meta).total
         const item: Playlist = { id: key, name }
+        const attrs = object(entry.attributes)
+        if (
+          session.inventory &&
+          start.startsWith(apple) &&
+          entry.type === 'library-playlists' &&
+          attrs.canEdit === true &&
+          attrs.isPublic === false &&
+          attrs.isCollaborative !== true
+        )
+          session.inventory.writable.add(key)
         const sharedId = id(object(object(entry.attributes).playParams).globalId)
         if (sharedId) item.sharedId = sharedId
         if (typeof editable === 'object' && entry.public === true && /^[a-zA-Z0-9]{22}$/.test(key))
@@ -459,7 +472,7 @@ function catalogTrack(entry: unknown) {
   return track
 }
 
-async function catalogBatch(batch: string[], market: string, developer: string, session: ReadSession) {
+export async function catalogBatch(batch: string[], market: string, developer: string, session: ReadSession) {
   const details = new Map<string, Track>()
   const url = new URL(apple + 'catalog/' + market + '/songs')
   url.searchParams.set('ids', batch.join(','))
@@ -679,6 +692,8 @@ export async function appleTracks(
 ): Promise<ReadResult> {
   const path = playlistId === null ? 'songs' : 'playlists/' + playlist(playlistId) + '/tracks'
   const headers = auth(developer, user)
+  const slots: AppleSlot[] = []
+  session.inventory?.rows.set(playlistId ?? '', slots)
   const tracks: Track[] = []
   const skippedPositions: number[] = []
   let skipped = 0
@@ -689,15 +704,28 @@ export async function appleTracks(
   )) {
     for (const item of page) {
       const song = object(item)
+      const params = object(object(song.attributes).playParams)
+      const catalogId = id(params.catalogId)
+      const ref = song.type === 'library-songs' ? id(song.id) : ''
+      const key = song.type === 'songs' ? id(song.id) : catalogId
+      const slot: AppleSlot = { ref, id: /^\d+$/.test(key) ? key : '' }
+      if (session.inventory) {
+        if (song.type === 'music-videos' || song.type === 'library-music-videos') {
+          slot.ref = id(song.id) ? 'video:' + id(song.id) : ''
+          slot.id = ''
+        }
+        slots.push(slot)
+        const only = session.inventory.only
+        if (only && !only.has(slot.id) && !only.has(slot.ref)) continue
+      }
       const track = song.type === 'library-songs' || song.type === 'songs' ? normalize(song) : undefined
       if (!track) {
         skippedPositions.push(tracks.length + skipped + 1)
         skipped++
         continue
       }
-      const params = object(object(song.attributes).playParams)
+      slot.track = track
       if (song.type === 'library-songs') track.libraryId = track.id
-      const catalogId = id(params.catalogId)
       if (/^\d+$/.test(catalogId)) track.id = catalogId
       track.library = playlistId === null
       track.inPlaylist = playlistId !== null

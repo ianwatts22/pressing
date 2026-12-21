@@ -1,0 +1,254 @@
+import { expect, it } from 'vitest'
+import {
+  checkBin,
+  checkLibrary,
+  checkList,
+  checkLocations,
+  compatible,
+  coverage,
+  preview,
+  proposeBatch,
+  UnsafeBatch,
+  type Inventory,
+} from './cleanupBatch'
+import type { RecoveryProposal } from './playlistRecovery'
+import type { Track } from './types'
+import type { AppleSlot } from './readers'
+
+const name = 'Delete These · Trial'
+const first = 'p.first'
+const second = 'p.second'
+function pair(n: number): RecoveryProposal {
+  const source: Track = {
+    id: String(100 + n),
+    libraryId: 'i.old' + n,
+    artist: 'River',
+    title: 'Tide ' + n,
+    album: 'Beach Party',
+    albumArtist: 'Various Artists',
+    compilation: true,
+    isrc: 'ZZABC26' + String(n).padStart(5, '0'),
+    explicit: true,
+    available: true,
+    seconds: 225,
+    version: '',
+    library: true,
+    inPlaylist: false,
+    playlists: [],
+    time: '',
+  }
+  const target: Track = {
+    ...source,
+    id: String(200 + n),
+    libraryId: 'i.new' + n,
+    albumArtist: 'River',
+    album: 'Blue',
+    compilation: false,
+  }
+  return { source, target, kind: 'strict' }
+}
+const a = pair(1),
+  b = pair(2)
+const other = pair(3).target
+const saved = [a.source, a.target, b.source, b.target, other]
+const slot = (track: Track): AppleSlot => ({ id: track.id, ref: track.libraryId ?? '', track })
+const original = [b.source, other, a.source, other]
+function inventory(one = original, two = [a.source], library = saved): Inventory {
+  return {
+    names: [
+      { id: first, name: 'Morning' },
+      { id: second, name: 'Morning' },
+    ],
+    writable: new Set([first, second]),
+    rows: new Map([
+      ['', library.map(slot)],
+      [first, one.map(slot)],
+      [second, two.map(slot)],
+    ]),
+  }
+}
+async function plan() {
+  const batch = await proposeBatch(inventory(), [b, a], name)
+  if (!batch) throw Error('Expected eligible batch')
+  return batch
+}
+
+it('counts distinct playlists with identical names and preserves unrelated repeats', async () => {
+  const batch = await plan()
+  expect(preview(batch, 'ticket')).toMatchObject({
+    name,
+    phase: 'preview',
+    playlistCount: 2,
+    additions: 3,
+    remaining: 2,
+    items: [
+      { positions: 2, saved: true },
+      { positions: 1, saved: true },
+    ],
+  })
+  expect(batch.affected.map((l) => l.id)).toEqual([first, second])
+  const remaining = new Set([a.source.id, b.source.id])
+  expect(await checkList(batch, batch.affected[0]!, original.map(slot), remaining)).toEqual([
+    b.target.id,
+    a.target.id,
+  ])
+  expect(
+    await checkList(batch, batch.affected[0]!, [...original, b.target, a.target].map(slot), remaining),
+  ).toEqual([])
+})
+
+it('excludes ambiguous source or target IDs, unknown ratings and non-strict proposals', async () => {
+  expect(await proposeBatch(inventory(), [a, { ...a, target: b.target }], name)).toBeNull()
+  for (const extra of [
+    a.source,
+    a.target,
+    { ...other, libraryId: a.source.libraryId },
+    { ...other, libraryId: a.target.libraryId },
+  ])
+    expect(await proposeBatch(inventory(original, [], [...saved, extra]), [a], name)).toBeNull()
+  for (const patch of [
+    { explicit: null },
+    { explicit: false },
+    { isrc: '' },
+    { isrc: b.target.isrc },
+    { seconds: 228 },
+    { available: false },
+    { title: 'Tide (Remix)' },
+  ])
+    expect(compatible(a.source, { ...a.target, ...patch })).toBe(false)
+  expect(await proposeBatch(inventory(), [{ ...a, kind: 'suggested' }], name)).toBeNull()
+  expect(
+    await proposeBatch(inventory(), [a, { source: a.target, target: b.target, kind: 'suggested' }], name),
+  ).toBeNull()
+})
+it('does not consolidate a repeated song, overlap an existing keeper or affect a restricted playlist', async () => {
+  for (const list of [
+    [a.source, a.source],
+    [a.source, a.target],
+    [{ ...a.source, libraryId: 'i.stale' }],
+    [{ ...a.source, id: '899' }],
+  ]) {
+    expect(await proposeBatch(inventory(list), [a], name)).toBeNull()
+  }
+  const inv = inventory()
+  inv.writable.delete(second)
+  expect(await proposeBatch(inv, [a], name)).toBeNull()
+  inv.writable.add(second)
+  inv.names[1]!.name = '  DELETE THESE · Previous'
+  expect(await proposeBatch(inv, [a], name)).toBeNull()
+})
+
+it('requires complete ID coverage even in unrelated playlists, and checks reported counts', async () => {
+  const inv = inventory()
+  inv.rows.get(second)!.push({ id: '', ref: 'i.unrelated' })
+  expect(coverage(inv)).toBe(true)
+  inv.rows.get(second)!.push({ id: '', ref: '' })
+  expect(await proposeBatch(inv, [b], name)).toBeNull()
+  inv.rows.set(second, [])
+  inv.names[1]!.count = 1
+  expect(coverage(inv)).toBe(false)
+  inv.names[1]!.count = 0
+  inv.names.push(inv.names[1]!)
+  expect(coverage(inv)).toBe(false)
+})
+it('limits a batch to 25 recordings', async () => {
+  const all = Array.from({ length: 27 }, (_, i) => pair(i + 1))
+  const inv = inventory(
+    [],
+    [],
+    all.flatMap((p) => [p.source, p.target]),
+  )
+  expect((await proposeBatch(inv, all, name))?.items).toHaveLength(25)
+})
+it('requires a distinct saved copy after a catalog addition and rejects missing or changed keepers', async () => {
+  const proposal: RecoveryProposal = {
+    ...a,
+    kind: 'catalog',
+    target: { ...a.target, library: false, libraryId: undefined },
+  }
+  const inv = inventory([a.source], [], [a.source])
+  const batch = (await proposeBatch(inv, [proposal], name))!
+  expect(checkLibrary(batch, [slot(a.source)], false).missing).toEqual([a.target.id])
+  expect(checkLibrary(batch, [slot(a.source), slot(a.target)], false).missing).toEqual([])
+  for (const rows of [
+    [],
+    [slot(a.source)],
+    [slot(proposal.target)],
+    [slot({ ...a.target, explicit: false })],
+    [slot({ ...a.target, libraryId: a.source.libraryId })],
+    [slot(a.target), slot(a.target)],
+  ]) {
+    expect(() => checkLibrary(batch, rows, true)).toThrow(UnsafeBatch)
+  }
+  expect(checkLibrary(batch, [slot(a.target)], true).remaining.size).toBe(0)
+})
+it('detects stale membership, edit rights, renamed playlists and changed song identities', async () => {
+  const batch = await plan()
+  const remaining = checkLibrary(batch, saved.map(slot), false).remaining
+  const changed = inventory()
+  changed.names[0]!.name = 'Evening'
+  const locked = inventory()
+  locked.writable.delete(first)
+  const missing = inventory()
+  missing.names.pop()
+  for (const inv of [
+    changed,
+    locked,
+    missing,
+    inventory(original, []),
+    inventory(original, [a.source, b.source]),
+    inventory(original, [a.source, a.source]),
+    inventory(original, [{ ...a.source, explicit: false }]),
+  ])
+    expect(() => checkLocations(batch, inv, remaining)).toThrow(UnsafeBatch)
+})
+it('blocks partial appends, changed anchors, reordered replacements and wrong library IDs', async () => {
+  const batch = await plan()
+  const remaining = checkLibrary(batch, saved.map(slot), false).remaining
+  for (const rows of [
+    [...original, a.target],
+    [...original, a.target, b.target],
+    [...original, b.target, { ...a.target, libraryId: 'i.wrong' }],
+    [...original, a.target, b.target, b.target],
+    [other, b.source, a.source, other],
+    [b.source, other, a.source, { ...other, libraryId: 'i.different' }],
+  ]) {
+    await expect(checkList(batch, batch.affected[0]!, rows.map(slot), remaining)).rejects.toThrow(UnsafeBatch)
+  }
+})
+it('verifies exact bin membership before, during and after manual removal', async () => {
+  const batch = await plan()
+  const remaining = new Set([a.source.id, b.source.id])
+  checkBin(batch, [b.source, a.source].map(slot), remaining)
+  for (const items of [
+    [a.source],
+    [a.source, a.source],
+    [a.source, b.target],
+    [a.source, b.source, other],
+    [a.source, { ...b.source, libraryId: 'i.different' }],
+  ])
+    expect(() => checkBin(batch, items.map(slot), remaining)).toThrow(UnsafeBatch)
+  checkBin(batch, [slot(a.source)], new Set([a.source.id]))
+  checkBin(batch, [], new Set())
+  expect(() => checkBin(batch, [slot(b.source)], new Set())).toThrow(UnsafeBatch)
+})
+it('verifies partial and complete manual deletion with ordered survivors and all replacements', async () => {
+  const batch = await plan()
+  for (const removed of [[a.source], [b.source], [a.source, b.source]]) {
+    const without = (tracks: Track[]) => tracks.filter((t) => !removed.includes(t))
+    const inv = inventory(
+      [...without(original), b.target, a.target],
+      [...without([a.source]), a.target],
+      without(saved),
+    )
+    const rows = inv.rows.get('')!
+    expect(() => checkLibrary(batch, rows, false)).toThrow(UnsafeBatch)
+    const { remaining, missing } = checkLibrary(batch, rows, true)
+    expect(remaining.size).toBe(2 - removed.length)
+    expect(missing).toEqual([])
+    checkLocations(batch, inv, remaining)
+    for (const list of batch.affected)
+      expect(await checkList(batch, list, inv.rows.get(list.id)!, remaining)).toEqual([])
+    expect(() => checkLocations(batch, inventory(), remaining)).toThrow(UnsafeBatch)
+  }
+})

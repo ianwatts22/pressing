@@ -440,3 +440,183 @@ it('returns a compressed private comparison without exposing credentials', async
   const stream = new Blob([songs]).stream().pipeThrough(new DecompressionStream('gzip'))
   expect(await new Response(stream).json()).toEqual([])
 })
+
+async function cleanupAccount(
+  opts: { throttle?: boolean; dropResponse?: boolean; noSave?: boolean; stagedDrift?: boolean } = {},
+) {
+  const { viewer, stranger, toggle } = await managed()
+  const library = ['100', '200', '300']
+  const names = new Map([['p.night', 'Night']])
+  const lists = new Map([['p.night', ['100', '300']]])
+  const posts: string[] = []
+  const playlist = (id: string) => ({
+    id,
+    type: 'library-playlists',
+    attributes: { name: names.get(id), canEdit: true, isPublic: false, isCollaborative: false },
+  })
+  const song = (id: string, lib: boolean) => {
+    const old = ['100', '300'].includes(id)
+    const title = Number(id) > 200 ? 'Forest' : 'Tide'
+    const album = old ? 'Friday Hits' : 'Waves'
+    const artistName = 'North'
+    const ref = 'i.' + id
+    return {
+      type: lib ? 'library-songs' : 'songs',
+      id: lib ? ref : id,
+      attributes: {
+        name: title,
+        artistName,
+        albumName: album,
+        durationInMillis: 210000,
+        isrc: Number(id) > 200 ? 'USXXX2600002' : 'USXXX2600001',
+        contentRating: 'explicit',
+        playParams: lib ? { id: ref, catalogId: id } : { id },
+      },
+      relationships: {
+        albums: {
+          data: [{ attributes: { artistName: old ? 'Various Artists' : artistName, isCompilation: old } }],
+        },
+      },
+    }
+  }
+  const data = (rows: unknown[], status = 200) => Response.json({ data: rows }, { status })
+  const read = vi.fn(async (input: string | URL, options: RequestInit = {}) => {
+    const url = new URL(input)
+    if (url.hostname !== 'api.music.apple.com') throw Error('Unexpected service')
+    const path = url.pathname.replace(/^\/v1\/me\/library/, '')
+    const [, id] = path.match(/^\/playlists\/([^/]+)/) ?? []
+    if (options.method === 'POST') {
+      posts.push(path || 'save')
+      if (opts.throttle && posts.length === 1)
+        return new Response(null, { status: 429, headers: { 'Retry-After': '30' } })
+      if (!path) {
+        if (!opts.noSave) library.push(...url.searchParams.get('ids[songs]')!.split(','))
+        return new Response(null, { status: 202 })
+      }
+      const body = JSON.parse(String(options.body))
+      if (!id) {
+        if (body.attributes.isPublic !== false) throw Error()
+        names.set('p.stage', body.attributes.name)
+        lists.set('p.stage', [])
+        return data([playlist('p.stage')], 201)
+      }
+      lists.get(id)!.push(...body.data.map((i: { id: string }) => i.id))
+      if (id === 'p.stage' && opts.stagedDrift) lists.get(id)!.push('200')
+      if (id === 'p.night' && opts.dropResponse) throw Error('Dropped response')
+      return new Response(null, { status: 204 })
+    }
+    if (path === '/v1/me/storefront') return data([{ id: 'us' }])
+    if (path === '/v1/catalog/us/songs') {
+      const ids = url.searchParams.get('ids')?.split(',') ?? ['300', '400']
+      return data(ids.map((id) => song(id, false)))
+    }
+    if (path === '/songs') return data(library.map((id) => song(id, true)))
+    if (path === '/playlists') return data([...names.keys()].map(playlist))
+    if (id && path.endsWith('/tracks')) return data(lists.get(id)!.map((id) => song(id, true)))
+    if (id) return data([playlist(id)])
+    throw Error('Unexpected request')
+  })
+  vi.stubGlobal('fetch', read)
+  const scan = await viewer.action(client.pairRunner.scan, {})
+  const status = () => viewer.query(client.users.cleanupStatus, {})
+  const view = await status()
+  expect(view, scan.batchReason).toMatchObject({
+    phase: 'preview',
+    additions: 2,
+    playlistCount: 1,
+    items: [{ saved: true }, { saved: false }],
+  })
+  const ticket = view!.ticket
+  const run = (step: 'prepare' | 'verify' | 'recheck' | 'dismiss') =>
+    viewer.action(client.pairRunner.cleanup, { ticket, step })
+  function remove(id: string) {
+    library.splice(library.indexOf(id), 1)
+    for (const songs of lists.values()) if (songs.includes(id)) songs.splice(songs.indexOf(id), 1)
+  }
+  return { run, viewer, stranger, toggle, posts, status, lists, library, ticket, remove }
+}
+it('prepares only an approved batch and verifies manual removals and all replacements', async () => {
+  const { run, viewer, stranger, status, posts, lists, ticket, remove } = await cleanupAccount()
+  expect(await stranger.query(client.users.cleanupStatus, {})).toBeNull()
+  await expect(stranger.action(client.pairRunner.cleanup, { ticket, step: 'prepare' })).rejects.toThrow()
+  await expect(
+    viewer.action(client.pairRunner.cleanup, { ticket: 'forged', step: 'prepare' }),
+  ).rejects.toThrow()
+  await expect(run('verify')).rejects.toThrow()
+  expect(posts).toEqual([])
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'ready', remaining: 2 })
+  expect(lists.get('p.stage')).toEqual(['100', '300'])
+  expect(lists.get('p.night')).toEqual(['100', '300', '200', '400'])
+  await expect(run('prepare')).rejects.toThrow()
+  await run('recheck')
+  remove('100')
+  await run('verify')
+  expect(await status()).toMatchObject({ phase: 'partial', remaining: 1 })
+  remove('300')
+  await run('verify')
+  expect(await status()).toMatchObject({ phase: 'done', remaining: 0 })
+  expect(posts).toEqual(['save', '/playlists/p.night/tracks', '/playlists', '/playlists/p.stage/tracks'])
+  await run('dismiss')
+  expect(await status()).toBeNull()
+})
+it('permits a fresh attempt after an explicit rejection and the full Apple cooldown', async () => {
+  const { run, posts, status } = await cleanupAccount({ throttle: true })
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'paused' })
+  await expect(run('prepare')).rejects.toThrow()
+  expect(posts).toEqual(['save'])
+  vi.advanceTimersByTime(31000)
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'ready' })
+})
+it('resumes after a lost append response without duplicating a write', async () => {
+  const { run, posts, status } = await cleanupAccount({ dropResponse: true })
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'paused' })
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'ready' })
+  expect(posts.filter((p) => p === '/playlists/p.night/tracks')).toHaveLength(1)
+})
+it('never stages after an accepted but missing save and never blindly resends it', async () => {
+  const { run, posts, status } = await cleanupAccount({ noSave: true })
+  await run('prepare')
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'paused' })
+  expect(posts).toEqual(['save'])
+})
+it('holds a changed playlist or revoked permission before writing', async () => {
+  const { run, posts, lists, status, toggle } = await cleanupAccount()
+  lists.get('p.night')!.reverse()
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'paused' })
+  await toggle(false)
+  await expect(run('prepare')).rejects.toThrow()
+  expect(await status()).toBeNull()
+  expect(posts).toEqual([])
+})
+it('holds the deletion instructions if another song is accidentally present', async () => {
+  const { run, status } = await cleanupAccount({ stagedDrift: true })
+  await run('prepare')
+  expect(await status()).toMatchObject({ phase: 'paused' })
+})
+it('requires a fresh preview and hides dismissed plans', async () => {
+  const { run, posts, status } = await cleanupAccount()
+  vi.setSystemTime(Date.now() + 3600001)
+  await expect(run('prepare')).rejects.toThrow()
+  await run('dismiss')
+  expect(await status()).toBeNull()
+  await expect(run('prepare')).rejects.toThrow()
+  expect(posts).toEqual([])
+})
+it('revokes ready state if someone alters the bin or removes a keeper before verification', async () => {
+  const { run, lists, status, remove } = await cleanupAccount()
+  await run('prepare')
+  lists.get('p.stage')!.push('200')
+  await run('recheck')
+  expect(await status()).toMatchObject({ phase: 'blocked' })
+  lists.get('p.stage')!.pop()
+  remove('200')
+  await run('verify')
+  expect(await status()).toMatchObject({ phase: 'blocked' })
+})

@@ -1,3 +1,4 @@
+import { storedCleanup } from './cleanupData'
 import { coverage, plan, syncRun } from './dialData'
 import { defineSchema, defineTable } from 'convex/server'
 import { recording, release } from './catalogData'
@@ -8,6 +9,7 @@ export const mode = v.union(v.literal('snapshot'), v.literal('sync'))
 export default defineSchema({
   users: defineTable({
     tokenIdentifier: v.string(),
+    cleanup: v.optional(storedCleanup),
     connectedTools: v.optional(v.boolean()),
     scanAfter: v.optional(v.number()),
     nextRead: v.optional(v.number()),
