@@ -49,24 +49,24 @@ function Sleeve({ src }: { src?: string }) {
   )
 }
 
-function Comparison({ item }: { item: Copy }) {
+function Comparison({ item, preview = false }: { item: Copy; preview?: boolean }) {
   return (
     <div className="editionDetail">
       <div className="editionPair">
         <div>
           <Sleeve src={item.fromArt} />
-          <small>Current</small>
+          <small>{preview ? 'Current' : 'Old copy'}</small>
           <strong>{item.from}</strong>
         </div>
         <ArrowRight size={20} aria-hidden />
         <div>
           <Sleeve src={item.toArt} />
-          <small>{item.saved ? 'Keep' : 'Save'}</small>
+          <small>{preview && !item.saved ? 'Save' : 'Keep'}</small>
           <strong>{item.to}</strong>
         </div>
       </div>
       <p>{item.reason || 'Same recording and rating'}</p>
-      {item.positions > 0 && <p>Append the preferred copy to {count(item.positions, 'playlist')}.</p>}
+      {item.positions > 0 && <p>Playlist additions · {count(item.positions, 'playlist')}</p>}
       {!!item.overlaps?.length && (
         <p className="appleHold">
           Removing the old copy shortens {count(item.overlaps.length, 'playlist')} by one song each. The
@@ -84,20 +84,21 @@ function Comparison({ item }: { item: Copy }) {
   )
 }
 
-function Copies({ items }: { items: Copy[] }) {
+function Copies({ items, preview }: { items: Copy[]; preview: boolean }) {
   return (
     <div className="reviewCopies">
       {items.map((item, i) => (
         <details key={i}>
           <summary>
-            <Sleeve src={item.toArt} />
+            <Sleeve src={item.fromArt} />
             <span>
               <strong>{item.title}</strong>
               <small>{item.artist}</small>
+              <span className="oldAlbum">Old copy · {item.from}</span>
             </span>
             <ChevronDown aria-hidden />
           </summary>
-          <Comparison item={item} />
+          <Comparison item={item} preview={preview} />
         </details>
       ))}
     </div>
@@ -188,7 +189,14 @@ function ChooseCopies({
             <div role="group" className="pickTabs" aria-label="Filter replacements">
               {(['All', 'Selected', 'Repeats'] as const).map((key) =>
                 (key === 'Selected' && expired) || (key === 'Repeats' && !totals.Repeats) ? null : (
-                  <button key={key} aria-pressed={filter === key} onClick={() => filterBy(key)}>
+                  <button
+                    key={key}
+                    aria-pressed={filter === key}
+                    onClick={() => {
+                      filterBy(key)
+                      window.scrollTo(0, 0)
+                    }}
+                  >
                     {key}
                     <span>{totals[key]}</span>
                   </button>
@@ -198,7 +206,10 @@ function ChooseCopies({
             <button
               className="bare iconAction"
               aria-label="Search replacements"
-              onClick={() => setSearching(true)}
+              onClick={() => {
+                setSearching(true)
+                window.scrollTo(0, 0)
+              }}
             >
               <Search />
             </button>
@@ -359,7 +370,7 @@ function ChooseCopies({
             <strong>{current.title}</strong>
             <small>{current.artist}</small>
           </div>
-          <Comparison key={detail} item={current} />
+          <Comparison key={detail} item={current} preview />
           {!expired && (
             <button
               className="primary"
@@ -458,6 +469,7 @@ export function AppleBatch({
   useEffect(() => ask(undefined), [phase])
   const preview = phase === 'preview'
   const ready = phase === 'ready'
+  const canRemove = ready && !expired && !error && confirm !== 'dismiss'
   const prepare = preview || phase === 'paused'
   const working = phase === 'preparing' || phase === 'checking' || !!pending
   const chosen = preview ? items.filter((_, i) => selection.includes(i)) : items
@@ -506,8 +518,8 @@ export function AppleBatch({
 
   return (
     <section className="appleBatch" aria-label="Cleanup plan" aria-busy={working}>
-      {selecting && online && !working ? (
-        <>
+      {preview && online && !working && (
+        <div hidden={!selecting}>
           {error && <p role="alert">{error}</p>}
           <ChooseCopies
             items={items}
@@ -520,8 +532,9 @@ export function AppleBatch({
           >
             {children}
           </ChooseCopies>
-        </>
-      ) : (
+        </div>
+      )}
+      {(!selecting || !online || working) && (
         <div className="batchState">
           <h3 aria-live="polite">
             {phase === 'done' && <CheckCircle2 aria-hidden size={21} />}
@@ -583,7 +596,7 @@ export function AppleBatch({
                 </>
               )}
               {batch.reason && <p className="appleHold">{batch.reason}</p>}
-              {ready && !expired && !error && confirm !== 'dismiss' && <Instructions batch={batch} />}
+              {canRemove && <Instructions batch={batch} />}
               {ready && expired && <p>Already removed the songs? Verify cleanup instead.</p>}
               {phase === 'partial' && (
                 <p>Wait for Music to sync, then verify again. Don’t delete more tracks yet.</p>
@@ -594,15 +607,20 @@ export function AppleBatch({
                   affected playlists.
                 </p>
               )}
-              {confirm !== 'dismiss' && phase !== 'done' && !(preview && expired) && (
-                <details className="batchDetails">
-                  <summary>
-                    View {count(chosen.length, 'song')}
-                    <ChevronDown size={16} />
-                  </summary>
-                  <Copies items={chosen} />
-                </details>
-              )}
+              {confirm !== 'dismiss' &&
+                phase !== 'done' &&
+                !(preview && expired) &&
+                (canRemove ? (
+                  <Copies items={chosen} preview={false} />
+                ) : (
+                  <details className="batchDetails">
+                    <summary>
+                      View {count(chosen.length, 'song')}
+                      <ChevronDown size={16} />
+                    </summary>
+                    <Copies items={chosen} preview={preview} />
+                  </details>
+                ))}
               {error && <p role="alert">{error}</p>}
               {confirm === 'dismiss' ? (
                 <>

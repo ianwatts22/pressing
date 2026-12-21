@@ -132,19 +132,15 @@ function Syncs() {
 
 function AccountTools({ open }: { open: (tool: Panel) => void }) {
   const status = useQuery(api.maintenance.status, {})
-  const latest = status?.history[0]
+  const latest = status?.history.find((entry) => entry.kind === 'scan' || entry.kind === 'weekly')
   let cleanup: string | undefined
   if (status?.running) cleanup = 'Checking your Apple Music library…'
-  else if (latest) {
-    if (latest.kind === 'ready' || latest.kind === 'partial' || latest.kind === 'paused')
-      cleanup = 'Continue your cleanup'
-    else if (latest.kind === 'blocked') cleanup = 'Recheck your replacements'
-    else if (latest.duplicates !== undefined)
-      cleanup =
-        (latest.partial ? 'Partial scan' : 'Last scan') +
-        ' · ' +
-        latest.duplicates +
-        (latest.duplicates === 1 ? ' duplicate group' : ' duplicate groups')
+  else if (latest?.duplicates !== undefined) {
+    cleanup =
+      (latest.partial ? 'Partial scan' : 'Last scan') +
+      ' · ' +
+      latest.duplicates +
+      (latest.duplicates === 1 ? ' duplicate group' : ' duplicate groups')
   }
   return <MusicTools open={open} cleanup={cleanup} />
 }
@@ -194,9 +190,11 @@ function Profile() {
           preview={preview}
           confirm={async (ticket) => {
             await confirm({ ticket })
-            setQueued(true)
           }}
-          close={close}
+          close={() => {
+            setQueued(true)
+            close()
+          }}
         />
       ) : active === 'share' ? (
         <SharePicker directory={() => directory({ readOnly: true })} close={close} />

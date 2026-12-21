@@ -294,7 +294,8 @@ export function SyncPicker({ directory, preview, confirm, close }: PickerProps) 
     setBusy('starting')
     try {
       await confirm(result.ticket)
-      close()
+      // Only return home if this picker is still on screen.
+      if (title.current) close()
     } catch (e) {
       setError(message(e, 'Couldn’t confirm the sync. Check your account before trying again.'))
       setResult(undefined)

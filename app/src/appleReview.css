@@ -576,8 +576,8 @@
 .appleBatch {
   scroll-margin-top: 20px;
 }
-.appleBatch:has(.selectionDock) {
-  padding-bottom: 55px;
+.appleReview:has(.appleBatch > :not([hidden]) .selectionDock) {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom));
 }
 .selectionDock {
   position: fixed;
@@ -602,6 +602,8 @@
   padding: 0;
 }
 .dockInner .primary {
+  flex: none;
+  white-space: nowrap;
   margin-left: auto;
   min-width: 144px;
 }
@@ -760,6 +762,12 @@
   cursor: pointer;
   list-style: none;
 }
+.reviewCopies .oldAlbum {
+  display: block;
+  font-size: 14px;
+  margin-top: 4px;
+  color: var(--ink);
+}
 .reviewCopies summary::-webkit-details-marker {
   display: none;
 }
@@ -913,6 +921,9 @@
   .dockInner {
     gap: 7px;
     font-size: 13px;
+  }
+  .dockInner .primary .lucide-arrow-right {
+    display: none;
   }
   .dockInner .primary {
     padding: 10px 12px;
