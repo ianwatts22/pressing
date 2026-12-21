@@ -26,8 +26,10 @@ function message(error: unknown, fallback: string) {
   return (code && Object.hasOwn(messages, code) && messages[code]) || fallback
 }
 
-function findLists(lists: Directory) {
-  const entries = sides.flatMap((side) => lists[side].map((item) => ({ ...item, side })))
+export function findLists(lists: Directory, includeLinked = false) {
+  const entries = sides.flatMap((side) =>
+    lists[side].map((item) => ({ ...item, side, linked: !includeLinked && item.linked })),
+  )
   const names = new Map<string, number>()
   const label = (side: Side, name: string) => side + ':' + name.trim().toLowerCase()
   for (const entry of entries) {
@@ -40,7 +42,7 @@ function findLists(lists: Directory) {
   }
 }
 
-function DirectorySearch({
+export function DirectorySearch({
   choices,
   duplicate,
   side,

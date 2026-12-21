@@ -30,7 +30,7 @@
 .appleReview .appleProgress,
 .appleReview .appleKinds,
 .appleReview .appleTier,
-.appleReview label,
+.appleReview .appleFilter,
 .appleReview .appleMatch summary {
   display: flex;
   align-items: center;
@@ -116,12 +116,12 @@
   font-size: 16px;
   min-width: 0;
 }
-.appleReview label {
+.appleReview .appleFilter {
   cursor: pointer;
   min-height: 44px;
   margin: -8px 0 6px;
 }
-.appleReview label input {
+.appleReview .appleFilter input {
   margin: 0;
   height: 16px;
   width: 16px;

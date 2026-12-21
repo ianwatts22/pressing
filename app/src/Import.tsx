@@ -3,6 +3,7 @@ import { parseTracks, decodeFile, type Batch } from '../engine'
 import { services } from './library'
 import { Modal } from './parts'
 import { capture } from './analytics'
+import { hasAccounts } from './accountLinks'
 
 export function Import({
   intent,
@@ -29,12 +30,14 @@ export function Import({
     setBusy(true)
     const data = new FormData(event.currentTarget)
     const str = (k: string) => String(data.get(k) ?? '').trim()
-    const file = data.get('source') as File | null
-    const target = data.get('destination') as File | null
+    const file = hasAccounts ? null : (data.get('source') as File | null)
+    const target = hasAccounts ? null : (data.get('destination') as File | null)
     let failure: 'validation' | 'decode' | 'too_large' = 'validation'
     try {
-      if (!current && !file?.size && !str('set')) throw Error('Choose a file or paste your tracks first.')
-      if ((comparing || current) && !target?.size) throw Error('Choose a nonempty file to compare against.')
+      if (!current && !file?.size && !str('set'))
+        throw Error(hasAccounts ? 'Paste your tracks first.' : 'Choose a file or paste your tracks first.')
+      if (!hasAccounts && (comparing || current) && !target?.size)
+        throw Error('Choose a nonempty file to compare against.')
       let source: Batch['source']
       if (current) source = current.source
       else if (file?.size) {
@@ -59,7 +62,10 @@ export function Import({
           destination = destination.map((track) => ({ ...track, inPlaylist: true }))
       }
       const name =
-        current?.name ?? (str('name') || file?.name.replace(/\.[^.]+$/, '').slice(0, 90) || 'My playlist')
+        current?.name ??
+        (str('name') ||
+          file?.name.replace(/\.[^.]+$/, '').slice(0, 90) ||
+          (hasAccounts ? 'My DJ set' : 'My playlist'))
       open({
         name,
         source,
@@ -81,7 +87,7 @@ export function Import({
       })
       close()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Import failed. Check the files.')
+      setError(e instanceof Error ? e.message : 'Couldn’t read your tracks. Check the format.')
       capture('playlist_import_failed', {
         origin: current ? 'library' : 'new',
         result: failure,
@@ -89,6 +95,33 @@ export function Import({
     } finally {
       setBusy(false)
     }
+  }
+  if (hasAccounts) {
+    return (
+      <Modal title="Share a tracklist" close={close}>
+        <form onSubmit={submit}>
+          <input type="hidden" name="from" value="DJ set" />
+          <label>
+            Paste a tracklist
+            <textarea
+              required
+              name="set"
+              rows={6}
+              placeholder={'00:00 Air - All I Need\n04:12 Solange - Losing You\n08:30 Masego - Tadow'}
+            />
+          </label>
+          <p>One artist and track per line. Timestamps are optional.</p>
+          <label>
+            Set name (optional)
+            <input name="name" placeholder="My DJ set" maxLength={90} />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <button disabled={busy} className="primary">
+            Review tracklist
+          </button>
+        </form>
+      </Modal>
+    )
   }
   return (
     <Modal

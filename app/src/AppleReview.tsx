@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { ArrowLeft, ArrowUpRight, ChevronDown, Disc3, Search } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, ChevronDown, Disc3, Search, ListMusic, ChevronRight } from 'lucide-react'
 import { ConvexError } from 'convex/values'
 import type { auditApple } from '../engine/appleCleanup'
 import './appleReview.css'
@@ -176,7 +176,7 @@ function Matches({ audit, compilation, picks }: { audit: Audit; compilation: boo
         />
       </div>
       {compilation && audit.transferEntries > 0 && (
-        <label>
+        <label className="appleFilter">
           <input
             type="checkbox"
             checked={transfer}
@@ -277,7 +277,15 @@ function failure(error: unknown) {
   return 'Couldn’t complete the scan. Try again later.'
 }
 
-export function AppleReview({ scan, close }: { scan: () => Promise<Audit>; close: () => void }) {
+export function AppleReview({
+  scan,
+  close,
+  playlist,
+}: {
+  scan: () => Promise<Audit>
+  close: () => void
+  playlist?: () => void
+}) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [report, setReport] = useState<Audit>()
@@ -294,22 +302,37 @@ export function AppleReview({ scan, close }: { scan: () => Promise<Audit>; close
     }
   }
   return (
-    <section className="appleReview" aria-label="Apple Music cleanup">
+    <section className="appleReview" aria-label={playlist ? 'Find duplicates' : 'Apple Music cleanup'}>
       <button className="bare" onClick={close}>
         <ArrowLeft /> Back
       </button>
-      <h2>Apple Music cleanup</h2>
+      <h2>{playlist && !report && !busy ? 'Find duplicates' : 'Apple Music cleanup'}</h2>
       {report ? (
         <Report audit={report} />
       ) : busy ? (
         <Scanning />
       ) : (
         <>
-          <p>Find duplicate songs and artist releases for compilation tracks. Nothing is added or removed.</p>
+          <p>Review repeat songs and compilation copies. Nothing gets added or removed.</p>
           {error && <p role="alert">{error}</p>}
-          <button className="primary" onClick={start}>
-            <Disc3 /> Scan Apple Music
-          </button>
+          <div className="scanChoices">
+            <button onClick={start}>
+              <Disc3 />
+              <span>
+                <strong>Scan Apple Music</strong>All saved songs and their playlists
+              </span>
+              <ChevronRight />
+            </button>
+            {playlist && (
+              <button onClick={playlist}>
+                <ListMusic />
+                <span>
+                  <strong>Check one playlist</strong>Search Spotify or Apple Music, or paste a link
+                </span>
+                <ChevronRight />
+              </button>
+            )}
+          </div>
         </>
       )}
     </section>

@@ -1,6 +1,14 @@
 'use node'
 import { randomUUID } from 'node:crypto'
-import { applePlaylists, spotifyPlaylists, createReadSession } from '../engine/readers'
+import type { Track } from '../engine/types'
+import { duplicateReview, type DuplicateReview } from '../engine/duplicateReview'
+import {
+  spotifyTracks,
+  appleTracks,
+  applePlaylists,
+  spotifyPlaylists,
+  createReadSession,
+} from '../engine/readers'
 import { ConvexError, v } from 'convex/values'
 import { z } from 'zod'
 import { action, internalAction, type ActionCtx } from './_generated/server'
@@ -247,10 +255,18 @@ const entry = v.object({
   id: v.string(),
   name: v.string(),
   sharedId: v.optional(v.string()),
+  shareUrl: v.optional(v.string()),
   count: v.optional(v.number()),
   linked: v.boolean(),
 })
-type Item = { id: string; name: string; sharedId?: string; count?: number; linked: boolean }
+type Item = {
+  id: string
+  name: string
+  sharedId?: string
+  shareUrl?: string
+  count?: number
+  linked: boolean
+}
 type Visibility = 'public' | 'private' | 'both'
 function visibility(grant: Grant, scope?: string): Visibility {
   if (!scope) return grant.public ? 'public' : 'private'
@@ -278,11 +294,12 @@ export const directory = action({
       ])
       function items(rows: typeof apple, side: 'apple' | 'spotify') {
         const linked = new Set(data.linked.map((pair) => pair[side]))
-        return rows.map(({ id, name, count, sharedId }) => ({
+        return rows.map(({ id, name, count, sharedId, shareUrl }) => ({
           id,
           name,
           count,
           sharedId,
+          shareUrl,
           linked: linked.has(id) || (!!sharedId && linked.has(sharedId)),
         }))
       }
@@ -350,5 +367,57 @@ export const preview = action({
         appleVisibility: actual.appleVisibility,
         public: actual.public,
       }
+    }),
+})
+
+// The shared tracklist and its private URL stay in the browser. Return only normalized
+// library tracks, in bounded arrays for libraries larger than Convex's array limit.
+export const library = action({
+  args: {},
+  handler: async (ctx): Promise<{ pages: Track[][]; market: string; skipped: number; degraded: number }> =>
+    readConnected(ctx, true, async ({ developer, grant, signal }) => {
+      const session = createReadSession(signal)
+      const library = await appleTracks(developer, grant.user, null, () => {}, session)
+      const pages: Track[][] = []
+      for (let i = 0; i < library.tracks.length; i += 500) pages.push(library.tracks.slice(i, i + 500))
+      return {
+        pages,
+        market: (await session.storefront) ?? '',
+        skipped: library.skipped,
+        degraded: library.degradedCatalog ?? 0,
+      }
+    }),
+})
+
+export const playlistDuplicates = action({
+  args: { side: v.union(v.literal('spotify'), v.literal('apple')), id: v.string(), name: v.string() },
+  handler: async (
+    ctx,
+    { side, id, name },
+  ): Promise<{ count: number; rows: DuplicateReview[]; skipped: number; degraded: number }> =>
+    readConnected(ctx, false, async (data) => {
+      const session = createReadSession(data.signal)
+      const { developer, grant } = data
+      const invalid = () => {
+        throw new ConvexError({ code: 'changed' })
+      }
+      async function read() {
+        if (side === 'apple') {
+          if (!/^p\.[\w-]+$/.test(id)) return invalid()
+          const playlists = await applePlaylists(developer, grant.user, session, false, true)
+          if (!playlists.some((p) => p.id === id && p.name === name)) return invalid()
+          return appleTracks(developer, grant.user, id, () => {}, session)
+        }
+        if (!/^[a-zA-Z0-9]{22}$/.test(id)) return invalid()
+        const token = await spotifyAccess(ctx, data)
+        const playlists = await spotifyPlaylists(token.access_token, session, {
+          owner: grant.owner,
+          visibility: visibility(grant, token.scope),
+        })
+        if (!playlists.some((p) => p.id === id && p.name === name)) return invalid()
+        return spotifyTracks(token.access_token, id, () => {}, session)
+      }
+      const { tracks, skipped, degradedCatalog } = await read()
+      return { count: tracks.length, rows: duplicateReview(tracks), skipped, degraded: degradedCatalog ?? 0 }
     }),
 })

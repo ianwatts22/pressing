@@ -1,12 +1,27 @@
 import { ArrowUpRight, ArrowRight, CircleUserRound, Disc3 } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { accountUrl, hasAccounts } from './accountLinks'
 import './musicHome.css'
 
-const tools = [
-  ['Compare playlists', 'See what’s missing between two playlist files.', 'new=1'],
-  ['Find duplicates', 'Check a library or playlist for repeat tracks.', 'duplicates=1'],
-  ['Share a tracklist', 'Paste a playlist or a DJ set and create a link.', 'share=1'],
-] as const
+const tools = hasAccounts
+  ? ([
+      [
+        'Sync playlists',
+        'Pair Spotify and Apple Music playlists. Preview what will change.',
+        accountUrl('sync'),
+      ],
+      [
+        'Find duplicates',
+        'Scan a playlist or your Apple Music library for repeat tracks.',
+        accountUrl('scan'),
+      ],
+      ['Share a playlist', 'Copy a public playlist link or share a DJ tracklist.', accountUrl('share')],
+    ] as const)
+  : ([
+      ['Compare playlists', 'See what’s missing between two playlist files.', '/studio?new=1'],
+      ['Find duplicates', 'Check a library or playlist for repeat tracks.', '/studio?duplicates=1'],
+      ['Share a tracklist', 'Paste a playlist or a DJ set and create a link.', '/studio?share=1'],
+    ] as const)
 
 function Artwork({ index }: { index: number }) {
   return (
@@ -58,7 +73,7 @@ export function MusicHome({
   children?: ReactNode
   onLinks?: () => void
 }) {
-  const account = (import.meta.env.VITE_ACCOUNT_ORIGIN || '') + '/account'
+  const account = accountUrl()
   return (
     <div className="musicHome">
       <div className="musicBar">
@@ -84,21 +99,30 @@ export function MusicHome({
         {children}
         {!focused && (
           <>
-            <div className="musicActions">
-              {tools.map(([label, desc, search], index) => (
-                <a key={label} href={'/studio?' + search}>
-                  <Artwork index={index} />
-                  <div>
-                    <h2>{label}</h2>
-                    <p>{desc}</p>
-                  </div>
-                  <ArrowRight size={21} />
-                </a>
-              ))}
-            </div>
+            {!profile && (
+              <div className="musicActions">
+                {tools.map(([label, desc, href], index) => (
+                  <a key={label} href={href}>
+                    <Artwork index={index} />
+                    <div>
+                      <h2>{label}</h2>
+                      <p>{desc}</p>
+                    </div>
+                    <ArrowRight size={21} />
+                  </a>
+                ))}
+              </div>
+            )}
             <div className="musicFoot">
-              <p>Files stay on your device. Only shared tracklists leave it.</p>
+              {!profile && (
+                <p>
+                  {hasAccounts
+                    ? 'Sign in with a linked account. Music connections are in private beta.'
+                    : 'Files stay on your device. Only shared tracklists leave it.'}
+                </p>
+              )}
               <div>
+                {hasAccounts && <a href="/studio?tracklist=1">DJ tracklist</a>}
                 <a href="/studio?demo=playlist">
                   Try the demo <ArrowUpRight size={15} />
                 </a>

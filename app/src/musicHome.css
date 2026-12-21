@@ -92,8 +92,9 @@
   margin: 0;
 }
 .musicHome .musicFoot div {
-  margin-top: 24px;
-  gap: 24px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 4px 18px;
 }
 .musicHome .musicFoot a,
 .musicHome .musicFoot button {
