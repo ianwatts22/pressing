@@ -2,7 +2,9 @@ import { useState, useEffect, useMemo } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronDown, Disc3, Search, ListMusic, ChevronRight } from 'lucide-react'
 import { ConvexError } from 'convex/values'
 import type { FunctionReturnType } from 'convex/server'
-import type { api } from '../convex/_generated/api'
+import { useQuery } from 'convex/react'
+import { AppleBatch } from './AppleBatch'
+import { api } from '../convex/_generated/api'
 import { choice, choices, type Choice } from './duplicateChoice'
 import type { Advice } from '../engine/duplicateReview'
 import './appleReview.css'
@@ -157,7 +159,7 @@ function Coverage({ audit }: { audit: Audit }) {
           </li>
         ))}
       </ul>
-      <p>Leave the originals in place. Missing entries can hide playlist positions.</p>
+      <p>Some entries lack track details. Only independently verified replacements qualify for cleanup.</p>
     </details>
   )
 }
@@ -166,7 +168,7 @@ function PlaylistImpact({ audit }: { audit: Audit }) {
   const plan = audit.recovery
   if (!plan?.slots)
     return plan?.blocked ? (
-      <p className="appleHold">Playlist impact couldn’t be verified. Keep the originals.</p>
+      <p className="appleHold">Couldn’t map every playlist position across all results.</p>
     ) : null
   return (
     <details className="appleCoverage appleImpact">
@@ -175,10 +177,10 @@ function PlaylistImpact({ audit }: { audit: Audit }) {
         {plan.playlists.length} {plan.playlists.length === 1 ? 'playlist' : 'playlists'}
       </summary>
       <p>
-        Across both tabs, each position counts once. The preview keeps the original order and repeats. Apple’s
-        web API can’t replace tracks in place.
+        This includes suggestions outside the cleanup plan. Each position counts once across both tabs.
+        Replacements go to the end of playlists.
       </p>
-      {plan.blocked && <p className="appleHold">Incomplete plan. Keep the original playlists.</p>}
+      {plan.blocked && <p className="appleHold">Some positions couldn’t be confirmed.</p>}
       <ul>
         {[...plan.playlists]
           .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
@@ -316,7 +318,7 @@ function Report({ audit }: { audit: Audit }) {
   return (
     <>
       <p role="status">
-        {audit.library.toLocaleString()} songs · {audit.playlists.toLocaleString()} playlists · Read only
+        Scan results · {audit.library.toLocaleString()} songs · {audit.playlists.toLocaleString()} playlists
       </p>
       <PlaylistImpact audit={audit} />
       <Coverage audit={audit} />
@@ -388,6 +390,10 @@ export function AppleReview({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [report, setReport] = useState<Audit>()
+  const batch = useQuery(api.users.cleanupStatus, {})
+  useEffect(() => {
+    if (batch && batch.phase !== 'preview') setReport(undefined)
+  }, [batch?.phase])
   async function start() {
     if (busy) return
     setBusy(true)
@@ -405,14 +411,30 @@ export function AppleReview({
       <button className="bare" onClick={close}>
         <ArrowLeft /> Back
       </button>
-      <h2>{playlist && !report && !busy ? 'Find duplicates' : 'Apple Music cleanup'}</h2>
-      {report ? (
-        <Report audit={report} />
-      ) : busy ? (
+      <h2>{playlist && !report && !busy && !batch ? 'Find duplicates' : 'Apple Music cleanup'}</h2>
+      {busy ? (
         <Scanning />
+      ) : batch === undefined ? (
+        <p role="status">Checking for a cleanup plan…</p>
+      ) : batch || report ? (
+        <>
+          {batch && <AppleBatch key={batch.ticket} batch={batch} onDismiss={() => setReport(undefined)} />}
+          {playlist && batch && !report && batch.phase !== 'preparing' && batch.phase !== 'checking' && (
+            <button className="bare" onClick={playlist}>
+              <ListMusic />
+              Check one playlist
+            </button>
+          )}
+          {report && (!batch || batch.phase === 'preview') && (
+            <>
+              {!batch && report.batchReason && <p className="appleHold">{report.batchReason}</p>}
+              <Report audit={report} />
+            </>
+          )}
+        </>
       ) : (
         <>
-          <p>Find the best copy of each song. Nothing gets added or removed.</p>
+          <p>Compare versions and preview a cleanup. Scans are read only.</p>
           {error && <p role="alert">{error}</p>}
           <div className="scanChoices">
             <button onClick={start}>

@@ -232,3 +232,78 @@
   padding: 7px 4px;
   font-variant-numeric: tabular-nums;
 }
+
+.appleReview .appleBatch {
+  background: #fffef9;
+  padding: clamp(15px, 4vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 18px 0;
+}
+.appleBatch h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+}
+.appleBatch h3 svg {
+  color: var(--green);
+}
+.appleBatch ol {
+  font-size: 15px;
+  padding-left: 20px;
+}
+.appleBatch ol li {
+  margin: 10px 0;
+}
+.appleBatch kbd {
+  display: inline-block;
+  background: #f8f6ee;
+  border: 1px solid var(--line);
+  padding: 0 5px;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 5px;
+}
+.appleReview .batchCopies {
+  font-size: 14px;
+  border-block: 1px solid var(--line);
+  margin: 12px 0;
+}
+.appleReview .batchCopies summary {
+  cursor: pointer;
+  font-weight: 610;
+  color: var(--green);
+  padding: 12px 0;
+}
+.appleReview .batchCopies ul {
+  list-style: none;
+  padding: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.appleReview .batchCopies li {
+  margin-bottom: 12px;
+}
+.batchCopies li span {
+  display: block;
+  color: var(--gray);
+}
+.batchCopies li span:last-child {
+  color: var(--green);
+}
+.appleBatch .batchActions {
+  display: flex;
+  gap: 4px 12px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.appleReview .batchActions .primary {
+  margin: 0;
+}
+.appleReview .batchActions .bare {
+  color: var(--gray);
+}

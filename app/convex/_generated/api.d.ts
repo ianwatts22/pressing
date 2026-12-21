@@ -12,6 +12,7 @@ import type * as adjudicate from '../adjudicate.js'
 import type * as audd from '../audd.js'
 import type * as catalog from '../catalog.js'
 import type * as catalogData from '../catalogData.js'
+import type * as cleanupData from '../cleanupData.js'
 import type * as crons from '../crons.js'
 import type * as daily from '../daily.js'
 import type * as dialData from '../dialData.js'
@@ -38,6 +39,7 @@ declare const fullApi: ApiFromModules<{
   audd: typeof audd
   catalog: typeof catalog
   catalogData: typeof catalogData
+  cleanupData: typeof cleanupData
   crons: typeof crons
   daily: typeof daily
   dialData: typeof dialData

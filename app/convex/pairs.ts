@@ -1,4 +1,5 @@
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
+import { protectedByCleanup } from './cleanupData'
 import { internalMutation, internalQuery, type MutationCtx } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
@@ -103,6 +104,7 @@ export async function enrollPair(
   ctx: MutationCtx,
   args: Pick<Pair, 'apple' | 'spotify' | 'grant' | 'anchor' | 'cadence' | 'parent' | 'manager' | 'label'>,
 ) {
+  if (await protectedByCleanup(ctx, args.apple)) throw new ConvexError({ code: 'busy' })
   if (((await ctx.db.query('browserWrite').unique())?.until ?? 0) > Date.now())
     throw Error('Write in progress')
   if ((await ctx.db.query('playlistPairs').take(100)).length >= 100)

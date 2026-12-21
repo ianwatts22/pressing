@@ -1,3 +1,5 @@
+import { confirmsEdition, type Inventory } from './cleanupBatch'
+import type { AppleInventory } from './readers'
 import { alternateEditions, currentCredit } from './compilationSearch'
 import { playlistRecovery, type RecoveryProposal } from './playlistRecovery'
 import { cleanupImpact, editionDuplicates, type PlaylistSnapshot } from './consolidate'
@@ -167,9 +169,11 @@ export async function auditApple(
   signal: AbortSignal,
   detailLimit = 0,
   related?: (tracks: Track[]) => Promise<Map<string, string[]>>,
+  inspect?: (inventory: Inventory, proposals: RecoveryProposal[]) => Promise<void>,
 ) {
   const deadline = Date.now() + 410000
-  const session = createReadSession(signal)
+  const inventory: AppleInventory | undefined = inspect ? { rows: new Map(), writable: new Set() } : undefined
+  const session = createReadSession(signal, inventory)
   const names = await applePlaylists(developer, user, session, true)
   const matches = names.filter(
     (t) => t.name.trim().toLowerCase() === (transferName ?? 'liked (transfer)').trim().toLowerCase(),
@@ -290,6 +294,32 @@ export async function auditApple(
       target,
       kind: target.library ? (row.target ? 'strict' : 'suggested') : 'catalog',
     })
+  }
+  if (
+    inspect &&
+    inventory &&
+    !countMismatches &&
+    !library.degradedCatalog &&
+    !lists.some((l) => l.degradedCatalog)
+  ) {
+    const strict = proposals.filter(
+      (p) =>
+        p.kind === 'strict' ||
+        (p.kind === 'catalog' && rows.some((r) => r.source === p.source && r.target === p.target)),
+    )
+    const verified: RecoveryProposal[] = []
+    for (const p of strict) {
+      if (protectedIds.has(p.source.id) || protectedIds.has(p.target.id)) continue
+      const target = p.target.library ? await session.catalog.get(p.target.id) : p.target
+      if (
+        target &&
+        !isCompilation(target) &&
+        confirmsEdition(p.source, await session.catalog.get(p.source.id)) &&
+        confirmsEdition(p.target, target)
+      )
+        verified.push(p)
+    }
+    await inspect({ ...inventory, names }, verified)
   }
   const coverage = complete && !lists.some((p) => p.skipped || p.degradedCatalog)
   const recovery = playlistRecovery(current, lists, proposals, coverage)

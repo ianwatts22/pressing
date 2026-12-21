@@ -1,3 +1,4 @@
+import { protectedByCleanup } from './cleanupData'
 import type { Doc } from './_generated/dataModel'
 import type { Infer } from 'convex/values'
 import { coverage, reconcile, plan, syncRun } from './dialData'
@@ -106,6 +107,7 @@ export const connect = internalMutation({
   returns: v.boolean(),
   handler: async (ctx, data) => {
     if (((await reservation(ctx))?.until ?? 0) > Date.now()) return false
+    if (await protectedByCleanup(ctx, data.source)) return false
     if (
       await ctx.db
         .query('playlistPairs')
