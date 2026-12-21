@@ -1,3 +1,4 @@
+import { disconnectedTools } from './maintenanceData'
 import { ConvexError, v } from 'convex/values'
 import { protectedByCleanup } from './cleanupData'
 import { internalMutation, internalQuery, type MutationCtx } from './_generated/server'
@@ -205,6 +206,10 @@ export const control = internalMutation({
           .first()
       )
         return false
+      if (row.manager && !row.parent) {
+        const viewer = await ctx.db.get(row.manager)
+        if (viewer?.syncs?.pair === id) await ctx.db.patch(viewer._id, disconnectedTools)
+      }
       await ctx.db.delete(id)
       return true
     }

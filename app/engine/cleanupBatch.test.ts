@@ -349,3 +349,25 @@ it('holds deluxe editions even when Apple marks them as compilations', async () 
     { reason: 'Would replace a deluxe edition with a standard album', count: 1 },
   ])
 })
+
+it('returns a usable preview even when metadata would exceed the encrypted plan budget', async () => {
+  const proposals = Array.from({ length: 100 }, (_, i) => {
+    const p = pair(i)
+    p.source.album = '響'.repeat(500)
+    return { ...p, fromArt: 'a'.repeat(1024), toArt: 'b'.repeat(1024) }
+  })
+  const review = {
+    reasons: new Map(proposals.map((p) => [p.source.isrc, 'Unverified'])),
+    synced: new Set<string>(),
+  }
+  const inv = inventory(
+    [],
+    [],
+    proposals.flatMap((p) => [p.source, p.target]),
+  )
+  const batch = (await proposeBatch(inv, proposals, name, review))!
+  expect(breakdown(review, batch).eligible).toBe(100)
+  expect(batch.items.length).toBeGreaterThan(0)
+  expect(batch.items.length).toBeLessThan(100)
+  expect(new TextEncoder().encode(JSON.stringify(batch)).length).toBeLessThanOrEqual(350000)
+})

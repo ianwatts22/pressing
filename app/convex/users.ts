@@ -1,4 +1,4 @@
-import { record, recordScan, scanCounts } from './maintenanceData'
+import { disconnectedTools, record, recordScan, scanCounts } from './maintenanceData'
 import { linkedDuringCleanup, storedCleanup, batchView } from './cleanupData'
 import { internal } from './_generated/api'
 import { enrollPair, release } from './pairs'
@@ -126,6 +126,7 @@ export const linkPersonalSyncs = internalMutation({
     )
       throw Error('Different syncs already linked')
     await ctx.db.patch(viewer._id, {
+      ...(viewer.syncs && viewer.syncs.pair !== args.pair ? disconnectedTools : {}),
       syncs: { daily: daily._id, pair: args.pair, pairName: args.pairName.trim() },
     })
     return summary(ctx, token)
@@ -154,19 +155,10 @@ export const setConnectedTools = internalMutation({
       if (root.until > Date.now()) throw Error('Sync running')
       await ctx.db.patch(pair, { manager: viewer._id })
     }
-    await ctx.db.patch(viewer._id, {
-      connectedTools: enabled,
-      proposal: undefined,
-      ...(!enabled
-        ? {
-            cleanup: undefined,
-            nextAudit: undefined,
-            auditUntil: undefined,
-            cleanupHistory: undefined,
-            findings: undefined,
-          }
-        : {}),
-    })
+    await ctx.db.patch(
+      viewer._id,
+      enabled ? { connectedTools: true, proposal: undefined } : disconnectedTools,
+    )
     return enabled
   },
 })

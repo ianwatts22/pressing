@@ -8,7 +8,7 @@ type Audit = Pick<
   Awaited<ReturnType<typeof auditApple>>,
   'recordingGroups' | 'compilationEntries' | 'skipped' | 'degraded'
 > & {
-  duplicateExamples: { keepId: string; other: { id: string }[] }[]
+  duplicateExamples: { recordingCode: string }[]
   details: { fromId: string }[]
 }
 export function scanSummary(pair: string, audit: Audit): Infer<typeof scanCounts> {
@@ -18,9 +18,9 @@ export function scanSummary(pair: string, audit: Audit): Infer<typeof scanCounts
     duplicates === audit.duplicateExamples.length &&
     compilations === audit.details.length &&
     duplicates + compilations <= 2000
-  const key = (ids: string[]) =>
+  const key = (id: string) =>
     createHash('sha256')
-      .update(JSON.stringify([pair, ...ids.sort()]))
+      .update(JSON.stringify([pair, id]))
       .digest('base64url')
       .slice(0, 22)
   return {
@@ -29,8 +29,8 @@ export function scanSummary(pair: string, audit: Audit): Infer<typeof scanCounts
     partial: !!audit.skipped || !complete,
     keys: complete
       ? {
-          duplicates: audit.duplicateExamples.map((t) => key([t.keepId, ...t.other.map((s) => s.id)])),
-          compilations: audit.details.map((t) => key([t.fromId])),
+          duplicates: audit.duplicateExamples.map((t) => 'r:' + key(t.recordingCode)),
+          compilations: audit.details.map((t) => key(t.fromId)),
         }
       : undefined,
   }

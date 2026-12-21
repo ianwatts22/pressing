@@ -12,7 +12,7 @@ import './appleReview.css'
 
 type Audit = FunctionReturnType<typeof api.pairRunner.scan>
 type Copy = Audit['duplicateExamples'][number]['other'][number]
-type Match = Audit['duplicateExamples'][number] & {
+type Match = Omit<Audit['duplicateExamples'][number], 'recordingCode'> & {
   advice?: Advice
   reason?: string
   transfer?: boolean

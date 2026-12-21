@@ -59,14 +59,14 @@ async function setup() {
   await connect(true)
   const status = () => viewer.query(api.maintenance.status, {})
   const enable = (enabled: boolean) => viewer.mutation(api.maintenance.configure, { enabled })
-  const scan = async (id: string) => {
+  const scan = async (id: string, skipped = 0) => {
     const lease = await viewer.mutation(internal.users.beginRead, { scan: true, planning: true })
     const summary = scanSummary(pair, {
       recordingGroups: 1,
       compilationEntries: 1,
-      skipped: 0,
+      skipped,
       degraded: 0,
-      duplicateExamples: [{ keepId: '111', other: [{ id }] }],
+      duplicateExamples: [{ recordingCode: id }],
       details: [{ fromId: '123' }],
     })
     await viewer.mutation(internal.users.checkpointCleanup, {
@@ -151,4 +151,26 @@ it('persists the provider retry deadline and records one failure without replaci
   expect(state?.next).toBeGreaterThanOrEqual(before + 90000000)
   expect((await t.run((ctx) => ctx.db.get(user)))?.appleRetryAt).toBeGreaterThanOrEqual(before + 90000000)
   expect(read).toHaveBeenCalledTimes(1)
+})
+
+it('clears consent and findings when the private launcher disconnects a root', async () => {
+  const { t, user, pair, scan, enable } = await setup()
+  await scan('AAA')
+  await enable(true)
+  expect(await t.mutation(internal.pairs.control, { id: pair, command: 'disconnect' })).toBe(true)
+  const owner = await t.run((ctx) => ctx.db.get(user))
+  expect(owner?.connectedTools).toBe(false)
+  expect(owner?.nextAudit).toBeUndefined()
+  expect(owner?.findings).toBeUndefined()
+  expect(owner?.cleanupHistory).toBeUndefined()
+})
+it('reports new findings on partial reads without forgetting temporarily missing recordings', async () => {
+  const { scan, status } = await setup()
+  await scan('AAA')
+  vi.setSystemTime(Date.now() + 31000)
+  await scan('BBB', 1)
+  expect((await status())?.history[0]).toMatchObject({ newDuplicates: 1, partial: true })
+  vi.setSystemTime(Date.now() + 31000)
+  await scan('AAA')
+  expect((await status())?.history[0]).toMatchObject({ newDuplicates: 0, partial: false })
 })

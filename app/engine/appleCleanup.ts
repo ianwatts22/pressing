@@ -384,6 +384,7 @@ export async function auditApple(
               artist: keep.artist,
               title: keep.title,
               keep: keep.album,
+              recordingCode: code(keep),
               keepId,
               other: group
                 .filter((t) => t.id !== keepId)

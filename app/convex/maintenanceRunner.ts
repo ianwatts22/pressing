@@ -1,4 +1,5 @@
 'use node'
+import { code } from '../engine/matcher'
 import { v } from 'convex/values'
 import { internal } from './_generated/api'
 import { internalAction } from './_generated/server'
@@ -33,10 +34,7 @@ export const check = internalAction({
         compilationEntries: entries.length,
         skipped: library.skipped,
         degraded: library.degradedCatalog ?? 0,
-        duplicateExamples: duplicates.map(({ group, keepId }) => ({
-          keepId,
-          other: group.filter((t) => t.id !== keepId),
-        })),
+        duplicateExamples: duplicates.map(({ group }) => ({ recordingCode: code(group[0]!) })),
         details: entries.map((t) => ({ fromId: t.source.id })),
       })
     } catch (e) {

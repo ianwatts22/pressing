@@ -140,10 +140,39 @@ export function breakdown(inspect: Inspection, batch: Batch | null): GroupReport
   }
 }
 type Place = { id: string; name: string; sharedId?: string; index: number; existing?: number }
+function indexPositions(inv: Inventory, proposals: VerifiedPair[]) {
+  const wanted = new Set<string>()
+  for (const { source, target } of proposals) {
+    for (const t of [source, target]) {
+      wanted.add('id:' + t.id)
+      if (t.libraryId) wanted.add('ref:' + t.libraryId)
+    }
+  }
+  const lists = new Map<string, Map<string, number[]>>()
+  for (const [list, rows] of inv.rows) {
+    const index = new Map<string, number[]>()
+    lists.set(list, index)
+    rows.forEach((slot, i) => {
+      for (const key of ['id:' + slot.id, 'ref:' + slot.ref]) {
+        if (!wanted.has(key)) continue
+        const found = index.get(key)
+        if (found) found.push(i)
+        else index.set(key, [i])
+      }
+    })
+  }
+  return (list: string, track: Track) => {
+    const index = lists.get(list)!
+    const catalog = index.get('id:' + track.id) ?? []
+    const refs = track.libraryId && index.get('ref:' + track.libraryId)
+    return refs ? [...new Set([...catalog, ...refs])] : catalog
+  }
+}
 function locations(
   inv: Inventory,
   { source, target }: Pair,
   sources: Map<string, number>,
+  positions: ReturnType<typeof indexPositions>,
   review?: Inspection,
 ): string | Place[] {
   if (!source.libraryId || (target.library && !target.libraryId)) return 'Missing Apple library ID'
@@ -156,8 +185,8 @@ function locations(
     return 'Would replace a deluxe edition with a standard album'
   if (sources.get(source.id) !== 1 || sources.has(target.id)) return 'Conflicting replacement choices'
   const saved = inv.rows.get('')!
-  const from = saved.filter((s) => hit(source, s))
-  const to = saved.filter((s) => hit(target, s))
+  const from = positions('', source).map((i) => saved[i]!)
+  const to = positions('', target).map((i) => saved[i]!)
   if (
     from.length !== 1 ||
     !sameItem(source, from[0]!) ||
@@ -168,16 +197,17 @@ function locations(
   const places: Place[] = []
   for (const { id, name, sharedId } of inv.names) {
     const slots = inv.rows.get(id)!
-    const index = slots.findIndex((s) => hit(source, s))
-    if (index < 0) continue
+    const found = positions(id, source)
+    if (!found.length) continue
+    const index = found[0]!
     if (review?.synced.has(id) || (sharedId && review?.synced.has(sharedId))) return 'In an active sync'
     if (!inv.writable.has(id) || !/^p\.[a-zA-Z0-9_-]+$/.test(id))
       return name === 'Favorite Songs' ? 'In Favorite Songs' : 'Public, shared or read-only playlist'
     if (/^delete these\b/i.test(name.trim())) return 'In a previous cleanup playlist'
     if (!sameItem(source, slots[index]!)) return 'Playlist and library copies disagree'
-    const existing = slots.findIndex((s) => hit(target, s))
-    if (slots.some((s, i) => (i !== index && hit(source, s)) || (i !== existing && hit(target, s))))
-      return 'Same edition repeated in a playlist'
+    const present = positions(id, target)
+    const existing = present[0] ?? -1
+    if (found.length > 1 || present.length > 1) return 'Same edition repeated in a playlist'
     if (existing >= 0 && (!review || !target.library || !sameItem(target, slots[existing]!)))
       return 'Existing playlist copy could not be verified'
     places.push({ id, name, sharedId, index, existing: existing >= 0 ? existing : undefined })
@@ -200,10 +230,11 @@ export async function proposeBatch(
   const sources = new Map<string, number>()
   for (const { source } of proposals) sources.set(source.id, (sources.get(source.id) ?? 0) + 1)
   const affected = new Map<string, Affected>()
+  const positions = indexPositions(inv, proposals)
   const candidates = proposals
     .flatMap((p) => {
       if (p.kind === 'suggested') return []
-      const places = locations(inv, p, sources, review)
+      const places = locations(inv, p, sources, positions, review)
       const k = code(p.source)
       if (typeof places === 'string') {
         if (review?.reasons.get(k)) review.reasons.set(k, places)
@@ -245,7 +276,14 @@ export async function proposeBatch(
   }
   batch.affected = [...affected.values()]
   batch.shared = batch.affected.flatMap((l) => (l.sharedId ? [l.sharedId] : []))
-  return batch.items.length ? batch : null
+  if (!batch.items.length) return null
+  // Leave room for base64, encryption headers and checkpoints under the 500k sealed-plan cap.
+  let result = batch
+  while (new TextEncoder().encode(JSON.stringify(result)).length > 350000) {
+    if (result.items.length === 1) return null
+    result = withItems(result, result.items.slice(0, Math.ceil(result.items.length / 2)))
+  }
+  return result
 }
 export function selectBatch(batch: Batch, selection?: number[]) {
   if (!selection) {
@@ -261,7 +299,12 @@ export function selectBatch(batch: Batch, selection?: number[]) {
       selection.length === picked.size &&
       selection.every((i) => Number.isSafeInteger(i) && i >= 0 && i < batch.items.length),
   )
-  const items = batch.items.filter((_, i) => picked.has(i))
+  return withItems(
+    batch,
+    batch.items.filter((_, i) => picked.has(i)),
+  )
+}
+function withItems(batch: Batch, items: Pair[]) {
   const keys = new Set(items.map((i) => i.source.id))
   const affected = batch.affected
     .map((l) => ({ ...l, slots: l.slots.filter((s) => keys.has(s.key)) }))
