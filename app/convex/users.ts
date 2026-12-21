@@ -1,3 +1,4 @@
+import { record, recordScan, scanCounts } from './maintenanceData'
 import { linkedDuringCleanup, storedCleanup, batchView } from './cleanupData'
 import { internal } from './_generated/api'
 import { enrollPair, release } from './pairs'
@@ -156,12 +157,20 @@ export const setConnectedTools = internalMutation({
     await ctx.db.patch(viewer._id, {
       connectedTools: enabled,
       proposal: undefined,
-      ...(!enabled ? { cleanup: undefined } : {}),
+      ...(!enabled
+        ? {
+            cleanup: undefined,
+            nextAudit: undefined,
+            auditUntil: undefined,
+            cleanupHistory: undefined,
+            findings: undefined,
+          }
+        : {}),
     })
     return enabled
   },
 })
-async function access(ctx: QueryCtx) {
+export async function access(ctx: QueryCtx) {
   const identity = await ctx.auth.getUserIdentity()
   const viewer = identity && (await account(ctx, identity.tokenIdentifier))
   if (!viewer?.connectedTools || !viewer.syncs) return null
@@ -373,16 +382,25 @@ export const expireCleanup = internalMutation({
 })
 
 export const checkpointCleanup = internalMutation({
-  args: { ...lease, grant: v.string(), initial: v.boolean(), value: v.union(storedCleanup, v.null()) },
+  args: {
+    ...lease,
+    grant: v.string(),
+    initial: v.boolean(),
+    summary: v.optional(scanCounts),
+    value: v.union(storedCleanup, v.null()),
+  },
   returns: v.null(),
-  handler: async (ctx, { id, until, grant, initial, value }) => {
+  handler: async (ctx, { id, until, grant, initial, summary, value }) => {
     const { root, viewer } = await authorized(ctx)
     const prior = viewer.cleanup
     if (root._id !== id || root.reservedUntil !== until || until <= Date.now() || root.grant !== grant)
       throw new ConvexError({ code: 'denied' })
     if (!initial && (!prior || prior.purgeAt <= Date.now() || prior.view.ticket !== value?.view.ticket))
       throw new ConvexError({ code: 'changed' })
-    if (value && (value.box.length > 500000 || value.view.items.length > 25))
+    if (
+      value &&
+      (value.box.length > 500000 || value.view.items.length > (value.view.phase === 'preview' ? 100 : 25))
+    )
       throw new ConvexError({ code: 'size' })
     if (value && (prior?.view.ticket !== value.view.ticket || prior.purgeAt !== value.purgeAt))
       await ctx.scheduler.runAt(value.purgeAt, internal.users.expireCleanup, {
@@ -393,7 +411,26 @@ export const checkpointCleanup = internalMutation({
     if (value?.protectedLists && !['preview', 'paused', 'blocked', 'done'].includes(value.view.phase)) {
       if (await linkedDuringCleanup(ctx, value.protectedLists)) throw new ConvexError({ code: 'linked' })
     }
+    const phase = value?.view.phase
+    const history =
+      initial && summary
+        ? recordScan(viewer, 'scan', summary, value?.view.items.length ?? 0)
+        : !initial &&
+            value &&
+            phase &&
+            phase !== prior?.view.phase &&
+            phase !== 'preview' &&
+            phase !== 'checking' &&
+            phase !== 'preparing'
+          ? record(viewer, {
+              at: Date.now(),
+              kind: phase,
+              items: value.view.items.length,
+              remaining: value.view.remaining,
+            })
+          : {}
     await ctx.db.patch(viewer._id, {
+      ...history,
       cleanup: value ?? undefined,
       ...(value?.retryAt ? { appleRetryAt: Math.max(viewer.appleRetryAt ?? 0, value.retryAt) } : {}),
     })

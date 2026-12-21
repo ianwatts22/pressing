@@ -463,6 +463,22 @@ export async function getMarket(headers: HeadersInit, session: ReadSession) {
   return market
 }
 
+// Keep artwork out of exported tracks and shared sync payloads.
+const artwork = new WeakMap<Track, string>()
+export function catalogArt(track: Track | undefined) {
+  return track && artwork.get(track)
+}
+export function thumbnail(raw: unknown) {
+  if (typeof raw !== 'string' || raw.length > 1024 || !/^https:\/\/[a-zA-Z0-9.-]+\.mzstatic\.com\//.test(raw))
+    return
+  const url = raw
+    .replaceAll('{w}', '160')
+    .replaceAll('{h}', '160')
+    .replaceAll('{f}', 'jpg')
+    .replaceAll('{c}', 'bb')
+  if (/[{}]/.test(url)) return
+  return url
+}
 function catalogTrack(entry: unknown) {
   const song = object(entry)
   const track = song.type === 'songs' ? normalize(song) : undefined
@@ -473,6 +489,8 @@ function catalogTrack(entry: unknown) {
   if (typeof album.artistName === 'string') track.albumArtist = album.artistName
   if (typeof album.isSingle === 'boolean') track.isSingle = album.isSingle
   const attrs = object(song.attributes)
+  const art = thumbnail(object(attrs.artwork).url) ?? thumbnail(object(album.artwork).url)
+  if (art) artwork.set(track, art)
   if (track.barcode) track.barcodeSlot = discSlot(attrs.discNumber, attrs.trackNumber)
   const slot = releaseSlot(album.releaseDate, attrs.discNumber, attrs.trackNumber)
   if (slot) track.releaseSlot = slot

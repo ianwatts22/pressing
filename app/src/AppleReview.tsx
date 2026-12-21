@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight, ChevronDown, Disc3, Search, ListMusic, Chevron
 import { ConvexError } from 'convex/values'
 import type { FunctionReturnType } from 'convex/server'
 import { useQuery } from 'convex/react'
+import { AppleMaintenance } from './AppleMaintenance'
 import { AppleBatch } from './AppleBatch'
 import { api } from '../convex/_generated/api'
 import { choice, choices, type Choice } from './duplicateChoice'
@@ -135,6 +136,46 @@ function Result({ row, compilation }: { row: Match; compilation: boolean }) {
           </div>
         ))}
       </div>
+    </details>
+  )
+}
+
+function Breakdown({ result }: { result: Audit['coverageBreakdown'] }) {
+  if (!result || !(result.groups || result.catalog)) return null
+  const { groups, eligible, planned, excluded, catalog } = result
+  return (
+    <details className="appleCoverage appleImpact batchBreakdown">
+      <summary>
+        {eligible} of {groups} duplicate groups qualify
+      </summary>
+      <ul>
+        <li>
+          <span>Available to select</span> <strong>{planned}</strong>
+        </li>
+        {eligible > planned && (
+          <li>
+            <span>Eligible for a later batch</span> <strong>{eligible - planned}</strong>
+          </li>
+        )}
+        {excluded.map(({ reason, count }) => (
+          <li key={reason}>
+            <span>{reason}</span>
+            <strong>{count}</strong>
+          </li>
+        ))}
+      </ul>
+      {!!result.overlaps && (
+        <p>
+          {result.overlaps} {result.overlaps === 1 ? 'group includes' : 'groups include'} both copies in a
+          playlist. These start unchecked because removing a copy shortens that playlist.
+        </p>
+      )}
+      {catalog > 0 && (
+        <p>
+          The plan also includes {catalog} {catalog === 1 ? 'replacement' : 'replacements'} from the Apple
+          Music catalog.
+        </p>
+      )}
     </details>
   )
 }
@@ -418,7 +459,20 @@ export function AppleReview({
         <p role="status">Checking for a cleanup plan…</p>
       ) : batch || report ? (
         <>
-          {batch && <AppleBatch key={batch.ticket} batch={batch} onDismiss={() => setReport(undefined)} />}
+          {error && <p role="alert">{error}</p>}
+          {batch ? (
+            <AppleBatch
+              key={batch.ticket}
+              batch={batch}
+              rescan={start}
+              onDismiss={() => setReport(undefined)}
+            >
+              <Breakdown result={batch.coverageBreakdown ?? report?.coverageBreakdown} />
+            </AppleBatch>
+          ) : (
+            <Breakdown result={report?.coverageBreakdown} />
+          )}
+          <AppleMaintenance />
           {playlist && batch && !report && batch.phase !== 'preparing' && batch.phase !== 'checking' && (
             <button className="bare" onClick={playlist}>
               <ListMusic />
@@ -454,6 +508,7 @@ export function AppleReview({
               </button>
             )}
           </div>
+          <AppleMaintenance />
         </>
       )}
     </section>

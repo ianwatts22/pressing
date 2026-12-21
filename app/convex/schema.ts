@@ -1,3 +1,4 @@
+import { maintenanceFields } from './maintenanceData'
 import { storedCleanup } from './cleanupData'
 import { coverage, plan, syncRun } from './dialData'
 import { defineSchema, defineTable } from 'convex/server'
@@ -8,6 +9,7 @@ export const mode = v.union(v.literal('snapshot'), v.literal('sync'))
 
 export default defineSchema({
   users: defineTable({
+    ...maintenanceFields,
     tokenIdentifier: v.string(),
     cleanup: v.optional(storedCleanup),
     connectedTools: v.optional(v.boolean()),
@@ -30,6 +32,7 @@ export default defineSchema({
       v.object({ daily: v.id('dailySync'), pair: v.id('playlistPairs'), pairName: v.string() }),
     ),
   })
+    .index('by_nextAudit', ['nextAudit'])
     .index('by_token', ['tokenIdentifier'])
     .index('by_cleanup', ['cleanup.purgeAt']),
   djSets: defineTable({

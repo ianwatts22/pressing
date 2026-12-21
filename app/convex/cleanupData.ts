@@ -1,6 +1,17 @@
 import type { QueryCtx } from './_generated/server'
 import { v } from 'convex/values'
 export const batchView = v.object({
+  coverageBreakdown: v.optional(
+    v.object({
+      groups: v.number(),
+      eligible: v.number(),
+      planned: v.number(),
+      baseline: v.number(),
+      overlaps: v.number(),
+      catalog: v.number(),
+      excluded: v.array(v.object({ reason: v.string(), count: v.number() })),
+    }),
+  ),
   ticket: v.string(),
   phase: v.union(
     v.literal('preview'),
@@ -26,6 +37,11 @@ export const batchView = v.object({
       to: v.string(),
       positions: v.number(),
       saved: v.boolean(),
+      fromArt: v.optional(v.string()),
+      toArt: v.optional(v.string()),
+      reason: v.optional(v.string()),
+      lists: v.optional(v.array(v.string())),
+      overlaps: v.optional(v.array(v.string())),
     }),
   ),
 })

@@ -1,3 +1,4 @@
+import { albumFamily, editionName } from './editions'
 import { code, identity, isCompilation, words } from './matcher'
 import { differentMix, reviewableRecording } from './duplicateReview'
 import type { AppleInventory, AppleSlot, Playlist } from './readers'
@@ -5,18 +6,37 @@ import type { RecoveryProposal } from './playlistRecovery'
 import type { Track } from './types'
 
 export type BatchView = {
+  coverageBreakdown?: GroupReport
   ticket: string
   phase: 'preview' | 'preparing' | 'paused' | 'ready' | 'checking' | 'partial' | 'done' | 'blocked'
   expires: number
-  items: { artist: string; title: string; from: string; to: string; positions: number; saved: boolean }[]
+  items: {
+    artist: string
+    title: string
+    from: string
+    to: string
+    positions: number
+    saved: boolean
+    fromArt?: string
+    toArt?: string
+    reason?: string
+    lists?: string[]
+    overlaps?: string[]
+  }[]
   playlistCount: number
   additions: number
   remaining: number
   reason: string
   name: string
 }
-type Pair = { source: Track; target: Track }
-type Affected = { id: string; name: string; digest: string; slots: { index: number; key: string }[] }
+type Pair = { source: Track; target: Track; fromArt?: string; toArt?: string }
+type Affected = {
+  id: string
+  name: string
+  sharedId?: string
+  digest: string
+  slots: { index: number; key: string; existing?: number }[]
+}
 export type Batch = {
   name: string
   items: Pair[]
@@ -88,92 +108,201 @@ async function digest(keys: string[]) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(keys)))
   return Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, '0')).join('')
 }
-export async function proposeBatch(inv: Inventory, proposals: RecoveryProposal[], name: string) {
-  if (!coverage(inv)) return null
+export type GroupReport = {
+  groups: number
+  eligible: number
+  planned: number
+  baseline: number
+  overlaps: number
+  catalog: number
+  excluded: { reason: string; count: number }[]
+}
+export type Inspection = { reasons: Map<string, string>; synced: Set<string> }
+export function breakdown(inspect: Inspection, batch: Batch | null): GroupReport {
+  const counts = new Map<string, number>()
+  let eligible = 0
+  for (const reason of inspect.reasons.values()) {
+    if (reason === '') eligible++
+    else counts.set(reason, (counts.get(reason) ?? 0) + 1)
+  }
+  const planned = batch?.items.filter((i) => inspect.reasons.has(code(i.source))) ?? []
+  const overlaps = planned.filter((i) =>
+    batch!.affected.some((l) => l.slots.some((s) => s.key === i.source.id && s.existing !== undefined)),
+  ).length
+  return {
+    groups: inspect.reasons.size,
+    eligible,
+    planned: planned.length,
+    overlaps,
+    baseline: planned.length - overlaps,
+    catalog: (batch?.items.length ?? 0) - planned.length,
+    excluded: [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+  }
+}
+type Place = { id: string; name: string; sharedId?: string; index: number; existing?: number }
+function locations(
+  inv: Inventory,
+  { source, target }: Pair,
+  sources: Map<string, number>,
+  review?: Inspection,
+): string | Place[] {
+  if (!source.libraryId || (target.library && !target.libraryId)) return 'Missing Apple library ID'
+  if (!compatible(source, target) || isCompilation(target)) return 'Recording or release mismatch'
+  if (
+    albumFamily(source.album) === albumFamily(target.album) &&
+    /\b(deluxe|expanded|bonus tracks?)\b/.test(words(source.album)) &&
+    !/\b(deluxe|expanded|bonus tracks?)\b/.test(words(target.album))
+  )
+    return 'Would replace a deluxe edition with a standard album'
+  if (sources.get(source.id) !== 1 || sources.has(target.id)) return 'Conflicting replacement choices'
   const saved = inv.rows.get('')!
+  const from = saved.filter((s) => hit(source, s))
+  const to = saved.filter((s) => hit(target, s))
+  if (
+    from.length !== 1 ||
+    !sameItem(source, from[0]!) ||
+    to.length !== (target.library ? 1 : 0) ||
+    to.some((s) => !sameItem(target, s))
+  )
+    return 'Saved edition could not be verified'
+  const places: Place[] = []
+  for (const { id, name, sharedId } of inv.names) {
+    const slots = inv.rows.get(id)!
+    const index = slots.findIndex((s) => hit(source, s))
+    if (index < 0) continue
+    if (review?.synced.has(id) || (sharedId && review?.synced.has(sharedId))) return 'In an active sync'
+    if (!inv.writable.has(id) || !/^p\.[a-zA-Z0-9_-]+$/.test(id))
+      return name === 'Favorite Songs' ? 'In Favorite Songs' : 'Public, shared or read-only playlist'
+    if (/^delete these\b/i.test(name.trim())) return 'In a previous cleanup playlist'
+    if (!sameItem(source, slots[index]!)) return 'Playlist and library copies disagree'
+    const existing = slots.findIndex((s) => hit(target, s))
+    if (slots.some((s, i) => (i !== index && hit(source, s)) || (i !== existing && hit(target, s))))
+      return 'Same edition repeated in a playlist'
+    if (existing >= 0 && (!review || !target.library || !sameItem(target, slots[existing]!)))
+      return 'Existing playlist copy could not be verified'
+    places.push({ id, name, sharedId, index, existing: existing >= 0 ? existing : undefined })
+  }
+  return places
+}
+export type VerifiedPair = RecoveryProposal & Pick<Pair, 'fromArt' | 'toArt'>
+export async function proposeBatch(
+  inv: Inventory,
+  proposals: VerifiedPair[],
+  name: string,
+  review?: Inspection,
+) {
+  if (!coverage(inv)) {
+    if (review) for (const k of review.reasons.keys()) review.reasons.set(k, 'Incomplete playlist coverage')
+    return null
+  }
   const batch: Batch = { items: [], affected: [], name }
   const used = new Set<string>()
   const sources = new Map<string, number>()
   for (const { source } of proposals) sources.set(source.id, (sources.get(source.id) ?? 0) + 1)
   const affected = new Map<string, Affected>()
   const candidates = proposals
-    .filter((p) => p.kind !== 'suggested')
+    .flatMap((p) => {
+      if (p.kind === 'suggested') return []
+      const places = locations(inv, p, sources, review)
+      const k = code(p.source)
+      if (typeof places === 'string') {
+        if (review?.reasons.get(k)) review.reasons.set(k, places)
+        return []
+      }
+      if (places.length > 25) {
+        if (review?.reasons.get(k)) review.reasons.set(k, 'Affects more than 25 playlists')
+        return []
+      }
+      if (review?.reasons.has(k)) review.reasons.set(k, '')
+      return [{ p, places, overlap: places.some((l) => l.existing !== undefined) }]
+    })
     .sort(
       (a, b) =>
-        Number(isCompilation(b.source)) - Number(isCompilation(a.source)) ||
-        a.source.id.localeCompare(b.source.id),
+        Number(a.overlap) - Number(b.overlap) ||
+        Number(isCompilation(b.p.source)) - Number(isCompilation(a.p.source)) ||
+        a.p.source.id.localeCompare(b.p.source.id),
     )
-  for (const { source, target } of candidates) {
-    if (batch.items.length === 25) break
-    if (
-      !source.libraryId ||
-      !compatible(source, target) ||
-      isCompilation(target) ||
-      sources.get(source.id) !== 1 ||
-      sources.has(target.id) ||
-      used.has(code(source)) ||
-      (target.library && !target.libraryId)
-    )
+  for (const {
+    p: { source, target, fromArt, toArt },
+    places,
+  } of candidates) {
+    if (batch.items.length === (review ? 100 : 25)) break
+    if (used.has(code(source)) || new Set([...affected.keys(), ...places.map((p) => p.id)]).size > 25)
       continue
-    const from = saved.filter((s) => hit(source, s))
-    const to = saved.filter((s) => hit(target, s))
-    if (
-      from.length !== 1 ||
-      !sameItem(source, from[0]!) ||
-      to.length !== (target.library ? 1 : 0) ||
-      to.some((s) => !sameItem(target, s))
-    )
-      continue
-    const places: { id: string; name: string; index: number }[] = []
-    let unsafe = false
-    for (const list of inv.names) {
-      const slots = inv.rows.get(list.id)!
-      const index = slots.findIndex((s) => hit(source, s))
-      if (index < 0) continue
-      if (
-        !inv.writable.has(list.id) ||
-        !/^p\.[a-zA-Z0-9_-]+$/.test(list.id) ||
-        /^delete these\b/i.test(list.name.trim()) ||
-        !sameItem(source, slots[index]!) ||
-        slots.some((s, i) => hit(target, s) || (i !== index && hit(source, s)))
-      ) {
-        unsafe = true
-        break
-      }
-      places.push({ id: list.id, name: list.name, index })
-    }
-    if (unsafe || new Set([...affected.keys(), ...places.map((p) => p.id)]).size > 25) continue
-    for (const { id, name, index } of places) {
+    for (const { id, name, sharedId, index, existing } of places) {
       const entry = affected.get(id) ?? {
         id,
         name,
+        sharedId,
         digest: await digest(inv.rows.get(id)!.map(keyOf)),
         slots: [],
       }
-      entry.slots.push({ index, key: source.id })
+      entry.slots.push({ index, key: source.id, existing })
       affected.set(id, entry)
     }
     used.add(code(source))
-    batch.items.push({ source, target })
+    batch.items.push({ source, target, fromArt, toArt })
   }
   batch.affected = [...affected.values()]
-  batch.shared = inv.names.flatMap((n) => (affected.has(n.id) && n.sharedId ? [n.sharedId] : []))
+  batch.shared = batch.affected.flatMap((l) => (l.sharedId ? [l.sharedId] : []))
   return batch.items.length ? batch : null
 }
+export function selectBatch(batch: Batch, selection?: number[]) {
+  if (!selection) {
+    requireSafe(
+      batch.items.length <= 25 && !batch.affected.some((l) => l.slots.some((s) => s.existing !== undefined)),
+    )
+    return batch
+  }
+  const picked = new Set(selection)
+  requireSafe(
+    selection.length > 0 &&
+      selection.length <= 25 &&
+      selection.length === picked.size &&
+      selection.every((i) => Number.isSafeInteger(i) && i >= 0 && i < batch.items.length),
+  )
+  const items = batch.items.filter((_, i) => picked.has(i))
+  const keys = new Set(items.map((i) => i.source.id))
+  const affected = batch.affected
+    .map((l) => ({ ...l, slots: l.slots.filter((s) => keys.has(s.key)) }))
+    .filter((l) => l.slots.length)
+  return { ...batch, items, affected, shared: affected.flatMap((l) => (l.sharedId ? [l.sharedId] : [])) }
+}
+function explanation(source: Track, target: Track) {
+  if (isCompilation(source)) return 'Artist release instead of a compilation'
+  if (editionName(target) === 'Deluxe' && editionName(source) !== 'Deluxe')
+    return 'Deluxe album · same recording'
+  if (editionName(source) === 'Single / EP' && editionName(target) !== 'Single / EP')
+    return 'Album version of the single'
+  return 'Same recording and rating · within one second'
+}
 export function preview(batch: Batch, ticket: string): BatchView {
-  const items = batch.items.map(({ source, target }) => ({
-    artist: source.artist,
-    title: source.title,
-    from: source.album,
-    to: target.album,
-    saved: target.library,
-    positions: batch.affected.filter((l) => l.slots.some((s) => s.key === source.id)).length,
-  }))
+  const items = batch.items.map(({ source, target, fromArt, toArt }) => {
+    const lists = batch.affected
+      .filter((l) => l.slots.some((s) => s.key === source.id && s.existing === undefined))
+      .map((l) => l.id)
+    const overlaps = batch.affected
+      .filter((l) => l.slots.some((s) => s.key === source.id && s.existing !== undefined))
+      .map((l) => l.name)
+    return {
+      artist: source.artist,
+      title: source.title,
+      from: source.album,
+      to: target.album,
+      fromArt,
+      toArt,
+      lists,
+      overlaps,
+      reason: explanation(source, target),
+      saved: target.library,
+      positions: lists.length,
+    }
+  })
   return {
     ticket,
     items,
     name: batch.name,
-    playlistCount: batch.affected.length,
+    playlistCount: new Set(items.flatMap((i) => i.lists)).size,
     additions: items.reduce((n, t) => n + t.positions, 0),
     phase: 'preview',
     remaining: items.length,
@@ -231,21 +360,30 @@ export function checkLocations(batch: Batch, inv: Inventory, remaining: Set<stri
 export async function checkList(batch: Batch, list: Affected, rows: AppleSlot[], remaining: Set<string>) {
   const entries = [...list.slots]
     .sort((a, b) => a.index - b.index)
-    .map(({ index, key }) => ({
+    .map(({ index, key, existing }) => ({
       index,
+      existing,
       ...batch.items.find((i) => i.source.id === key)!,
     }))
   const removed = entries.filter((e) => !remaining.has(e.source.id))
-  const added = entries.every(({ target }, i) => {
-    const slot = rows[rows.length - entries.length + i]
-    return slot && sameItem(target, slot)
-  })
-  const original = added ? rows.slice(0, -entries.length) : rows
+  for (const { existing, target } of entries) {
+    if (existing === undefined) continue
+    const slot = rows[existing - removed.filter((e) => e.index < existing).length]
+    requireSafe(slot && sameItem(target, slot), 'An existing preferred copy changed. Keep the originals.')
+  }
+  const append = entries.filter((e) => e.existing === undefined)
+  const added =
+    append.length > 0 &&
+    append.every(({ target }, i) => {
+      const slot = rows[rows.length - append.length + i]
+      return slot && sameItem(target, slot)
+    })
+  const original = added ? rows.slice(0, -append.length) : rows
   const keys = original.map(keyOf)
   for (const { index, source } of removed)
     keys.splice(index, 0, keyOf({ id: source.id, ref: source.libraryId! }))
   requireSafe((await digest(keys)) === list.digest, 'Playlist order or contents changed. Keep the originals.')
-  return added ? [] : entries.map((e) => e.target.id)
+  return added ? [] : append.map((e) => e.target.id)
 }
 
 export function checkBin(batch: Batch, rows: AppleSlot[], remaining: Set<string>) {

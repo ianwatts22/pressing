@@ -20,6 +20,10 @@ import type * as dialRunner from '../dialRunner.js'
 import type * as dj from '../dj.js'
 import type * as djData from '../djData.js'
 import type * as http from '../http.js'
+import type * as maintenance from '../maintenance.js'
+import type * as maintenanceData from '../maintenanceData.js'
+import type * as maintenanceRunner from '../maintenanceRunner.js'
+import type * as maintenanceSummary from '../maintenanceSummary.js'
 import type * as mcp from '../mcp.js'
 import type * as mcpTools from '../mcpTools.js'
 import type * as musicKit from '../musicKit.js'
@@ -47,6 +51,10 @@ declare const fullApi: ApiFromModules<{
   dj: typeof dj
   djData: typeof djData
   http: typeof http
+  maintenance: typeof maintenance
+  maintenanceData: typeof maintenanceData
+  maintenanceRunner: typeof maintenanceRunner
+  maintenanceSummary: typeof maintenanceSummary
   mcp: typeof mcp
   mcpTools: typeof mcpTools
   musicKit: typeof musicKit

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAction, useConvexConnectionState } from 'convex/react'
 import { ConvexError } from 'convex/values'
-import { CheckCircle2, Disc3 } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Disc3 } from 'lucide-react'
 import { api } from '../convex/_generated/api'
 import type { BatchView } from '../engine/cleanupBatch'
 
@@ -11,22 +11,147 @@ function count(n: number, word: string, plural = word + 's') {
   return n.toLocaleString() + ' ' + (n === 1 ? word : plural)
 }
 
-function Copies({ batch }: { batch: BatchView }) {
+type Copy = BatchView['items'][number]
+
+const limit = 25
+const defaults = (items: Copy[]) =>
+  items.flatMap((item, i) => (item.overlaps?.length ? [] : [i])).slice(0, limit)
+function Sleeve({ src }: { src?: string }) {
+  const [broken, setBroken] = useState(false)
+  return src && !broken && /^https:\/\/[\w.-]+\.mzstatic\.com\//i.test(src) ? (
+    <img
+      width={48}
+      height={48}
+      alt=""
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      src={src}
+      onError={() => setBroken(true)}
+    />
+  ) : (
+    <span className="missingArt">
+      <Disc3 size={24} aria-hidden />
+    </span>
+  )
+}
+
+function Comparison({ item }: { item: Copy }) {
+  return (
+    <>
+      <span className="batchTitle">
+        <strong>{item.title}</strong> · {item.artist}
+      </span>
+      <span className="batchPair">
+        <span>
+          <Sleeve src={item.fromArt} />
+          <span>
+            <small>Old copy</small>
+            {item.from}
+          </span>
+        </span>
+        <ArrowRight size={16} aria-hidden />
+        <span>
+          <Sleeve src={item.toArt} />
+          <span>
+            <small>{item.saved ? 'Keep' : 'Save'}</small>
+            {item.to}
+          </span>
+        </span>
+      </span>
+      <span className="batchWhy">
+        {item.reason || 'Same recording and rating'} ·{' '}
+        {item.positions
+          ? count(item.positions, 'playlist addition')
+          : item.overlaps?.length
+            ? 'Both copies saved'
+            : 'Library only'}
+      </span>
+      {!!item.overlaps?.length && (
+        <span className="batchWhy appleHold">One fewer entry in each · {item.overlaps.join(' · ')}</span>
+      )}
+    </>
+  )
+}
+
+function Copies({ items }: { items: Copy[] }) {
   return (
     <details className="batchCopies">
-      <summary>Compare {count(batch.items.length, 'copy', 'copies')}</summary>
+      <summary>Compare {count(items.length, 'copy', 'copies')}</summary>
       <ul>
-        {batch.items.map((item, i) => (
+        {items.map((item, i) => (
           <li key={i}>
-            <strong>{item.title}</strong> · {item.artist}
-            <span>
-              Old · {item.from} · {count(item.positions, 'playlist')}
-            </span>
-            <span>Keep · {item.to}</span>
+            <Comparison item={item} />
           </li>
         ))}
       </ul>
     </details>
+  )
+}
+
+function ChooseCopies({
+  items,
+  selection,
+  change,
+}: {
+  items: Copy[]
+  selection: number[]
+  change: (next: number[]) => void
+}) {
+  const standard = defaults(items)
+  const repeats = items
+    .flatMap((item, i) => (item.overlaps?.length && !selection.includes(i) ? [i] : []))
+    .slice(0, limit - selection.length)
+  return (
+    <div className="batchCopies">
+      <div className="batchChoices">
+        <strong role="status">
+          {selection.length} of {items.length} selected
+        </strong>
+        {selection.length > 0 ? (
+          <button className="bare" onClick={() => change([])}>
+            Clear all
+          </button>
+        ) : (
+          standard.length > 0 && (
+            <button className="bare" onClick={() => change(standard)}>
+              {standard.length === items.length
+                ? 'Select all'
+                : 'Select ' + standard.length + ' without repeats'}
+            </button>
+          )
+        )}
+      </div>
+      {repeats.length > 0 && (
+        <button
+          className="batchRepeats"
+          onClick={() => change([...selection, ...repeats].sort((a, b) => a - b))}
+        >
+          Include {count(repeats.length, 'playlist repeat')}
+        </button>
+      )}
+      <ul>
+        {items.map((item, i) => {
+          const checked = selection.includes(i)
+          return (
+            <li key={i}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={!checked && selection.length >= limit}
+                  onChange={() =>
+                    change(
+                      checked ? selection.filter((n) => n !== i) : [...selection, i].sort((a, b) => a - b),
+                    )
+                  }
+                />
+                <Comparison item={item} />
+              </label>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
@@ -69,16 +194,31 @@ function failed(e: unknown) {
   return 'Couldn’t confirm the latest changes. Leave the originals in place and check again.'
 }
 
-export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: () => void }) {
+export function AppleBatch({
+  batch,
+  onDismiss,
+  rescan,
+  children,
+}: {
+  batch: BatchView
+  onDismiss: () => void
+  rescan: () => void
+  children?: ReactNode
+}) {
   const cleanup = useAction(api.pairRunner.cleanup)
   const { isWebSocketConnected: online } = useConvexConnectionState()
   const [confirm, ask] = useState<'prepare' | 'dismiss'>()
   const [pending, setPending] = useState<Step>()
   const [error, setError] = useState('')
+  const plan = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (confirm) plan.current?.scrollIntoView({ block: 'nearest' })
+  }, [confirm])
   const lock = useRef(false)
   const [expiredAt, setExpiredAt] = useState<number>()
   const expired = expiredAt === batch.expires || Date.now() >= batch.expires
-  const { phase, items, additions, playlistCount, expires, name } = batch
+  const { phase, items, expires, name } = batch
+  const [selection, select] = useState(() => defaults(items))
   useEffect(() => {
     if (phase !== 'ready' && phase !== 'preview') return
     const tick = () => setExpiredAt(Date.now() >= expires ? expires : undefined)
@@ -95,11 +235,23 @@ export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: 
   const ready = phase === 'ready'
   const prepare = preview || phase === 'paused'
   const working = phase === 'preparing' || phase === 'checking' || !!pending
-  const library = items.filter((item) => !item.saved).length
+  const chosen = preview ? items.filter((_, i) => selection.includes(i)) : items
+  const removed = chosen.reduce((n, item) => n + (item.overlaps?.length ?? 0), 0)
+  const library = chosen.filter((item) => !item.saved).length
+  const additions = chosen.reduce((sum, item) => sum + item.positions, 0)
+  const playlistCount =
+    chosen.length === items.length
+      ? batch.playlistCount
+      : chosen.every((item) => !item.positions || item.lists)
+        ? new Set(chosen.flatMap((item) => item.lists ?? [])).size
+        : undefined
+  const selecting = preview && !expired && confirm !== 'prepare'
   const heading = {
     preview: expired
-      ? 'Plan expired. Dismiss and scan again.'
-      : count(items.length, 'duplicate') + ' ready for cleanup',
+      ? 'Your preview expired'
+      : confirm === 'prepare'
+        ? 'Prepare ' + count(chosen.length, 'replacement') + '?'
+        : count(items.length, 'recommended replacement'),
     preparing: 'Preparing replacements…',
     paused: 'Preparation paused',
     ready: expired ? 'Recheck before deleting' : 'Finish in Music on Mac',
@@ -111,12 +263,13 @@ export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: 
 
   async function run(step: Step) {
     if (lock.current || !online || working || (step === 'prepare' && preview && Date.now() >= expires)) return
+    if (step === 'prepare' && (!chosen.length || confirm !== 'prepare')) return
     lock.current = true
     setPending(step)
     setError('')
     ask(undefined)
     try {
-      await cleanup({ ticket: batch.ticket, step })
+      await cleanup({ ticket: batch.ticket, step, ...(step === 'prepare' && preview ? { selection } : {}) })
       if (step === 'dismiss') onDismiss()
     } catch (e) {
       setError(failed(e))
@@ -127,7 +280,7 @@ export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: 
   }
 
   return (
-    <section className="appleBatch" aria-label="Cleanup plan" aria-busy={working}>
+    <section ref={plan} className="appleBatch" aria-label="Cleanup plan" aria-busy={working}>
       <h3 aria-live="polite">
         {phase === 'done' && <CheckCircle2 aria-hidden size={21} />}
         {working && <Disc3 aria-hidden size={21} />}
@@ -148,7 +301,21 @@ export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: 
         </p>
       ) : (
         <>
-          {prepare && !(preview && expired) && (
+          {selecting && (
+            <p>
+              {items.length > limit ? 'Choose up to 25 at a time. ' : 'Choose which copies to replace. '}
+              {items.some((t) => t.overlaps?.length)
+                ? 'Repeats are off by default. Removing one leaves the preferred copy in place.'
+                : 'Nothing changes until you confirm.'}
+            </p>
+          )}
+          {!!removed && !expired && (prepare || ready) && (
+            <p className="appleHold">
+              Deleting the old copies removes {count(removed, 'playlist entry', 'playlist entries')} in total.
+              Preferred copies stay in place.
+            </p>
+          )}
+          {prepare && !selecting && !(preview && expired) && (
             <>
               <p>
                 {library
@@ -156,11 +323,12 @@ export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: 
                   : 'Preferred versions are already saved.'}{' '}
                 {additions > 0 && (
                   <>
-                    Add {count(additions, 'track')} to the end of {count(playlistCount, 'private playlist')}{' '}
-                    in their original relative order.{' '}
+                    Append {count(additions, 'track')} to{' '}
+                    {playlistCount ? count(playlistCount, 'private playlist') : 'your private playlists'}
+                    {additions > 1 ? ' in their original relative order' : ''}.{' '}
                   </>
                 )}
-                Collect the old copies in a private playlist called <strong>{name}</strong>.
+                Collect the old copies in <strong>{name}</strong>, a private playlist.
               </p>
               <p>
                 You’ll remove the old copies yourself on a Mac. Favorites and play history may not carry over.
@@ -179,7 +347,7 @@ export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: 
               playlists.
             </p>
           )}
-          {phase !== 'done' && <Copies batch={batch} />}
+          {!selecting && phase !== 'done' && !(preview && expired) && <Copies items={chosen} />}
           {error && <p role="alert">{error}</p>}
           {confirm === 'dismiss' ? (
             <>
@@ -191,7 +359,6 @@ export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: 
             </>
           ) : confirm === 'prepare' && prepare && !(preview && expired) ? (
             <>
-              <p>Allow these additions to Apple Music? Existing tracks stay in place.</p>
               <div className="batchActions">
                 <button className="primary" onClick={() => run('prepare')}>
                   Confirm additions
@@ -201,8 +368,13 @@ export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: 
             </>
           ) : (
             <div className="batchActions">
+              {preview && expired && (
+                <button className="primary" onClick={rescan}>
+                  Scan again
+                </button>
+              )}
               {prepare && !(preview && expired) && (
-                <button className="primary" onClick={() => ask('prepare')}>
+                <button className="primary" disabled={!chosen.length} onClick={() => ask('prepare')}>
                   {preview ? 'Prepare cleanup' : 'Resume preparation'}
                 </button>
               )}
@@ -230,6 +402,8 @@ export function AppleBatch({ batch, onDismiss }: { batch: BatchView; onDismiss: 
               )}
             </div>
           )}
+          {selecting && <ChooseCopies items={items} selection={selection} change={select} />}
+          {selecting && children}
         </>
       )}
     </section>
