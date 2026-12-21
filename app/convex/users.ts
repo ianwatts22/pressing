@@ -1,5 +1,5 @@
 import { internal } from './_generated/api'
-import { enrollPair } from './pairs'
+import { enrollPair, release } from './pairs'
 import { spotifyCooldown } from './searchBudget'
 import { ConvexError, v } from 'convex/values'
 import { env, internalMutation, mutation, query, type QueryCtx } from './_generated/server'
@@ -180,16 +180,18 @@ export const beginRead = internalMutation({
     const { viewer, root } = await authorized(ctx)
     const now = Date.now()
     const until = now + (scan ? 540000 : 150000)
+    if (root.waiting?.length || Math.max(root.reservedUntil ?? 0, root.until) > now)
+      throw new ConvexError({ code: 'busy' })
     if (scan) {
-      if ((viewer.scanAfter ?? 0) > now) throw new ConvexError({ code: 'busy' })
+      if ((viewer.scanAfter ?? 0) > now) throw new ConvexError({ code: 'cooldown' })
       await ctx.db.patch(viewer._id, { scanAfter: until })
     } else {
-      if (Math.max(root.reservedUntil ?? 0, root.until, viewer.nextRead ?? 0) > now)
-        throw new ConvexError({ code: 'busy' })
+      if ((viewer.nextRead ?? 0) > now) throw new ConvexError({ code: 'busy' })
       if (await spotifyCooldown(ctx)) throw new ConvexError({ code: 'cooldown' })
-      await ctx.db.patch(root._id, { reservedUntil: until })
       await ctx.db.patch(viewer._id, { nextRead: now + 1000 })
     }
+    // A sync must not change playlist positions midway through library review.
+    await ctx.db.patch(root._id, { reservedUntil: until })
     const daily = await ctx.db.query('dailySync').unique()
     const linked = scan
       ? []
@@ -206,9 +208,9 @@ export const endRead = internalMutation({
     const row = await ctx.db.get(id)
     if (!row?.manager) return false
     const viewer = await ctx.db.get(row.manager)
-    if (!viewer || (scan ? viewer.scanAfter : row.reservedUntil) !== until) return false
+    if (!viewer || row.reservedUntil !== until) return false
     if (scan) await ctx.db.patch(viewer._id, { scanAfter: Date.now() + 30000 })
-    else await ctx.db.patch(id, { reservedUntil: undefined })
+    await release(ctx, id, until)
     return (await access(ctx))?.root._id === id && until > Date.now()
   },
 })

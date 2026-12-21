@@ -268,20 +268,24 @@ async function* pages(start: string, headers: HeadersInit, session: ReadSession)
   }
 }
 
+type PlaylistAccess = { owner: string; visibility: 'public' | 'private' | 'both' }
 async function playlists(
   start: string,
   headers: HeadersInit,
   session: ReadSession,
   strict = false,
-  editable?: string | true,
+  editable?: PlaylistAccess | true,
 ): Promise<Playlist[]> {
   const result: Playlist[] = []
   for await (const { rows: page } of pages(start, headers, session)) {
     for (const row of page) {
       const entry = object(row)
       if (
-        typeof editable === 'string' &&
-        (object(entry.owner).id !== editable || entry.collaborative === true)
+        typeof editable === 'object' &&
+        (object(entry.owner).id !== editable.owner ||
+          entry.collaborative === true ||
+          typeof entry.public !== 'boolean' ||
+          (editable.visibility !== 'both' && entry.public !== (editable.visibility === 'public')))
       )
         continue
       if (
@@ -309,8 +313,8 @@ async function playlists(
   return result
 }
 
-export function spotifyPlaylists(token: string, session = createReadSession(), owner?: string) {
-  return playlists(spotify + 'me/playlists?limit=50', auth(token), session, true, owner)
+export function spotifyPlaylists(token: string, session = createReadSession(), access?: PlaylistAccess) {
+  return playlists(spotify + 'me/playlists?limit=50', auth(token), session, true, access)
 }
 
 export function applePlaylists(

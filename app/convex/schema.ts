@@ -41,6 +41,7 @@ export default defineSchema({
     parent: v.optional(v.id('playlistPairs')),
     label: v.optional(v.string()),
     reservedUntil: v.optional(v.number()),
+    waiting: v.optional(v.array(v.id('playlistPairs'))),
     apple: v.string(),
     spotify: v.string(),
     grant: v.string(),

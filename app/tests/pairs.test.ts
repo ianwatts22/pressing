@@ -263,23 +263,25 @@ it('limits the directory to personal playlists, marks existing jobs and returns 
       if (String(url).includes('api.spotify.com'))
         return Response.json({
           items: [
-            { id: 'a'.repeat(22), name: 'Original', owner: { id: 'me' } },
-            { id: 'c'.repeat(22), name: 'Foreign', owner: { id: 'friend' } },
+            { id: 'a'.repeat(22), name: 'Original', owner: { id: 'me' }, public: true },
+            { id: 'c'.repeat(22), name: 'Foreign', owner: { id: 'friend' }, public: true },
+            { id: 'q'.repeat(22), name: 'Private', owner: { id: 'me' }, public: false },
           ],
           offset: 0,
-          total: 2,
+          total: 3,
           next: null,
         })
       return Response.json({
         data: [
-          { id: 'p.daily', attributes: { name: 'Dial', canEdit: true } },
+          { id: 'p.local', attributes: { name: 'Dial', canEdit: true, playParams: { globalId: 'p.daily' } } },
           { id: 'p.other', attributes: { name: 'Other', canEdit: false } },
         ],
       })
     }),
   )
   expect(await viewer.action(client.pairRunner.directory)).toEqual({
-    apple: [{ id: 'p.daily', name: 'Dial', linked: true }],
+    spotifyAccess: 'public',
+    apple: [{ id: 'p.local', sharedId: 'p.daily', name: 'Dial', linked: true }],
     spotify: [{ id: 'a'.repeat(22), name: 'Original', linked: true }],
   })
 })
@@ -298,4 +300,39 @@ it('only reads Apple on demand and supports libraries without a transfer playlis
     expect(new URL(url).origin).toBe('https://api.music.apple.com')
     expect(init?.method ?? 'GET').toBe('GET')
   }
+})
+
+it('serializes review with scheduled writes in either start order', async () => {
+  const { viewer, t, id, run } = await managed()
+  const { until } = await viewer.mutation(internal.users.beginRead, { scan: true })
+  expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(false)
+  expect(await viewer.mutation(internal.users.endRead, { id, until, scan: true })).toBe(true)
+  vi.advanceTimersByTime(31000)
+  expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(true)
+  await expect(viewer.action(client.pairRunner.scan)).rejects.toThrow()
+  await run()
+})
+it('detects a linked public Apple playlist by its shared ID even with a different library ID', async () => {
+  const { viewer, provider } = await managed()
+  const owned = { owner: 'me', public: true, appleVisibility: 'public', sharedId: 'p.daily' }
+  provider.owners.mockResolvedValueOnce(owned)
+  await expect(viewer.action(client.pairRunner.preview, otherList)).rejects.toThrow()
+  expect(provider.read).not.toHaveBeenCalled()
+})
+it('hands off the shared connection immediately when review releases it and ignores the watchdog', async () => {
+  const { t, viewer, provider, id, run } = await managed()
+  const { ticket } = await viewer.action(client.pairRunner.preview, otherList)
+  const { until } = await viewer.mutation(internal.users.beginRead, { scan: true })
+  await viewer.mutation(client.users.confirm, { ticket })
+  const jobs = await t.query(api.list, {})
+  expect(jobs[1]?.phase).toBe('ready')
+  await viewer.mutation(internal.users.endRead, { id, until, scan: true })
+  expect((await t.query(api.list, {}))[1]?.phase).toBe('checking')
+  await run()
+  expect(provider.append).toHaveBeenCalledTimes(2)
+  const child = await t.query(api.forAppleAudit, { id: jobs[1]!.id })
+  expect(unseal(child!.grant)).toMatchObject({ binding: { apple: 'p.test' }, refresh: 'rotated' })
+  vi.advanceTimersByTime(601000)
+  await run()
+  expect(provider.append).toHaveBeenCalledTimes(2)
 })

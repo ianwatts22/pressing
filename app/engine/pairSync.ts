@@ -106,8 +106,9 @@ export function verifiedCandidate(t: Track, picks: Track[]) {
   if (exact.length === 1) return exact[0]
   if (candidates.length === 1 && !isCompilation(candidates[0]!)) return candidates[0]
 }
+export const pairBatchSize = 40
 export type Lookup = (side: Side, t: Track) => Promise<Track[]>
-export async function planPair(lists: Lists, lookup: Lookup, limit = 40, skip = 0) {
+export async function planPair(lists: Lists, lookup: Lookup, limit = pairBatchSize, skip = 0) {
   const { toApple, toSpotify, shared } = pairDiff(lists)
   const additions: Lists = { apple: [], spotify: [] }
   const reasons: Record<string, number> = {}

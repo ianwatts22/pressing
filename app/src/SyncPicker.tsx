@@ -6,7 +6,7 @@ import { ServiceName } from './parts'
 import './syncPicker.css'
 
 const services = { apple: 'Apple Music', spotify: 'Spotify' }
-type Side = keyof Directory
+type Side = keyof typeof services
 type Selection = Partial<Record<Side, Entry>>
 const sides = ['apple', 'spotify'] as const
 const tracks = (n: number) => n.toLocaleString() + (n === 1 ? ' track' : ' tracks')
@@ -247,7 +247,8 @@ export function SyncPicker({ directory, preview, confirm, close }: PickerProps) 
                 <>
                   <p role="status">
                     {result.shared.toLocaleString()} shared · {result.held.toLocaleString()} held back
-                    {result.deferred > 0 && ' · ' + result.deferred.toLocaleString() + ' to check later'}
+                    {result.deferred > 0 &&
+                      ' · ' + result.deferred.toLocaleString() + ' to check on later days'}
                   </p>
                   <p>
                     We’ll add verified matches both ways now and once a day. Existing tracks, order and covers
@@ -277,6 +278,9 @@ export function SyncPicker({ directory, preview, confirm, close }: PickerProps) 
                   ? 'Choose the ' + services[missing] + ' playlist.'
                   : 'Choose a playlist you own. We’ll look for the same name on the other service.'}
               </p>
+              {lists && lists.spotifyAccess !== 'both' && missing !== 'apple' && (
+                <p>Spotify access covers {lists.spotifyAccess} playlists only.</p>
+              )}
               <DirectorySearch key={missing || 'both'} {...index} side={missing} pick={pick} />
             </>
           )}

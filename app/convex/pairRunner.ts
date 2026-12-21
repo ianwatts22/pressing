@@ -7,7 +7,7 @@ import { action, internalAction, type ActionCtx } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { pairBinding, pairProviders } from '../engine/pairProviders'
-import { anchorFor, applyPair, pairDiff, WriteDeclined } from '../engine/pairSync'
+import { pairBatchSize, anchorFor, applyPair, pairDiff, WriteDeclined } from '../engine/pairSync'
 import { seal, unseal } from '../engine/privateGrant'
 import { governSearch, pauseSearch } from '../engine/searchGate'
 import { retryDelay } from '../engine/operations'
@@ -251,16 +251,30 @@ const entry = v.object({
   linked: v.boolean(),
 })
 type Item = { id: string; name: string; sharedId?: string; count?: number; linked: boolean }
+type Visibility = 'public' | 'private' | 'both'
+function visibility(grant: Grant, scope?: string): Visibility {
+  if (!scope) return grant.public ? 'public' : 'private'
+  const scopes = scope.split(' ')
+  const pub = scopes.includes('playlist-modify-public')
+  const priv = scopes.includes('playlist-modify-private')
+  if (!pub && !priv) throw new ConvexError({ code: 'permission' })
+  return pub && priv ? 'both' : pub ? 'public' : 'private'
+}
 export const directory = action({
   args: {},
-  returns: v.object({ apple: v.array(entry), spotify: v.array(entry) }),
-  handler: async (ctx): Promise<{ apple: Item[]; spotify: Item[] }> =>
+  returns: v.object({
+    apple: v.array(entry),
+    spotify: v.array(entry),
+    spotifyAccess: v.union(v.literal('public'), v.literal('private'), v.literal('both')),
+  }),
+  handler: async (ctx): Promise<{ apple: Item[]; spotify: Item[]; spotifyAccess: Visibility }> =>
     readConnected(ctx, false, async (data) => {
       const token = await spotifyAccess(ctx, data)
       const session = createReadSession(data.signal)
+      const allowed = visibility(data.grant, token.scope)
       const [apple, spotify] = await Promise.all([
         applePlaylists(data.developer, data.grant.user, session, false, true),
-        spotifyPlaylists(token.access_token, session, data.grant.owner),
+        spotifyPlaylists(token.access_token, session, { owner: data.grant.owner, visibility: allowed }),
       ])
       function items(rows: typeof apple, side: 'apple' | 'spotify') {
         const linked = new Set(data.linked.map((pair) => pair[side]))
@@ -269,10 +283,10 @@ export const directory = action({
           name,
           count,
           sharedId,
-          linked: linked.has(id),
+          linked: linked.has(id) || (!!sharedId && linked.has(sharedId)),
         }))
       }
-      return { apple: items(apple, 'apple'), spotify: items(spotify, 'spotify') }
+      return { spotifyAccess: allowed, apple: items(apple, 'apple'), spotify: items(spotify, 'spotify') }
     }),
 })
 const previewResult = v.object({
@@ -303,10 +317,12 @@ export const preview = action({
         data.signal,
       )
       const actual = await provider.owners()
-      const scope = actual.public ? 'playlist-modify-public' : 'playlist-modify-private'
+      if (actual.sharedId && data.linked.some((p) => p.apple === actual.sharedId))
+        throw new ConvexError({ code: 'linked' })
+      const allowed = visibility(data.grant, token.scope)
       if (
         actual.owner !== data.grant.owner ||
-        !(token.scope ? token.scope.split(' ').includes(scope) : actual.public === data.grant.public)
+        (allowed !== 'both' && (allowed === 'public') !== actual.public)
       )
         throw new ConvexError({ code: 'permission' })
       const lists = await provider.read()
@@ -330,7 +346,7 @@ export const preview = action({
         toApple: diff.toApple.eligible.length,
         toSpotify: diff.toSpotify.eligible.length,
         held: diff.toApple.held + diff.toSpotify.held,
-        deferred: 0,
+        deferred: Math.max(0, diff.toApple.eligible.length + diff.toSpotify.eligible.length - pairBatchSize),
         appleVisibility: actual.appleVisibility,
         public: actual.public,
       }
