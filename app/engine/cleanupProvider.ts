@@ -13,6 +13,7 @@ const privatePlaylist = z.object({
       type: z.literal('library-playlists'),
       attributes: z.object({
         name: z.string(),
+        description: z.unknown().optional(),
         canEdit: z.literal(true),
         isPublic: z.literal(false),
         isCollaborative: z.literal(false).optional(),
@@ -23,11 +24,19 @@ const privatePlaylist = z.object({
   next: z.null().optional(),
 })
 
-function checkedPlaylist(raw: unknown, name: string, id?: string) {
+function checkedPlaylist(raw: unknown, name: string, id?: string, marker?: string) {
   const parsed = privatePlaylist.safeParse(raw)
   const row = parsed.success ? parsed.data.data[0] : undefined
   if (!row || row.attributes.name !== name || (id !== undefined && row.id !== id))
     throw Error('Apple Music did not confirm an editable private playlist.')
+  if (marker) {
+    const description = row.attributes.description
+    const text =
+      typeof description === 'string'
+        ? description
+        : z.object({ standard: z.string() }).safeParse(description).data?.standard
+    if (text !== marker) throw Error('Cannot verify the cleanup playlist.')
+  }
   return row.id
 }
 
@@ -103,11 +112,11 @@ export function cleanupProvider(
     return response
   }
 
-  async function assertPrivate(id: string, name: string) {
+  async function assertPrivate(id: string, name: string, marker?: string) {
     if (!playlistId.test(id) || !name.trim()) throw Error('Missing playlist details.')
     check()
     const page = await session.apple.request(new URL(playlists + '/' + id), headers)
-    checkedPlaylist(page, name, id)
+    checkedPlaylist(page, name, id, marker)
   }
 
   return {
@@ -121,9 +130,9 @@ export function cleanupProvider(
       // A 202 can silently skip unknown IDs. The caller must check library membership.
       await post(url, 202)
     },
-    async create(name: string) {
+    async create(name: string, description?: string) {
       if (!name.trim()) throw Error('Missing playlist name.')
-      const response = await post(playlists, 201, { attributes: { name, isPublic: false } })
+      const response = await post(playlists, 201, { attributes: { name, isPublic: false, description } })
       return checkedPlaylist(await response.json().catch(() => null), name)
     },
     async append(id: string, name: string, ids: string[]) {

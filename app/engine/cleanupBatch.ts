@@ -22,6 +22,7 @@ export type Batch = {
   items: Pair[]
   affected: Affected[]
   shared?: string[]
+  marker?: string
   bin?: string
   pending?: string
   staged?: boolean

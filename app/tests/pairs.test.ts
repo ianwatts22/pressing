@@ -443,6 +443,7 @@ it('returns a compressed private comparison without exposing credentials', async
 
 async function cleanupAccount(
   opts: {
+    lostCreate?: 'recover' | 'collision' | 'changed'
     preflight429?: boolean
     shared?: boolean
     preflight?: boolean
@@ -457,6 +458,7 @@ async function cleanupAccount(
   let privateReads = 0,
     scanned = false
   const library = ['100', '200', '300']
+  let description = ''
   const names = new Map([['p.night', 'Night']])
   const lists = new Map([['p.night', ['100', '300']]])
   const posts: string[] = []
@@ -465,6 +467,7 @@ async function cleanupAccount(
     type: 'library-playlists',
     attributes: {
       name: names.get(id),
+      description: { standard: description },
       canEdit: true,
       isPublic: false,
       isCollaborative: false,
@@ -514,7 +517,9 @@ async function cleanupAccount(
       if (!id) {
         if (body.attributes.isPublic !== false) throw Error()
         names.set('p.stage', body.attributes.name)
-        lists.set('p.stage', [])
+        lists.set('p.stage', opts.lostCreate === 'changed' ? ['200'] : [])
+        description = opts.lostCreate === 'collision' ? 'different' : body.attributes.description
+        if (opts.lostCreate) throw Error('Lost create response')
         return data([playlist('p.stage')], 201)
       }
       lists.get(id)!.push(...body.data.map((i: { id: string }) => i.id))
@@ -749,3 +754,15 @@ it('applies a preflight GET cooldown to all connected Apple reads and permits a 
   await run('prepare')
   expect(await status()).toMatchObject({ phase: 'ready' })
 })
+it.each(['recover', 'collision', 'changed'] as const)(
+  'requires the exact empty marked playlist after losing creation response (%s)',
+  async (lostCreate) => {
+    const { run, posts, status } = await cleanupAccount({ lostCreate })
+    await run('prepare')
+    expect(await status()).toMatchObject({ phase: 'paused' })
+    await run('prepare')
+    expect(await status()).toMatchObject({ phase: lostCreate === 'recover' ? 'ready' : 'paused' })
+    expect(posts.filter((p) => p === '/playlists')).toHaveLength(1)
+    expect(posts.includes('/playlists/p.stage/tracks')).toBe(lostCreate === 'recover')
+  },
+)

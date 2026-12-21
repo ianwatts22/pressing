@@ -69,6 +69,21 @@ export async function runCleanup(
   const { remaining } = prior
   checkLocations(batch, before, remaining)
   const directory = before.names.filter((n) => words(n.name) === words(batch.name))
+  if (!batch.bin && batch.pending === 'create' && batch.marker && directory.length === 1) {
+    const list = directory[0]!
+    requireSafe(
+      list.name === batch.name &&
+        before.writable.has(list.id) &&
+        before.rows.get(list.id)?.length === 0 &&
+        !linked.has(list.id) &&
+        (!list.sharedId || !linked.has(list.sharedId)),
+      'Could not verify the new playlist. Keep the originals.',
+    )
+    await provider.assertPrivate(list.id, batch.name, batch.marker)
+    batch.bin = list.id
+    checkLinks(before)
+    await checkpoint()
+  }
   requireSafe(
     batch.bin ? directory.length === 1 && directory[0]!.id === batch.bin : directory.length === 0,
     'The cleanup playlist name is missing or in use. Keep the originals.',
@@ -156,8 +171,9 @@ export async function runCleanup(
     })
   }
   if (!batch.bin) {
+    batch.marker ??= 'Pass the Set cleanup · ' + crypto.randomUUID().slice(0, 12)
     await write('create', async () => {
-      const id = await provider.create(batch.name)
+      const id = await provider.create(batch.name, batch.marker)
       requireSafe(!before.rows.has(id))
       batch.bin = id
     })
