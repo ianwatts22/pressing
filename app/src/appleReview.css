@@ -1,0 +1,196 @@
+.appleReview {
+  margin-bottom: 30px;
+  overflow-wrap: anywhere;
+}
+.appleReview .bare {
+  color: var(--green);
+  padding-left: 0;
+}
+.appleReview h2 {
+  font-size: clamp(25px, 4vw, 32px);
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  margin: 10px 0 8px;
+}
+.appleReview p {
+  font-size: 14px;
+  line-height: 1.48;
+  margin: 8px 0;
+}
+.appleReview [role='alert'] {
+  color: var(--accent);
+}
+.appleReview button {
+  min-height: 44px;
+}
+.appleReview .primary,
+.appleReview .appleMore {
+  margin-top: 20px;
+}
+.appleReview .appleProgress,
+.appleReview .appleKinds,
+.appleReview .appleTier,
+.appleReview label,
+.appleReview .appleMatch summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.appleReview .appleProgress {
+  margin-top: 26px;
+  font-size: 16px;
+}
+.appleReview .appleProgress span {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+.appleReview .appleProgress svg {
+  color: var(--green);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .appleReview .appleProgress svg {
+    animation: appleTurn 2s linear infinite;
+  }
+  @keyframes appleTurn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+.appleReview .appleCoverage {
+  color: var(--amber);
+  margin: 0;
+  font-size: 14px;
+}
+.appleReview .appleCoverage summary {
+  padding: 10px 0;
+  font-weight: 600;
+}
+.appleReview ul {
+  padding-left: 18px;
+  margin: 6px 0;
+}
+.appleReview .appleKinds {
+  margin: 16px 0;
+  border-bottom: 1px solid var(--line);
+  gap: 22px;
+}
+.appleReview .appleKinds button {
+  background: none;
+  border: none;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  font-size: 16px;
+  color: var(--gray);
+  padding: 8px 0;
+}
+.appleReview .appleKinds [aria-pressed='true'] {
+  border-color: #fb562d;
+  color: var(--ink);
+}
+.appleReview .appleTier {
+  gap: 6px;
+}
+.appleReview .appleTier button {
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.appleReview .appleTier [aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: white;
+}
+.appleReview .appleSearch {
+  position: relative;
+  margin: 14px 0;
+}
+.appleReview .appleSearch svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 12px;
+  color: var(--gray);
+}
+.appleReview .appleSearch input {
+  padding-left: 38px;
+  font-size: 16px;
+  min-width: 0;
+}
+.appleReview label {
+  cursor: pointer;
+  min-height: 44px;
+  margin: -8px 0 6px;
+}
+.appleReview label input {
+  margin: 0;
+  height: 16px;
+  width: 16px;
+}
+.appleReview .appleMatch {
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  margin: 0;
+  cursor: default;
+}
+.appleReview .appleMatch summary {
+  cursor: pointer;
+  justify-content: space-between;
+  padding: 14px 0;
+  list-style: none;
+}
+.appleReview .appleMatch summary::-webkit-details-marker {
+  display: none;
+}
+.appleReview .appleMatch summary strong {
+  display: block;
+  color: var(--ink);
+  font-size: 17px;
+  letter-spacing: -0.018em;
+}
+.appleReview .appleMatch summary svg {
+  flex: none;
+}
+.appleReview .appleMatch[open] summary svg {
+  transform: rotate(180deg);
+}
+.appleReview .appleEvidence {
+  background: #fffef9;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 16px;
+  padding: 16px;
+}
+.appleReview .appleEvidence div {
+  margin-top: 13px;
+}
+.appleReview .appleEvidence p:first-child {
+  margin: 0;
+}
+.appleReview .appleEvidence small {
+  font-size: 13px;
+  display: block;
+  margin-bottom: 2px;
+}
+.appleReview .appleEvidence a,
+.appleReview .appleEvidence span {
+  font-weight: 640;
+  font-size: 16px;
+  color: var(--ink);
+}
+.appleReview .appleEvidence a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.appleReview .appleEvidence svg {
+  vertical-align: middle;
+}
+@media (max-width: 360px) {
+  .appleReview .appleTier button {
+    font-size: 13px;
+    padding: 7px;
+  }
+  .appleReview .appleProgress {
+    font-size: 14px;
+  }
+}

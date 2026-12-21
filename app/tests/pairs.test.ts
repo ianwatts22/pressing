@@ -1,9 +1,9 @@
 import { it, expect, afterEach, vi } from 'vitest'
 import { convexTest } from 'convex-test'
 import { generateKeyPairSync } from 'node:crypto'
-import { internal } from '../convex/_generated/api'
+import { api as client, internal } from '../convex/_generated/api'
 import schema from '../convex/schema'
-import { seal } from '../engine/privateGrant'
+import { seal, unseal } from '../engine/privateGrant'
 import { anchorFor } from '../engine/pairSync'
 import { demo } from '../engine/sample'
 import { SearchPaused } from '../engine/searchGate'
@@ -130,4 +130,172 @@ it('records a definitive refusal after a confirmed Apple write without replaying
     .mockRejectedValueOnce(new WriteDeclined(429))
   expect(await run()).toMatchObject({ phase: 'cooldown', addedApple: 1, addedSpotify: 0 })
   expect(provider.append).toHaveBeenCalledTimes(2)
+})
+
+const otherList = { apple: 'p.new', spotify: 'b'.repeat(22), appleName: 'Night drive', spotifyName: 'Road' }
+async function managed(enable = true) {
+  const data = await setup()
+  await data.run()
+  const { t, id, provider, lists } = data
+  lists.apple.pop()
+  lists.spotify.pop()
+  vi.clearAllMocks()
+  const issuer = 'https://issuer.example',
+    subject = 'user_a'
+  vi.stubEnv('CLERK_JWT_ISSUER_DOMAIN', issuer)
+  const viewer = t.withIdentity({ issuer, subject })
+  const stranger = t.withIdentity({ issuer, subject: 'user_b' })
+  await viewer.mutation(client.users.ensure)
+  await t.mutation(internal.daily.connect, {
+    source: 'p.daily',
+    market: 'us',
+    target: 'z'.repeat(22),
+    owner: 'me',
+    grant: 'private',
+    seen: [],
+  })
+  await t.mutation(internal.users.linkPersonalSyncs, {
+    subject,
+    pair: id,
+    dailyTarget: 'z'.repeat(22),
+    pairName: 'Original',
+  })
+  const toggle = (enabled: boolean) =>
+    t.mutation(internal.users.setConnectedTools, { subject, pair: id, enabled })
+  if (enable) await toggle(true)
+  return {
+    ...data,
+    viewer,
+    stranger,
+    toggle,
+    provider,
+    run: async () => {
+      await t.finishAllScheduledFunctions(() => {
+        vi.advanceTimersByTime(1)
+      })
+    },
+  }
+}
+it('requires separate approval for music access, bound to the exact account', async () => {
+  const { t, viewer, stranger, toggle } = await managed(false)
+  for (const user of [viewer, t, stranger]) {
+    expect(await user.query(client.users.connected)).toBe(false)
+    await expect(user.action(client.pairRunner.directory)).rejects.toThrow()
+    await expect(user.action(client.pairRunner.scan)).rejects.toThrow()
+    await expect(user.action(client.pairRunner.preview, otherList)).rejects.toThrow()
+  }
+  await toggle(true)
+  expect(await viewer.query(client.users.connected)).toBe(true)
+  expect(await stranger.query(client.users.connected)).toBe(false)
+  await expect(stranger.action(client.pairRunner.preview, otherList)).rejects.toThrow()
+  expect(fetch).not.toHaveBeenCalled()
+})
+it('previews without writes or search, consumes the ticket once and shares a single rotating connection', async () => {
+  const { t, id, viewer, stranger, provider, run } = await managed()
+  const preview = await viewer.action(client.pairRunner.preview, otherList)
+  expect(preview).toMatchObject({
+    appleCount: 2,
+    spotifyCount: 2,
+    shared: 1,
+    public: true,
+    appleVisibility: 'private',
+  })
+  expect(provider.plan).not.toHaveBeenCalled()
+  expect(provider.append).not.toHaveBeenCalled()
+  const args = { ticket: preview.ticket }
+  await expect(stranger.mutation(client.users.confirm, args)).rejects.toThrow()
+  await viewer.mutation(client.users.confirm, args)
+  await expect(viewer.mutation(client.users.confirm, args)).rejects.toThrow()
+  expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(false)
+  await run()
+  expect(provider.append).toHaveBeenCalledTimes(2)
+  expect((await viewer.query(client.users.syncStatus)).at(-1)).toMatchObject({
+    name: 'Night drive',
+    state: 'verified',
+  })
+  expect(await stranger.query(client.users.syncStatus)).toEqual([])
+  const rows = await t.run((ctx) => ctx.db.query('playlistPairs').collect())
+  expect(unseal(rows.find((r) => r.parent)!.grant)).toEqual({
+    binding: otherList,
+    owner: 'me',
+    public: true,
+    appleVisibility: 'private',
+  })
+  expect(unseal(rows.find((r) => !r.parent)!.grant)).toMatchObject({
+    refresh: 'rotated',
+    binding: { apple: 'p.test' },
+  })
+  expect(await t.mutation(api.control, { id, command: 'disconnect' })).toBe(false)
+})
+it('does not write if the playlist changed after preview', async () => {
+  const { viewer, provider, lists, run } = await managed()
+  const { ticket } = await viewer.action(client.pairRunner.preview, otherList)
+  lists.apple.reverse()
+  await viewer.mutation(client.users.confirm, { ticket })
+  await run()
+  expect(provider.append).not.toHaveBeenCalled()
+  expect((await viewer.query(client.users.syncStatus)).at(-1)?.state).toBe('changed')
+})
+it('rejects reused playlists, wrong owners, revoked tools and expired previews', async () => {
+  const { viewer, provider, toggle } = await managed()
+  for (const apple of ['p.daily', 'p.test']) {
+    await expect(viewer.action(client.pairRunner.preview, { ...otherList, apple })).rejects.toThrow()
+    vi.advanceTimersByTime(2000)
+  }
+  expect(fetch).not.toHaveBeenCalled()
+  provider.owners.mockResolvedValueOnce({ owner: 'other', public: true, appleVisibility: 'private' })
+  await expect(viewer.action(client.pairRunner.preview, otherList)).rejects.toThrow()
+  vi.advanceTimersByTime(2000)
+  const a = await viewer.action(client.pairRunner.preview, otherList)
+  vi.advanceTimersByTime(601000)
+  await expect(viewer.mutation(client.users.confirm, { ticket: a.ticket })).rejects.toThrow()
+  const b = await viewer.action(client.pairRunner.preview, otherList)
+  await toggle(false)
+  await expect(viewer.mutation(client.users.confirm, { ticket: b.ticket })).rejects.toThrow()
+  expect(provider.append).not.toHaveBeenCalled()
+})
+it('limits the directory to personal playlists, marks existing jobs and returns no credentials', async () => {
+  const { viewer } = await managed()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: URL | string) => {
+      if (String(url).includes('accounts.spotify.com')) return Response.json({ access_token: 'secret' })
+      if (String(url).includes('api.spotify.com'))
+        return Response.json({
+          items: [
+            { id: 'a'.repeat(22), name: 'Original', owner: { id: 'me' } },
+            { id: 'c'.repeat(22), name: 'Foreign', owner: { id: 'friend' } },
+          ],
+          offset: 0,
+          total: 2,
+          next: null,
+        })
+      return Response.json({
+        data: [
+          { id: 'p.daily', attributes: { name: 'Dial', canEdit: true } },
+          { id: 'p.other', attributes: { name: 'Other', canEdit: false } },
+        ],
+      })
+    }),
+  )
+  expect(await viewer.action(client.pairRunner.directory)).toEqual({
+    apple: [{ id: 'p.daily', name: 'Dial', linked: true }],
+    spotify: [{ id: 'a'.repeat(22), name: 'Original', linked: true }],
+  })
+})
+it('only reads Apple on demand and supports libraries without a transfer playlist', async () => {
+  const { viewer } = await managed()
+  const reads = vi.fn(async (_url: string | URL, _init?: RequestInit) => Response.json({ data: [] }))
+  vi.stubGlobal('fetch', reads)
+  expect(await viewer.action(client.pairRunner.scan)).toMatchObject({
+    library: 0,
+    playlists: 0,
+    transferSize: 0,
+  })
+  await expect(viewer.action(client.pairRunner.scan)).rejects.toThrow()
+  expect(reads).toHaveBeenCalledTimes(2)
+  for (const [url, init] of reads.mock.calls) {
+    expect(new URL(url).origin).toBe('https://api.music.apple.com')
+    expect(init?.method ?? 'GET').toBe('GET')
+  }
 })

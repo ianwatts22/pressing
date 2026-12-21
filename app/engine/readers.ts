@@ -273,11 +273,22 @@ async function playlists(
   headers: HeadersInit,
   session: ReadSession,
   strict = false,
+  editable?: string | true,
 ): Promise<Playlist[]> {
   const result: Playlist[] = []
   for await (const { rows: page } of pages(start, headers, session)) {
     for (const row of page) {
       const entry = object(row)
+      if (
+        typeof editable === 'string' &&
+        (object(entry.owner).id !== editable || entry.collaborative === true)
+      )
+        continue
+      if (
+        editable === true &&
+        (object(entry.attributes).canEdit === false || object(entry.attributes).isCollaborative === true)
+      )
+        continue
       const name = entry.name ?? object(entry.attributes).name
       const key = id(entry.id)
       if (key && typeof name === 'string' && name.trim()) {
@@ -298,8 +309,8 @@ async function playlists(
   return result
 }
 
-export function spotifyPlaylists(token: string, session = createReadSession()) {
-  return playlists(spotify + 'me/playlists?limit=50', auth(token), session, true)
+export function spotifyPlaylists(token: string, session = createReadSession(), owner?: string) {
+  return playlists(spotify + 'me/playlists?limit=50', auth(token), session, true, owner)
 }
 
 export function applePlaylists(
@@ -307,8 +318,9 @@ export function applePlaylists(
   user: string,
   session = createReadSession(),
   strict = false,
+  editable?: true,
 ) {
-  return playlists(apple + 'me/library/playlists?limit=100', auth(developer, user), session, strict)
+  return playlists(apple + 'me/library/playlists?limit=100', auth(developer, user), session, strict, editable)
 }
 
 export function playlistDescription(value: unknown) {

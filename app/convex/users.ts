@@ -1,4 +1,7 @@
-import { v } from 'convex/values'
+import { internal } from './_generated/api'
+import { enrollPair } from './pairs'
+import { spotifyCooldown } from './searchBudget'
+import { ConvexError, v } from 'convex/values'
 import { env, internalMutation, mutation, query, type QueryCtx } from './_generated/server'
 
 function account(ctx: QueryCtx, tokenIdentifier: string) {
@@ -40,11 +43,13 @@ const status = v.array(
     checkingUntil: v.optional(v.number()),
     state: v.string(),
     held: v.number(),
+    waiting: v.optional(v.number()),
   }),
 )
 
 async function summary(ctx: QueryCtx, token: string) {
-  const links = (await account(ctx, token))?.syncs
+  const viewer = await account(ctx, token)
+  const links = viewer?.syncs
   if (!links) return []
   const [daily, pair] = await Promise.all([ctx.db.get(links.daily), ctx.db.get(links.pair)])
   const rows = []
@@ -59,21 +64,31 @@ async function summary(ctx: QueryCtx, token: string) {
       state: daily.pending ? 'unconfirmed' : daily.runningUntil ? 'interrupted' : daily.outcome,
       held: daily.held,
     })
-  if (pair)
+  const children =
+    pair && pair.manager === viewer._id
+      ? await ctx.db
+          .query('playlistPairs')
+          .withIndex('by_parent', (q) => q.eq('parent', links.pair))
+          .take(100)
+      : []
+  for (const item of [pair, ...children]) {
+    if (!item || (item.parent && item.manager !== viewer._id)) continue
     rows.push({
-      name: links.pairName,
+      name: item.label ?? links.pairName,
       twoWay: true,
       cadence:
-        pair.phase === 'changed' ||
-        pair.phase === 'pending' ||
-        (pair.cadence !== 'manual' && pair.due === Number.MAX_SAFE_INTEGER)
+        item.phase === 'changed' ||
+        item.phase === 'pending' ||
+        (item.cadence !== 'manual' && item.due === Number.MAX_SAFE_INTEGER)
           ? 'paused'
-          : pair.cadence,
-      checked: pair.checked,
-      checkingUntil: pair.until || undefined,
-      state: pair.phase === 'checking' ? 'interrupted' : pair.phase,
-      held: pair.held,
+          : item.cadence,
+      checked: item.checked,
+      checkingUntil: item.until || undefined,
+      state: item.phase === 'checking' ? 'interrupted' : item.phase,
+      held: item.held,
+      ...(item.deferred ? { waiting: item.deferred } : {}),
     })
+  }
   return rows
 }
 
@@ -99,6 +114,7 @@ export const linkPersonalSyncs = internalMutation({
     if (!viewer) throw Error('Account has not signed in yet')
     const daily = await ctx.db.query('dailySync').unique()
     const pair = await ctx.db.get(args.pair)
+    if (pair?.parent || (pair?.manager && pair.manager !== viewer._id)) throw Error('Already managed')
     if (!daily || daily.target !== args.dailyTarget || !pair || !args.pairName.trim())
       throw Error('Check the sync targets')
     if (
@@ -111,5 +127,155 @@ export const linkPersonalSyncs = internalMutation({
       syncs: { daily: daily._id, pair: args.pair, pairName: args.pairName.trim() },
     })
     return summary(ctx, token)
+  },
+})
+
+// A read-only status link never authorizes use of music credentials.
+export const setConnectedTools = internalMutation({
+  args: { subject: v.string(), pair: v.id('playlistPairs'), enabled: v.boolean() },
+  returns: v.boolean(),
+  handler: async (ctx, { subject, pair, enabled }) => {
+    const issuer = env.CLERK_JWT_ISSUER_DOMAIN
+    if (!issuer || issuer === 'disabled' || !/^user_[a-zA-Z0-9]+$/.test(subject))
+      throw Error('Invalid identity')
+    const viewer = await account(ctx, issuer + '|' + subject)
+    const root = await ctx.db.get(pair)
+    if (
+      !viewer ||
+      viewer.syncs?.pair !== pair ||
+      !root ||
+      root.parent ||
+      (root.manager && root.manager !== viewer._id)
+    )
+      throw Error('Check account link')
+    if (enabled && !root.manager) {
+      if (root.until > Date.now()) throw Error('Sync running')
+      await ctx.db.patch(pair, { manager: viewer._id })
+    }
+    await ctx.db.patch(viewer._id, { connectedTools: enabled, proposal: undefined })
+    return enabled
+  },
+})
+async function access(ctx: QueryCtx) {
+  const identity = await ctx.auth.getUserIdentity()
+  const viewer = identity && (await account(ctx, identity.tokenIdentifier))
+  if (!viewer?.connectedTools || !viewer.syncs) return null
+  const root = await ctx.db.get(viewer.syncs.pair)
+  if (!root || root.parent || root.manager !== viewer._id) return null
+  return { viewer, root }
+}
+export const connected = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => !!(await access(ctx)),
+})
+async function authorized(ctx: QueryCtx) {
+  const session = await access(ctx)
+  if (!session) throw new ConvexError({ code: 'denied' })
+  return session
+}
+export const beginRead = internalMutation({
+  args: { scan: v.boolean() },
+  handler: async (ctx, { scan }) => {
+    const { viewer, root } = await authorized(ctx)
+    const now = Date.now()
+    const until = now + (scan ? 540000 : 150000)
+    if (scan) {
+      if ((viewer.scanAfter ?? 0) > now) throw new ConvexError({ code: 'busy' })
+      await ctx.db.patch(viewer._id, { scanAfter: until })
+    } else {
+      if (Math.max(root.reservedUntil ?? 0, root.until, viewer.nextRead ?? 0) > now)
+        throw new ConvexError({ code: 'busy' })
+      if (await spotifyCooldown(ctx)) throw new ConvexError({ code: 'cooldown' })
+      await ctx.db.patch(root._id, { reservedUntil: until })
+      await ctx.db.patch(viewer._id, { nextRead: now + 1000 })
+    }
+    const daily = await ctx.db.query('dailySync').unique()
+    const linked = scan
+      ? []
+      : (await ctx.db.query('playlistPairs').take(100)).map(({ apple, spotify }) => ({ apple, spotify }))
+    if (daily) linked.push({ apple: daily.source, spotify: daily.target })
+    return { id: root._id, apple: root.apple, spotify: root.spotify, grant: root.grant, until, linked }
+  },
+})
+const lease = { id: v.id('playlistPairs'), until: v.number() }
+export const endRead = internalMutation({
+  args: { ...lease, scan: v.boolean() },
+  returns: v.boolean(),
+  handler: async (ctx, { id, until, scan }) => {
+    const row = await ctx.db.get(id)
+    if (!row?.manager) return false
+    const viewer = await ctx.db.get(row.manager)
+    if (!viewer || (scan ? viewer.scanAfter : row.reservedUntil) !== until) return false
+    if (scan) await ctx.db.patch(viewer._id, { scanAfter: Date.now() + 30000 })
+    else await ctx.db.patch(id, { reservedUntil: undefined })
+    return (await access(ctx))?.root._id === id && until > Date.now()
+  },
+})
+export const rotate = internalMutation({
+  args: { ...lease, grant: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { id, until, grant }) => {
+    if ((await ctx.db.get(id))?.reservedUntil !== until || until <= Date.now())
+      throw new ConvexError({ code: 'expired' })
+    await ctx.db.patch(id, { grant })
+    return null
+  },
+})
+export const remember = internalMutation({
+  args: {
+    ...lease,
+    ticket: v.string(),
+    apple: v.string(),
+    spotify: v.string(),
+    grant: v.string(),
+    label: v.string(),
+    anchor: v.object({ apple: v.number(), spotify: v.number(), digest: v.string() }),
+  },
+  returns: v.null(),
+  handler: async (ctx, { id, until, ...proposal }) => {
+    const { viewer, root } = await authorized(ctx)
+    if (root._id !== id || root.reservedUntil !== until || until <= Date.now())
+      throw new ConvexError({ code: 'expired' })
+    const expires = Date.now() + 600000
+    await ctx.db.patch(viewer._id, { proposal: { ...proposal, parent: id, expires } })
+    await ctx.scheduler.runAt(expires, internal.users.expire, { user: viewer._id, ticket: proposal.ticket })
+    return null
+  },
+})
+export const expire = internalMutation({
+  args: { user: v.id('users'), ticket: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { user, ticket }) => {
+    if ((await ctx.db.get(user))?.proposal?.ticket === ticket)
+      await ctx.db.patch(user, { proposal: undefined })
+    return null
+  },
+})
+export const confirm = mutation({
+  args: { ticket: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { ticket }) => {
+    const { viewer, root } = await authorized(ctx)
+    const p = viewer.proposal
+    if (!p || p.parent !== root._id || p.ticket !== ticket || p.expires <= Date.now())
+      throw new ConvexError({ code: 'expired' })
+    const daily = await ctx.db.query('dailySync').unique()
+    if (daily && (p.apple === daily.source || p.spotify === daily.target))
+      throw new ConvexError({ code: 'linked' })
+    if (await spotifyCooldown(ctx)) throw new ConvexError({ code: 'cooldown' })
+    const { apple, spotify, grant, label, parent, anchor } = p
+    await enrollPair(ctx, {
+      apple,
+      spotify,
+      grant,
+      label,
+      parent,
+      anchor,
+      manager: viewer._id,
+      cadence: 'daily',
+    })
+    await ctx.db.patch(viewer._id, { proposal: undefined })
+    return null
   },
 })

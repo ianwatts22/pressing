@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { ClerkProvider, SignIn, SignUp, UserButton, useAuth, useUser } from '@clerk/react'
 import { ConvexProviderWithClerk } from 'convex/react-clerk'
-import { ConvexReactClient, useConvexAuth, useMutation, useQuery } from 'convex/react'
+import { ConvexReactClient, useAction, useConvexAuth, useMutation, useQuery } from 'convex/react'
 import { MusicHome } from './MusicHome'
 import type { FunctionReturnType } from 'convex/server'
 import { api } from '../convex/_generated/api'
 import { ArrowRight, ArrowRightLeft } from 'lucide-react'
 import { Brand, ServiceName } from './parts'
+import { ConnectedActions, type Panel } from './ConnectedActions'
+import { AppleReview } from './AppleReview'
+import { SyncPicker } from './SyncPicker'
 import './account.css'
 
 function Retry() {
@@ -78,6 +81,7 @@ function SyncCard({ row }: { row: SyncRow }) {
       </div>
       <p>
         {checking ? states.checking : (states[state] ?? 'Check incomplete')}
+        {row.waiting && <strong> · {row.waiting} to check later</strong>}
         {held > 0 && <strong> · {held} held back</strong>}
       </p>
       {checked > 0 && (
@@ -108,15 +112,12 @@ function Syncs() {
     <>
       <section className="syncList" aria-label="Playlist syncs">
         <h2>Playlist syncs</h2>
-        {rows.map((row) => (
-          <SyncCard key={row.twoWay ? 'pair' : 'daily'} row={row} />
+        {rows.map((row, i) => (
+          <SyncCard key={i} row={row} />
         ))}
         <details>
           <summary>How these syncs work</summary>
-          <p>
-            Only verified additions go through. Tracks held back need another check. Nothing is removed. This
-            view shows status only.
-          </p>
+          <p>Only verified additions go through. Tracks held back need another check. Nothing is removed.</p>
         </details>
       </section>
       <h2 className="fileTitle">File tools</h2>
@@ -126,6 +127,15 @@ function Syncs() {
 
 function Profile() {
   const { user } = useUser()
+  const enabled = useQuery(api.users.connected)
+  const directory = useAction(api.pairRunner.directory)
+  const preview = useAction(api.pairRunner.preview)
+  const scan = useAction(api.pairRunner.scan)
+  const confirm = useMutation(api.users.confirm)
+  const [panel, open] = useState<Panel>()
+  const [queued, setQueued] = useState(false)
+  const close = () => open(undefined)
+  const active = enabled && panel
   const ensure = useMutation(api.users.ensure)
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
   useEffect(() => {
@@ -137,6 +147,7 @@ function Profile() {
 
   return (
     <MusicHome
+      focused={!!active}
       profile={
         <>
           <span className="viewer">{user?.primaryEmailAddress?.emailAddress ?? user?.fullName}</span>
@@ -144,7 +155,40 @@ function Profile() {
         </>
       }
     >
-      {status === 'failed' ? <Retry /> : status === 'pending' ? <Pending /> : <Syncs />}
+      {status === 'failed' ? (
+        <Retry />
+      ) : status === 'pending' ? (
+        <Pending />
+      ) : active === 'sync' ? (
+        <SyncPicker
+          directory={() => directory({})}
+          preview={preview}
+          confirm={async (ticket) => {
+            await confirm({ ticket })
+            setQueued(true)
+          }}
+          close={close}
+        />
+      ) : active === 'scan' ? (
+        <AppleReview scan={() => scan({})} close={close} />
+      ) : (
+        <>
+          {enabled && (
+            <ConnectedActions
+              open={(next) => {
+                setQueued(false)
+                open(next)
+              }}
+            />
+          )}
+          {enabled && queued && (
+            <p role="status" className="accountHint">
+              Daily sync scheduled. Check progress below.
+            </p>
+          )}
+          <Syncs />
+        </>
+      )}
     </MusicHome>
   )
 }
