@@ -1,6 +1,6 @@
 'use node'
 import { randomUUID } from 'node:crypto'
-import type { Track } from '../engine/types'
+import { gzipSync } from 'node:zlib'
 import { duplicateReview, type DuplicateReview } from '../engine/duplicateReview'
 import {
   spotifyTracks,
@@ -276,18 +276,24 @@ function visibility(grant: Grant, scope?: string): Visibility {
   if (!pub && !priv) throw new ConvexError({ code: 'permission' })
   return pub && priv ? 'both' : pub ? 'public' : 'private'
 }
+function readable(scope?: string): Visibility {
+  return !scope || scope.split(' ').includes('playlist-read-private') ? 'both' : 'public'
+}
 export const directory = action({
-  args: {},
+  args: { readOnly: v.optional(v.boolean()) },
   returns: v.object({
     apple: v.array(entry),
     spotify: v.array(entry),
     spotifyAccess: v.union(v.literal('public'), v.literal('private'), v.literal('both')),
   }),
-  handler: async (ctx): Promise<{ apple: Item[]; spotify: Item[]; spotifyAccess: Visibility }> =>
+  handler: async (
+    ctx,
+    { readOnly },
+  ): Promise<{ apple: Item[]; spotify: Item[]; spotifyAccess: Visibility }> =>
     readConnected(ctx, false, async (data) => {
       const token = await spotifyAccess(ctx, data)
       const session = createReadSession(data.signal)
-      const allowed = visibility(data.grant, token.scope)
+      const allowed = readOnly ? readable(token.scope) : visibility(data.grant, token.scope)
       const [apple, spotify] = await Promise.all([
         applePlaylists(data.developer, data.grant.user, session, false, true),
         spotifyPlaylists(token.access_token, session, { owner: data.grant.owner, visibility: allowed }),
@@ -370,18 +376,19 @@ export const preview = action({
     }),
 })
 
-// The shared tracklist and its private URL stay in the browser. Return only normalized
-// library tracks, in bounded arrays for libraries larger than Convex's array limit.
+// Keep shared links in the browser. Compress the normalized library to fit Convex's
+// 16 MiB response limit, including for libraries above the array length limit.
 export const library = action({
   args: {},
-  handler: async (ctx): Promise<{ pages: Track[][]; market: string; skipped: number; degraded: number }> =>
+  returns: v.object({ songs: v.bytes(), market: v.string(), skipped: v.number(), degraded: v.number() }),
+  handler: async (ctx): Promise<{ songs: ArrayBuffer; market: string; skipped: number; degraded: number }> =>
     readConnected(ctx, true, async ({ developer, grant, signal }) => {
       const session = createReadSession(signal)
       const library = await appleTracks(developer, grant.user, null, () => {}, session)
-      const pages: Track[][] = []
-      for (let i = 0; i < library.tracks.length; i += 500) pages.push(library.tracks.slice(i, i + 500))
+      const bytes = gzipSync(JSON.stringify(library.tracks))
+      if (bytes.length > 10 * 1024 * 1024) throw new ConvexError({ code: 'tooLarge' })
       return {
-        pages,
+        songs: Uint8Array.from(bytes).buffer,
         market: (await session.storefront) ?? '',
         skipped: library.skipped,
         degraded: library.degradedCatalog ?? 0,
@@ -412,7 +419,7 @@ export const playlistDuplicates = action({
         const token = await spotifyAccess(ctx, data)
         const playlists = await spotifyPlaylists(token.access_token, session, {
           owner: grant.owner,
-          visibility: visibility(grant, token.scope),
+          visibility: readable(token.scope),
         })
         if (!playlists.some((p) => p.id === id && p.name === name)) return invalid()
         return spotifyTracks(token.access_token, id, () => {}, session)

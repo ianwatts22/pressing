@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAuth } from '@clerk/react'
 import { useAction, useConvexAuth, useQuery } from 'convex/react'
 import { ConvexError } from 'convex/values'
@@ -30,9 +30,11 @@ function Compare({ current, open }: Pick<Props, 'current' | 'open'>) {
     setReading(true)
     setError('')
     try {
-      const { pages, market, skipped, degraded } = await library({})
+      const { songs, market, skipped, degraded } = await library({})
       if (!active.current) return
-      const destination = pages.flat()
+      const stream = new Blob([songs]).stream().pipeThrough(new DecompressionStream('gzip'))
+      const destination: Batch['destination'] = await new Response(stream).json()
+      if (!active.current) return
       if (!destination.length) {
         setError('No readable songs in this library.')
         return
@@ -57,9 +59,11 @@ function Compare({ current, open }: Pick<Props, 'current' | 'open'>) {
     } catch (e) {
       const code = e instanceof ConvexError ? e.data?.code : ''
       setError(
-        code === 'busy' || code === 'cooldown'
-          ? 'Another check is running or just finished. Try again in a moment.'
-          : 'Couldn’t read your Apple Music library. Try again later.',
+        code === 'tooLarge'
+          ? 'This library is too large to compare here. Use Find duplicates to check one playlist at a time.'
+          : code === 'busy' || code === 'cooldown'
+            ? 'Another check is running or just finished. Try again in a moment.'
+            : 'Couldn’t read your Apple Music library. Try again later.',
       )
     } finally {
       setReading(false)
@@ -103,16 +107,71 @@ function Compare({ current, open }: Pick<Props, 'current' | 'open'>) {
   )
 }
 
-function Viewer(props: Pick<Props, 'current' | 'open'>) {
-  const { userId } = useAuth()
-  return <Compare key={userId} {...props} />
+type ViewProps = Omit<Props, 'open'> & {
+  visible: boolean
+  children: (batch: Batch) => ReactNode
 }
-export default function LibraryMatch({ close, ...props }: Props) {
+
+// Keep the private destination inside the authenticated session, even after the dialog closes.
+function Session({ current, visible, children, close }: ViewProps) {
+  const [match, setMatch] = useState<Pick<Batch, 'destination' | 'scope'>>()
+  const batch: Batch = match
+    ? {
+        ...current,
+        destination: match.destination,
+        destinationRole: 'library',
+        scope: [current.scope[0], current.scope[1], match.scope[2], match.scope[3]],
+      }
+    : current
   return (
-    <Modal title="Match my library" close={close}>
-      <AccountProviders>
-        <Viewer {...props} />
-      </AccountProviders>
-    </Modal>
+    <>
+      {children(batch)}
+      {visible && (
+        <Modal title="Match my library" close={close}>
+          <Compare
+            current={current}
+            open={({ destination, scope }) => {
+              setMatch({ destination, scope })
+              close()
+            }}
+          />
+        </Modal>
+      )}
+    </>
+  )
+}
+function Viewer(props: ViewProps) {
+  const { sessionId, userId } = useAuth()
+  const { isAuthenticated } = useConvexAuth()
+  const enabled = useQuery(api.users.connected, isAuthenticated ? {} : 'skip')
+  return <Session key={enabled && isAuthenticated ? sessionId + '-' + userId : 'guest'} {...props} />
+}
+export default function LibraryMatch(props: ViewProps) {
+  const origin = import.meta.env.VITE_ACCOUNT_ORIGIN
+  if (origin && location.origin !== origin) {
+    return (
+      <>
+        {props.children(props.current)}
+        {props.visible && (
+          <Modal title="Match my library" close={props.close}>
+            <p>Music accounts are available on the main site.</p>
+            <a
+              href={
+                origin + '/studio' + (location.hash.startsWith('#listen=') ? location.hash : '?tracklist=1')
+              }
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open Studio
+            </a>
+          </Modal>
+        )}
+      </>
+    )
+  }
+  return (
+    <AccountProviders>
+      <Viewer {...props} />
+    </AccountProviders>
   )
 }

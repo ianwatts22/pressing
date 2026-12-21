@@ -84,6 +84,7 @@ export function Studio() {
           ? 'import'
           : null,
   )
+  const [matching, setMatching] = useState(false)
   const [notice, setNotice] = useState('')
   const [session, setSession] = useState(0)
   const [choices, setChoices] = useState(() => load<Record<string, string>>(storedChoices, {}))
@@ -93,6 +94,7 @@ export function Studio() {
   }, [redirect])
   useEffect(() => {
     const change = () => {
+      setMatching(false)
       setHash(location.hash)
       setPanel(null)
     }
@@ -130,6 +132,7 @@ export function Studio() {
     }
   }
   function open(b: Batch) {
+    setMatching(false)
     compare(undefined)
     history.replaceState(
       null,
@@ -171,7 +174,6 @@ export function Studio() {
           }
         : batch
     const rowsProps = {
-      batch: view,
       shared,
       choices,
       save,
@@ -200,28 +202,40 @@ export function Studio() {
       })
       setPanel(null)
     }
-    return (
-      <>
+    function workspace(data: Batch) {
+      return (
         <Workspace
           key={shared?.id ?? session}
           {...rowsProps}
+          batch={data}
           sharing={panel === 'share'}
           book={{ links, update, close }}
         />
-        {panel === 'library' &&
-          (hasAccounts ? (
-            <Suspense
-              fallback={
-                <Modal title="Opening your library…" close={close}>
-                  <p role="status">Loading…</p>
-                </Modal>
-              }
-            >
-              <LibraryMatch current={view} close={close} open={match} />
-            </Suspense>
-          ) : (
-            <Import current={view} close={close} open={match} reset={reset} />
-          ))}
+      )
+    }
+    if (hasAccounts && (matching || panel === 'library')) {
+      return (
+        <Suspense fallback={<p role="status">Opening your library…</p>}>
+          <LibraryMatch
+            key={shared?.id ?? session}
+            current={view}
+            visible={panel === 'library'}
+            close={() => {
+              setMatching(true)
+              close()
+            }}
+          >
+            {workspace}
+          </LibraryMatch>
+        </Suspense>
+      )
+    }
+    return (
+      <>
+        {workspace(view)}
+        {!hasAccounts && panel === 'library' && (
+          <Import current={view} close={close} open={match} reset={reset} />
+        )}
       </>
     )
   }

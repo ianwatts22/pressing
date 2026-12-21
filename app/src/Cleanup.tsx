@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { useAction } from 'convex/react'
 import { ConvexError } from 'convex/values'
@@ -10,19 +10,33 @@ import type { Entry } from './connectedTypes'
 
 export function Cleanup({ close }: { close: () => void }) {
   const scan = useAction(api.pairRunner.scan)
+  const [single, choose] = useState(false)
+  return single ? (
+    <PlaylistCheck close={() => choose(false)} />
+  ) : (
+    <AppleReview scan={() => scan({})} close={close} playlist={() => choose(true)} />
+  )
+}
+
+function PlaylistCheck({ close }: { close: () => void }) {
   const directory = useAction(api.pairRunner.directory)
   const check = useAction(api.pairRunner.playlistDuplicates)
   const [lists, setLists] = useState<ReturnType<typeof findLists>>()
   const [report, show] = useState<Awaited<ReturnType<typeof check>> & { title: string }>()
   const [busy, setBusy] = useState('')
   const [error, fail] = useState('')
-  const [single, choose] = useState(false)
+  const started = useRef(false)
+  useEffect(() => {
+    if (!started.current) {
+      started.current = true
+      void load()
+    }
+  }, [])
   async function load() {
-    choose(true)
     fail('')
     setBusy('Loading playlists…')
     try {
-      setLists(findLists(await directory({}), true))
+      setLists(findLists(await directory({ readOnly: true }), true))
     } catch {
       fail('Couldn’t read the connected playlists. Try again shortly.')
     } finally {
@@ -44,13 +58,13 @@ export function Cleanup({ close }: { close: () => void }) {
       setBusy('')
     }
   }
-  if (!single) return <AppleReview scan={() => scan({})} close={close} playlist={load} />
+
   return (
     <section className="syncPicker appleReview">
       <button
         onClick={() => {
           if (report) show(undefined)
-          else choose(false)
+          else close()
         }}
         className="bare"
       >

@@ -175,7 +175,7 @@ function Profile() {
           close={close}
         />
       ) : active === 'share' ? (
-        <SharePicker directory={() => directory({})} close={close} />
+        <SharePicker directory={() => directory({ readOnly: true })} close={close} />
       ) : active === 'scan' ? (
         <Cleanup close={close} />
       ) : (

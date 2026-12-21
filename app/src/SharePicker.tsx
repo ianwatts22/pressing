@@ -44,6 +44,9 @@ function Results({ playlists }: { playlists: Playlist[] }) {
     }
   }
 
+  const names = new Map<string, number>()
+  const label = (item: Playlist) => item.side + ':' + item.name.trim().toLowerCase()
+  for (const item of playlists) names.set(label(item), (names.get(label(item)) ?? 0) + 1)
   if (!playlists.length) return <p role="status">No public match. Try searching by playlist name.</p>
   return (
     <>
@@ -57,6 +60,7 @@ function Results({ playlists }: { playlists: Playlist[] }) {
                 {item.count !== undefined &&
                   item.count.toLocaleString() + (item.count === 1 ? ' track' : ' tracks')}
               </span>
+              {(names.get(label(item)) ?? 0) > 1 && <small>{item.id}</small>}
             </span>
             <span className="line" aria-live="polite">
               {copied === item ? (

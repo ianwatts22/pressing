@@ -180,7 +180,7 @@ it('requires separate approval for music access, bound to the exact account', as
   const { t, viewer, stranger, toggle } = await managed(false)
   for (const user of [viewer, t, stranger]) {
     expect(await user.query(client.users.connected)).toBe(false)
-    await expect(user.action(client.pairRunner.directory)).rejects.toThrow()
+    await expect(user.action(client.pairRunner.directory, {})).rejects.toThrow()
     await expect(user.action(client.pairRunner.scan)).rejects.toThrow()
     await expect(user.action(client.pairRunner.library)).rejects.toThrow()
     await expect(
@@ -283,7 +283,7 @@ it('limits the directory to personal playlists, marks existing jobs and returns 
       })
     }),
   )
-  expect(await viewer.action(client.pairRunner.directory)).toEqual({
+  expect(await viewer.action(client.pairRunner.directory, {})).toEqual({
     spotifyAccess: 'public',
     apple: [{ id: 'p.local', sharedId: 'p.daily', name: 'Dial', linked: true }],
     spotify: [
@@ -356,7 +356,7 @@ it('returns only publicly shareable playlist links, regardless of the playlist n
       if (String(url).includes('accounts.spotify.com'))
         return Response.json({
           access_token: 'secret',
-          scope: 'playlist-modify-private playlist-modify-public',
+          scope: 'playlist-read-private playlist-modify-private',
         })
       if (String(url).includes('api.spotify.com'))
         return Response.json({
@@ -373,7 +373,7 @@ it('returns only publicly shareable playlist links, regardless of the playlist n
       })
     }),
   )
-  const { apple, spotify } = await viewer.action(client.pairRunner.directory)
+  const { apple, spotify } = await viewer.action(client.pairRunner.directory, { readOnly: true })
   expect(apple[0]!.shareUrl).toBe('https://music.apple.com/playlist/pl.list0')
   expect(apple[1]!.shareUrl).toBeUndefined()
   expect(spotify[0]!.shareUrl).toBeUndefined()
@@ -404,4 +404,39 @@ it('checks a linked playlist without a file or a playlist write', async () => {
     await viewer.action(client.pairRunner.playlistDuplicates, { side: 'apple', id: 'p.local', name: 'Dial' }),
   ).toMatchObject({ count: 0, rows: [] })
   expect(reads).toHaveBeenCalledTimes(2)
+})
+
+it('checks private playlists with read access while only public edits are enabled', async () => {
+  const { viewer } = await managed()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string | URL) => {
+      if (String(url).includes('accounts.spotify.com'))
+        return Response.json({
+          access_token: 'secret',
+          scope: 'playlist-read-private playlist-modify-public',
+        })
+      if (String(url).includes('api.spotify.com'))
+        return Response.json({
+          items: [{ id: 'z'.repeat(22), name: 'Personal', public: false, owner: { id: 'me' } }],
+          offset: 0,
+          total: 1,
+          next: null,
+        })
+      return Response.json({ data: [] })
+    }),
+  )
+  const { spotify } = await viewer.action(client.pairRunner.directory, { readOnly: true })
+  expect(spotify).toHaveLength(1)
+  expect(spotify[0]?.shareUrl).toBeUndefined()
+})
+it('returns a compressed private comparison without exposing credentials', async () => {
+  const { viewer } = await managed()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ data: [] })),
+  )
+  const { songs } = await viewer.action(client.pairRunner.library)
+  const stream = new Blob([songs]).stream().pipeThrough(new DecompressionStream('gzip'))
+  expect(await new Response(stream).json()).toEqual([])
 })
