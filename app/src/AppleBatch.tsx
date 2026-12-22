@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react'
 import { useAction, useConvexConnectionState, useMutation } from 'convex/react'
 import { ConvexError } from 'convex/values'
 import { Modal } from './parts'
@@ -122,7 +122,7 @@ function ChooseCopies({
   ticket: string
   items: Copy[]
   selection: number[]
-  change: (next: number[]) => void
+  change: Dispatch<SetStateAction<number[]>>
   expired: boolean
   review: () => void
   dismiss: () => void
@@ -138,10 +138,14 @@ function ChooseCopies({
     setKeepError('')
     try {
       await keep({ ticket, index, keep: !kept?.includes(index) })
-      change(selection.filter((i) => i !== index))
-      show(undefined)
-    } catch {
-      setKeepError('Couldn’t save this choice. Check your connection and try again.')
+      change((current) => current.filter((i) => i !== index))
+      show((current) => (current === index ? undefined : current))
+    } catch (e) {
+      setKeepError(
+        e instanceof ConvexError && e.data?.code === 'size'
+          ? 'You’ve saved 2,000 choices. Reset kept copies before adding more.'
+          : 'Couldn’t save this choice. Check your connection and try again.',
+      )
     } finally {
       setSaving(false)
     }
@@ -501,6 +505,14 @@ export function AppleBatch({
   const [picks, select] = useState(() => defaults(items).filter((i) => !batch.kept?.includes(i)))
   const selection = picks.filter((i) => !batch.kept?.includes(i))
   useEffect(() => {
+    if (batch.kept?.length)
+      select((current) =>
+        current.some((i) => batch.kept?.includes(i))
+          ? current.filter((i) => !batch.kept?.includes(i))
+          : current,
+      )
+  }, [batch.kept])
+  useEffect(() => {
     if (phase !== 'ready' && phase !== 'preview') return
     const tick = () => setExpiredAt(Date.now() >= expires ? expires : undefined)
     tick()
@@ -533,7 +545,7 @@ export function AppleBatch({
       ? 'Your preview expired'
       : confirm === 'prepare'
         ? 'Prepare ' + count(chosen.length, 'replacement') + '?'
-        : count(items.length, 'recommended replacement'),
+        : count(items.length - (batch.kept?.length ?? 0), 'recommended replacement'),
     preparing: 'Preparing replacements…',
     paused: 'Preparation paused',
     ready: expired ? 'Recheck before deleting' : 'Finish in Music on Mac',

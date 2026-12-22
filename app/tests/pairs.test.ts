@@ -1180,7 +1180,10 @@ it('keeps a protected edition out of stale submissions and subsequent scans', as
   await expect(stranger.mutation(client.users.keepEdition, remember)).rejects.toThrow()
   await expect(viewer.mutation(client.users.keepEdition, { ...remember, index: 42 })).rejects.toThrow()
   await viewer.mutation(client.users.keepEdition, remember)
-  expect(await status()).toMatchObject({ kept: [0] })
+  expect(await status()).toMatchObject({
+    kept: [0],
+    coverageBreakdown: { eligible: 0, planned: 0, overlaps: 0, catalog: 1 },
+  })
   await expect(run('prepare')).rejects.toThrow()
   await expect(
     viewer.action(client.pairRunner.cleanup, { ticket, step: 'prepare', selection: [0, 1] }),
@@ -1205,7 +1208,7 @@ it('undoing a keep decision never prepares a replacement and disconnect clears r
   const remember = { ticket, index: 1, keep: true }
   await viewer.mutation(client.users.keepEdition, remember)
   await viewer.mutation(client.users.keepEdition, { ...remember, keep: false })
-  expect(await status()).toMatchObject({ kept: [], phase: 'preview' })
+  expect(await status()).toMatchObject({ kept: [], coverageBreakdown: { catalog: 1 }, phase: 'preview' })
   await viewer.mutation(client.users.keepEdition, remember)
   await toggle(false)
   expect(

@@ -380,6 +380,28 @@ export const cleanupStatus = query({
         phase: view.phase === 'preparing' ? ('paused' as const) : ('blocked' as const),
         reason: 'The last check was interrupted. Keep the originals.',
       }
+    if (view.kept?.length && view.coverageBreakdown) {
+      const summary = view.coverageBreakdown
+      const kept = view.kept.map((i) => view.items[i]!)
+      const saved = kept.filter((i) => i.saved)
+      const overlaps = saved.filter((i) => i.overlaps?.length).length
+      const reason = 'Kept by you'
+      const count = saved.length + (summary.excluded.find((e) => e.reason === reason)?.count ?? 0)
+      const excluded = summary.excluded.filter((e) => e.reason !== reason)
+      if (count) excluded.push({ reason, count })
+      return {
+        ...view,
+        coverageBreakdown: {
+          ...summary,
+          excluded,
+          eligible: summary.eligible - saved.length,
+          planned: summary.planned - saved.length,
+          baseline: summary.baseline - saved.length + overlaps,
+          overlaps: summary.overlaps - overlaps,
+          catalog: summary.catalog - (kept.length - saved.length),
+        },
+      }
+    }
     return view
   },
 })
