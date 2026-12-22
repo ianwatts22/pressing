@@ -117,7 +117,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
       lists,
       async (side, t) => {
         if (side === 'spotify') return spotifyMatches(token, t, signal, true, searches, 'complete')
-        const result = await appleCandidates(t, developer, user, session)
+        const result = await appleCandidates(t, developer, user, session, false, undefined, undefined, true)
         return result.incomplete ? [] : result.tracks
       },
       pairBatchSize,

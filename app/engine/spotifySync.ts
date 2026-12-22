@@ -374,9 +374,7 @@ export async function spotifyMatches(
     if (
       recordingOnly === 'complete' &&
       results.some(
-        (track) =>
-          code(track) === isrc &&
-          (track.explicit === null || !track.seconds || !track.album || !track.albumArtist),
+        (track) => code(track) === isrc && (track.explicit === null || !track.seconds || !track.album),
       )
     ) {
       incomplete = true

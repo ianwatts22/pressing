@@ -577,6 +577,7 @@ export async function appleCandidates(
   preferEditions = false,
   related?: () => Promise<string[]>,
   savedIds?: ReadonlySet<string>,
+  pairLookup = false,
 ): Promise<{ market: string; tracks: Track[]; incomplete: boolean }> {
   const headers = auth(developer, user)
   session.storefront ??= getMarket(headers, session).catch((error) => {
@@ -696,7 +697,8 @@ export async function appleCandidates(
       const fresh = details.get(id)
       if (
         !fresh ||
-        !albumCredit(fresh) ||
+        (!albumCredit(fresh) &&
+          (!pairLookup || fresh.explicit === null || !fresh.seconds || !isrc || code(fresh) !== isrc)) ||
         !fresh.album.trim() ||
         (savedIds?.has(id) && code(fresh) !== isrc)
       ) {

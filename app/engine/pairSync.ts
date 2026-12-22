@@ -1,6 +1,6 @@
 import { differentMix } from './duplicateReview'
 import { reviewMatch, resolveEdition } from './reviewMatch'
-import { artistRemix, barcodeCheck, creditAgreement } from './barcode'
+import { artistRemix, barcodeCheck, creditAgreement, gtin } from './barcode'
 import { SearchPaused } from './searchGate'
 import { matchedPositions } from './coverage'
 import {
@@ -259,6 +259,56 @@ const sameVersion = (a: Track, b: Track) =>
 
 type Decision = { pick: Track } | { reason: PairHoldReason }
 
+function missingOwnerConflict(source: Track, target: Track) {
+  if (words(source.albumArtist) && words(target.albumArtist)) return false
+  const slots = [
+    source.barcodeSlot,
+    target.barcodeSlot,
+    source.releaseSlot?.split('/').slice(1).join('/'),
+    target.releaseSlot?.split('/').slice(1).join('/'),
+  ].filter(Boolean)
+  return Boolean(
+    (source.releaseSlot && target.releaseSlot && source.releaseSlot !== target.releaseSlot) ||
+    (source.barcode &&
+      target.barcode &&
+      source.barcode !== target.barcode &&
+      (!gtin(source.barcode) || gtin(source.barcode) !== gtin(target.barcode))) ||
+    new Set(slots).size > 1 ||
+    (source.isSingle !== undefined && target.isSingle !== undefined && source.isSingle !== target.isSingle),
+  )
+}
+
+// Some catalog responses omit the album artist even when the full track
+// credits are present. This path cannot infer a rating, release or performer.
+function exactReleaseWithMissingOwner(source: Track, options: Track[]) {
+  if (source.explicit === null || !words(source.album) || isCompilation(source)) return
+  const same = options.filter(
+    (t) => words(t.album) === words(source.album) && compareCatalogRelease(source, t).creditsAgree,
+  )
+  if (same.length !== 1) return
+  const target = same[0]!
+  const known = words(source.albumArtist) || words(target.albumArtist)
+  if (
+    (words(source.albumArtist) && words(target.albumArtist)) ||
+    (known && (known !== songCredits(source).artist || known !== songCredits(target).artist)) ||
+    (!known &&
+      (source.seconds !== target.seconds ||
+        words(source.artist) !== words(target.artist) ||
+        words(source.title) !== words(target.title))) ||
+    source.explicit !== target.explicit ||
+    Math.abs(source.seconds! - target.seconds!) > 1
+  )
+    return
+  const match = compareCatalogRelease(source, target)
+  if (
+    match.safe &&
+    match.creditsAgree &&
+    ((words(source.artist) === words(target.artist) && words(source.title) === words(target.title)) ||
+      sameFeature(source, target))
+  )
+    return target
+}
+
 function decide(source: Track, picks: Track[]): Decision {
   if (!picks.length) return { reason: 'No complete catalog result' }
   const exact = picks.filter((t) => code(source) && code(source) === code(t))
@@ -285,7 +335,9 @@ function decide(source: Track, picks: Track[]): Decision {
     (t) => (source.explicit !== null && t.explicit !== null) || (album(t) && album(t) === album(source)),
   )
   if (!releases.length) return { reason: 'Rating conflict' }
-  const viable = releases.filter(
+  const consistent = releases.filter((t) => !missingOwnerConflict(source, t))
+  if (!consistent.length) return { reason: 'Ambiguous release' }
+  const viable = consistent.filter(
     (t) =>
       (source.explicit !== null && t.explicit !== null) ||
       (album(source) && album(t) && words(source.albumArtist) && words(t.albumArtist)),
@@ -306,6 +358,8 @@ function decide(source: Track, picks: Track[]): Decision {
       return { pick: candidate }
   }
 
+  const exactRelease = exactReleaseWithMissingOwner(source, viable)
+  if (exactRelease) return { pick: exactRelease }
   const versions = viable.filter((t) => sameVersion(source, t))
   if (!versions.length) return { reason: 'Version differs' }
   if (versions.length === 1 && barcodeCheck(source, versions[0]!) === 'verified')
@@ -524,6 +578,10 @@ export class WriteDeclined extends Error {
   }
 }
 
+export function matchingIdentity(t: Track) {
+  return JSON.stringify([identity(t), t.available, t.isSingle, t.releaseSlot, t.barcode, t.barcodeSlot])
+}
+
 export async function applyPair(
   before: Lists,
   additions: Lists,
@@ -541,9 +599,7 @@ export async function applyPair(
       return (
         tracks.length === wanted[side].length &&
         matchesPrefix(tracks, wanted[side]) &&
-        observed[side].every(
-          (t, i) => t.available === tracks[i]!.available && identity(t) === identity(tracks[i]!),
-        )
+        observed[side].every((t, i) => matchingIdentity(t) === matchingIdentity(tracks[i]!))
       )
     })
   const verify = async (previous?: Lists) => {

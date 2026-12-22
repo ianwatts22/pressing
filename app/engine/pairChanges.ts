@@ -1,7 +1,7 @@
 import { code, identity, words } from './matcher'
 import type { Side } from './pairSync'
 import type { Track } from './types'
-import { anchorFor, verifiedCandidate, pairDiff } from './pairSync'
+import { anchorFor, matchingIdentity, verifiedCandidate, pairDiff } from './pairSync'
 
 type Lists = { apple: Track[]; spotify: Track[] }
 type Snapshot = Pick<Awaited<ReturnType<typeof pairSnapshot>>, 'apple' | 'spotify'>
@@ -19,7 +19,7 @@ export async function matchingInputs(lists: Lists) {
   const keys = (tracks: Track[]) =>
     tracks.map((t) => ({
       ...t,
-      id: JSON.stringify([identity(t), t.available, t.isSingle, t.releaseSlot, t.barcode, t.barcodeSlot]),
+      id: matchingIdentity(t),
     }))
   return (await anchorFor({ apple: keys(lists.apple), spotify: keys(lists.spotify) })).digest
 }

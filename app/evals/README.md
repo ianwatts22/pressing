@@ -67,3 +67,9 @@ For a dataset import, map `input` to input, `expected` to expected output, and p
 ## Change a label
 
 [gold.ts](gold.ts) and [cases.ts](cases.ts) store hand-authored expectations independent of the production matcher. Choose one-based candidate positions and document the decision. Rebuild with `node evals/run.ts --write`, inspect the JSONL diff and rerun tests. Assign new stable IDs instead of reusing an old ID for a different scenario. Keep accepted human labels and real data in separately versioned sets.
+
+## Connected playlist matching
+
+Run `pnpm exec vitest run evals/pairReleases.test.ts engine/pairEvidence.test.ts engine/pairHolds.test.ts tests/pairs.test.ts` from the app directory. The connected matcher sees a single source and catalog results. The 81 applicable v2 rows use normalized or Spotify and Apple payloads with no prior results, library reuse or existing playlist entries. The test checks the chosen release in both candidate orders, fails any unwanted pick and tracks coverage independently.
+
+On this synthetic subset, the baseline connected matcher selected 12 of 28 expected releases. The missing album artist fallback raised it to 22 of 28 and left all 53 review cases untouched. These cases informed development. They do not measure search recall, accuracy on a listener’s music, or write success. The separate credit suite also checks ambiguous guest and remix credits. Use the read-only pair diagnostics and verified post-write counts for live comparisons.
