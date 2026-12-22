@@ -6,6 +6,8 @@ import {
   checkLocations,
   confirmsEdition,
   compatible,
+  optionalCopy,
+  unratedEdition,
   requireSafe,
   type Batch,
   type Inventory,
@@ -89,14 +91,19 @@ export async function runCleanup(
     'The cleanup playlist name is missing or in use. Keep the originals.',
   )
   const catalog = await provider.catalog(items.flatMap(({ source, target }) => [source.id, target.id]))
-  for (const { source, target } of items) {
+  for (const { source, target, unrated } of items) {
     const from = catalog.find((song) => song.id === source.id)
     const to = catalog.find((song) => song.id === target.id)
-    requireSafe(from && to && compatible(from, to), 'The current recordings differ. Keep the originals.')
+    requireSafe(
+      from &&
+        to &&
+        (unrated ? optionalCopy(source, target) && unratedEdition(from, to) : compatible(from, to)),
+      'The current recordings differ. Keep the originals.',
+    )
     for (const t of [source, target]) {
       const current = catalog.find((song) => song.id === t.id)
       requireSafe(
-        current && confirmsEdition(t, current) && (t === source || !isCompilation(current)),
+        current && confirmsEdition(t, current, unrated) && (t === source || !isCompilation(current)),
         'Apple’s catalog no longer confirms these editions. Keep the originals.',
       )
     }

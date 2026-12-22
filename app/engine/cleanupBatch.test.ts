@@ -391,3 +391,65 @@ it('budgets the displayed playlist names alongside the sealed plan', async () =>
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
   expect((bytes(batch) * 4) / 3 + bytes(preview(batch, ''))).toBeLessThanOrEqual(600000)
 })
+
+it('allows a missing single suffix only on the same independently confirmed single ID', async () => {
+  const { confirmsEdition } = await import('./cleanupBatch')
+  const song = { ...a.target, isSingle: true }
+  expect(confirmsEdition(song, { ...song, album: 'Blue - Single' })).toBe(true)
+  for (const change of [
+    { id: '900' },
+    { isSingle: undefined },
+    { album: 'Blue - EP' },
+    { album: 'Blue Deluxe' },
+    { album: 'Blue (Remaster)' },
+    { explicit: null },
+  ]) {
+    expect(confirmsEdition(song, { ...song, album: 'Blue - Single', ...change })).toBe(false)
+  }
+})
+it('limits unlisted ratings to two saved copies with identical credits, recording, duration and release evidence', async () => {
+  const { optionalCopy, confirmsEdition } = await import('./cleanupBatch')
+  const source = { ...a.source, explicit: null, releaseSlot: '2023-10-10/1/1' }
+  const target = { ...a.target, explicit: null, releaseSlot: '2022-10-10/1/1' }
+  expect(optionalCopy(source, target)).toBe(true)
+  expect(compatible(source, target)).toBe(false)
+  expect(confirmsEdition(source, source)).toBe(false)
+  expect(confirmsEdition(source, source, true)).toBe(true)
+  expect(confirmsEdition(source, { ...source, releaseSlot: target.releaseSlot }, true)).toBe(false)
+  for (const change of [
+    { isrc: 'USAAA1000012' },
+    { library: false },
+    { available: false },
+    { explicit: true },
+    { explicit: false },
+    { version: 'Radio edit' },
+    { artist: 'Guest' },
+    { album: 'Album (DJ Mix)' },
+    { seconds: 226 },
+    { releaseSlot: undefined },
+    { libraryId: 'i.old1' },
+    { compilation: true },
+  ]) {
+    expect(optionalCopy(source, { ...target, ...change })).toBe(false)
+  }
+})
+
+it('holds competing title albums and rechecks current single evidence independently of saved copies', async () => {
+  const { optionalCopy, unratedEdition } = await import('./cleanupBatch')
+  const source = {
+    ...a.source,
+    albumArtist: 'River',
+    compilation: false,
+    explicit: null,
+    album: a.source.title,
+    releaseSlot: '2023-10-10/1/1',
+  }
+  const target = { ...a.target, explicit: null, releaseSlot: '2022-10-10/1/1' }
+  expect(optionalCopy(source, target)).toBe(false)
+  expect(optionalCopy({ ...source, isSingle: true }, target)).toBe(true)
+  expect(unratedEdition({ ...source, isSingle: false }, target)).toBe(false)
+  expect(unratedEdition({ ...source, album: source.album + ' - Single' }, target)).toBe(true)
+  expect(unratedEdition({ ...source, album: source.album + ' - Single', isSingle: false }, target)).toBe(
+    false,
+  )
+})

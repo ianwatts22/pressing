@@ -83,3 +83,11 @@ it('keeps protected copies out of default selection and disables their checkboxe
   expect(inputs[0]).not.toContain('checked')
   expect(inputs[1]).toContain('checked')
 })
+
+it('never includes unlisted ratings in the default selection', () => {
+  const html = screen('preview', false, [{ ...copy, unrated: true }, copy])
+  const inputs = html.match(/<input[^>]+type="checkbox"[^>]*>/g) ?? []
+  expect(inputs[0]).not.toContain('checked')
+  expect(inputs[1]).toContain('checked')
+  expect(html).toContain('Rating unlisted on both copies')
+})

@@ -1,9 +1,16 @@
-import { confirmsEdition, compatible, type VerifiedPair, type Inventory } from './cleanupBatch'
+import {
+  optionalCopy,
+  unratedEdition,
+  confirmsEdition,
+  compatible,
+  type VerifiedPair,
+  type Inventory,
+} from './cleanupBatch'
 import type { AppleInventory } from './readers'
 import { alternateEditions, currentCredit } from './compilationSearch'
 import { playlistRecovery, type RecoveryProposal } from './playlistRecovery'
 import { cleanupImpact, editionDuplicates, type PlaylistSnapshot } from './consolidate'
-import { albumFamily, editionName, preferredCopy } from './editions'
+import { albumFamily, editionName, preferredCopy, confirmedShortRelease } from './editions'
 import { albumCredit, code, isCompilation, songCredits, words } from './matcher'
 import {
   catalogArt,
@@ -55,10 +62,7 @@ function competingAlbums(candidates: Track[], reviewing: boolean) {
   if (!reviewing) return releases
   // A title track alone is not evidence of a single. Only disregard labeled
   // singles and EPs for review alongside a full album.
-  const albums = releases.filter((t) => {
-    const suffix = /\s(?:[-–—]\s+|[(\[])(ep|single)[)\]]?\s*$/i.exec(t.album)?.[1]?.toLowerCase()
-    return suffix !== 'ep' && (suffix !== 'single' || t.isSingle === false)
-  })
+  const albums = releases.filter((t) => !confirmedShortRelease(t))
   return albums.some((t) => ['Album', 'Deluxe'].includes(editionName(t))) ? albums : releases
 }
 
@@ -406,6 +410,35 @@ export async function auditApple(
         continue
       }
       verified.push({ ...p, fromArt: catalogArt(source), toArt: catalogArt(target) })
+    }
+    for (const { keep, others, advice } of review) {
+      if (others.length !== 1 || advice?.choice !== 'prefer') continue
+      const old = others[0]!
+      if (
+        reasons.has(code(old)) ||
+        protectedIds.has(old.id) ||
+        protectedIds.has(keep.id) ||
+        !optionalCopy(old, keep)
+      )
+        continue
+      const a = await session.catalog.get(old.id)
+      const b = await session.catalog.get(keep.id)
+      if (
+        !a ||
+        !b ||
+        !confirmsEdition(old, a, true) ||
+        !confirmsEdition(keep, b, true) ||
+        !unratedEdition(a, b)
+      )
+        continue
+      verified.push({
+        source: old,
+        target: keep,
+        kind: 'strict',
+        unrated: true,
+        fromArt: catalogArt(a),
+        toArt: catalogArt(b),
+      })
     }
     await inspect({ ...inventory, names }, verified, reasons)
   }

@@ -29,7 +29,7 @@ type Copy = BatchView['items'][number]
 
 const limit = 25
 const defaults = (items: Copy[]) =>
-  items.flatMap((item, i) => (item.overlaps?.length ? [] : [i])).slice(0, limit)
+  items.flatMap((item, i) => (item.unrated || item.overlaps?.length ? [] : [i])).slice(0, limit)
 function Sleeve({ src }: { src?: string }) {
   const [broken, setBroken] = useState(false)
   return src && !broken && /^https:\/\/[\w.-]+\.mzstatic\.com\//i.test(src) ? (
@@ -179,7 +179,10 @@ function ChooseCopies({
   const selectMore = visible
     .filter(
       (i) =>
-        !kept?.includes(i) && !selection.includes(i) && (filter === 'Repeats' || !items[i]?.overlaps?.length),
+        !items[i]?.unrated &&
+        !kept?.includes(i) &&
+        !selection.includes(i) &&
+        (filter === 'Repeats' || !items[i]?.overlaps?.length),
     )
     .slice(0, remaining)
   function toggle(i: number) {
@@ -269,7 +272,7 @@ function ChooseCopies({
                   <label className="choiceCheck">
                     <input
                       type="checkbox"
-                      aria-label={`Select ${item.title} by ${item.artist}${repeat ? ', shortens playlists' : ''}`}
+                      aria-label={`Select ${item.title} by ${item.artist}${item.unrated ? ', ratings unlisted' : ''}${repeat ? ', shortens playlists' : ''}`}
                       disabled={kept?.includes(i) || (!checked && !remaining)}
                       checked={checked}
                       onChange={() => toggle(i)}
@@ -290,6 +293,7 @@ function ChooseCopies({
                   <span className="rowTrack">
                     <strong>{item.title}</strong>
                     <span>{item.artist}</span>
+                    {item.unrated && !kept?.includes(i) && <small>Rating unlisted on both copies</small>}
                     {kept?.includes(i) ? (
                       <small>Keeping current copy</small>
                     ) : (
@@ -532,6 +536,7 @@ export function AppleBatch({
   const chosen = preview ? items.filter((_, i) => selection.includes(i)) : items
   const removed = chosen.reduce((n, item) => n + (item.overlaps?.length ?? 0), 0)
   const library = chosen.filter((item) => !item.saved).length
+  const unrated = chosen.filter((i) => i.unrated).length
   const additions = chosen.reduce((sum, item) => sum + item.positions, 0)
   const playlistCount =
     chosen.length === items.length
@@ -545,7 +550,10 @@ export function AppleBatch({
       ? 'Your preview expired'
       : confirm === 'prepare'
         ? 'Prepare ' + count(chosen.length, 'replacement') + '?'
-        : count(items.length - (batch.kept?.length ?? 0), 'recommended replacement'),
+        : count(
+            items.length - (batch.kept?.length ?? 0),
+            items.some((item) => item.unrated) ? 'replacement option' : 'recommended replacement',
+          ),
     preparing: 'Preparing replacements…',
     paused: 'Preparation paused',
     ready: expired ? 'Recheck before deleting' : 'Finish in Music on Mac',
@@ -563,7 +571,11 @@ export function AppleBatch({
     setError('')
     ask(undefined)
     try {
-      await cleanup({ ticket: batch.ticket, step, ...(step === 'prepare' && preview ? { selection } : {}) })
+      await cleanup({
+        ticket: batch.ticket,
+        step,
+        ...(step === 'prepare' && preview ? { selection, ...(unrated ? { includeUnrated: true } : {}) } : {}),
+      })
       if (step === 'dismiss') onDismiss()
     } catch (e) {
       setError(failed(e))
@@ -617,6 +629,12 @@ export function AppleBatch({
             </p>
           ) : (
             <>
+              {!!unrated && prepare && confirm === 'prepare' && (
+                <p className="appleHold">
+                  Apple lists no content rating for either copy of {count(unrated, 'selected song')}. The
+                  recording codes, credits and runtimes match.
+                </p>
+              )}
               {!!removed && !expired && (prepare || ready) && (
                 <p className="appleHold">
                   Deleting the old copies removes {count(removed, 'playlist entry', 'playlist entries')} in

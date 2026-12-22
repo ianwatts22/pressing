@@ -443,6 +443,7 @@ it('returns a compressed private comparison without exposing credentials', async
 
 async function cleanupAccount(
   opts: {
+    unrated?: boolean
     lostCreate?: 'recover' | 'collision' | 'changed'
     preflight429?: boolean
     shared?: boolean
@@ -491,12 +492,22 @@ async function cleanupAccount(
         albumName: album,
         durationInMillis: 210000,
         isrc: Number(id) > 200 ? 'USXXX2600002' : 'USXXX2600001',
-        contentRating: 'explicit',
+        contentRating: opts.unrated && Number(id) <= 200 ? undefined : 'explicit',
+        discNumber: 1,
+        trackNumber: 1,
         playParams: lib ? { id: ref, catalogId: id } : { id },
       },
       relationships: {
         albums: {
-          data: [{ attributes: { artistName: old ? 'Various Artists' : artistName, isCompilation: old } }],
+          data: [
+            {
+              attributes: {
+                artistName: old ? 'Various Artists' : artistName,
+                isCompilation: old,
+                releaseDate: '2000-01-01',
+              },
+            },
+          ],
         },
       },
     }
@@ -559,7 +570,7 @@ async function cleanupAccount(
     phase: 'preview',
     additions: opts.overlap ? 1 : 2,
     playlistCount: 1,
-    items: [{ saved: !opts.overlap }, { saved: !!opts.overlap }],
+    items: [{ saved: !opts.overlap && !opts.unrated }, { saved: !!opts.overlap || !!opts.unrated }],
   })
   const ticket = view!.ticket
   const run = (step: 'prepare' | 'verify' | 'recheck' | 'dismiss') =>
@@ -1241,4 +1252,24 @@ it('runs aggregate cleanup comparisons without modifying an existing preview', a
   expect(await read()).toMatchObject({ groups: { groups: 1, planned: 1, catalog: 1 } })
   expect(await status()).toEqual(view)
   expect(posts).toEqual([])
+})
+
+it('requires separate consent for pairs with two unlisted content ratings and verifies them again', async () => {
+  const { viewer, status, ticket, posts, run } = await cleanupAccount({ unrated: true })
+  expect(await status()).toMatchObject({
+    coverageBreakdown: { unrated: 1, catalog: 1, planned: 0 },
+    items: [{ saved: false }, { unrated: true, saved: true }],
+  })
+  await expect(run('prepare')).rejects.toThrow()
+  await expect(
+    viewer.action(client.pairRunner.cleanup, { ticket, step: 'prepare', selection: [1] }),
+  ).rejects.toThrow()
+  expect(posts).toHaveLength(0)
+  await viewer.action(client.pairRunner.cleanup, {
+    ticket,
+    step: 'prepare',
+    selection: [1],
+    includeUnrated: true,
+  })
+  expect(await status()).toMatchObject({ phase: 'ready', items: [{ unrated: true }] })
 })

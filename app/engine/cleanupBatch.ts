@@ -1,6 +1,6 @@
-import { albumFamily, editionName } from './editions'
+import { albumFamily, editionName, confirmedShortRelease } from './editions'
 import { code, identity, isCompilation, words } from './matcher'
-import { differentMix, reviewableRecording } from './duplicateReview'
+import { differentMix, reviewableRecording, reviewAdvice } from './duplicateReview'
 import type { AppleInventory, AppleSlot, Playlist } from './readers'
 import type { RecoveryProposal } from './playlistRecovery'
 import type { Track } from './types'
@@ -17,6 +17,7 @@ export type BatchView = {
     from: string
     to: string
     positions: number
+    unrated?: boolean
     saved: boolean
     fromArt?: string
     toArt?: string
@@ -30,7 +31,7 @@ export type BatchView = {
   reason: string
   name: string
 }
-type Pair = { source: Track; target: Track; fromArt?: string; toArt?: string }
+type Pair = { unrated?: boolean; source: Track; target: Track; fromArt?: string; toArt?: string }
 type Affected = {
   id: string
   name: string
@@ -80,8 +81,64 @@ export function compatible(a: Track, b: Track) {
     reviewableRecording(a, b)
   )
 }
-export function confirmsEdition(t: Track, current: Track | undefined) {
-  return !!current && current.id === t.id && compatible(t, current) && words(t.album) === words(current.album)
+// Missing ratings are never converted to clean. Only offer a separately selected pair
+// when both editions already exist in the library and all four records agree.
+const exactText = (str: string) => str.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ')
+function unratedMatch(a: Track, b: Track) {
+  return (
+    [a, b].every(
+      (t) =>
+        t.explicit === null &&
+        songId(t) &&
+        !!words(t.title) &&
+        !!words(t.artist) &&
+        !!words(t.album) &&
+        !!t.releaseSlot,
+    ) &&
+    a.seconds === b.seconds &&
+    exactText(a.title) === exactText(b.title) &&
+    exactText(a.artist) === exactText(b.artist) &&
+    exactText(a.version) === exactText(b.version) &&
+    !differentMix([a, b]) &&
+    reviewableRecording(a, b)
+  )
+}
+export function optionalCopy(source: Track, target: Track) {
+  return (
+    source.library &&
+    target.library &&
+    !!source.libraryId &&
+    !!target.libraryId &&
+    source.libraryId !== target.libraryId &&
+    unratedEdition(source, target)
+  )
+}
+export function unratedEdition(source: Track, target: Track) {
+  return (
+    unratedMatch(source, target) &&
+    reviewAdvice(target, [source]).choice === 'prefer' &&
+    (isCompilation(source) ||
+      (confirmedShortRelease(source) && ['Album', 'Deluxe'].includes(editionName(target))) ||
+      (editionName(source) === 'Album' &&
+        editionName(target) === 'Deluxe' &&
+        albumFamily(source.album) === albumFamily(target.album)))
+  )
+}
+function sameAlbum(a: Track, b: Track) {
+  if (words(a.album) === words(b.album)) return true
+  // Apple sometimes omits the format suffix on the library copy of a single.
+  const base = (s: string) => words(s.replace(/\s+[-–—]\s+single$/i, ''))
+  return a.isSingle === true && b.isSingle === true && !!base(a.album) && base(a.album) === base(b.album)
+}
+export function confirmsEdition(t: Track, current: Track | undefined, unrated = false) {
+  if (!current || current.id !== t.id || !sameAlbum(t, current)) return false
+  if (!unrated) return compatible(t, current)
+  return (
+    unratedMatch(t, current) &&
+    t.releaseSlot === current.releaseSlot &&
+    isCompilation(t) === isCompilation(current) &&
+    words(t.albumArtist) === words(current.albumArtist)
+  )
 }
 function hit(t: Track, s: AppleSlot) {
   return t.id === s.id || (!!t.libraryId && t.libraryId === s.ref)
@@ -115,6 +172,7 @@ export type GroupReport = {
   planned: number
   baseline: number
   overlaps: number
+  unrated?: number
   catalog: number
   excluded: { reason: string; count: number }[]
 }
@@ -130,7 +188,8 @@ export function breakdown(inspect: Inspection, batch: Batch | null): GroupReport
     if (reason === '') eligible++
     else counts.set(reason, (counts.get(reason) ?? 0) + 1)
   }
-  const planned = batch?.items.filter((i) => inspect.reasons.has(code(i.source))) ?? []
+  const unrated = batch?.items.filter((i) => i.unrated).length ?? 0
+  const planned = batch?.items.filter((i) => !i.unrated && inspect.reasons.has(code(i.source))) ?? []
   const overlaps = planned.filter((i) =>
     batch!.affected.some((l) => l.slots.some((s) => s.key === i.source.id && s.existing !== undefined)),
   ).length
@@ -140,7 +199,8 @@ export function breakdown(inspect: Inspection, batch: Batch | null): GroupReport
     planned: planned.length,
     overlaps,
     baseline: planned.length - overlaps,
-    catalog: (batch?.items.length ?? 0) - planned.length,
+    ...(unrated ? { unrated } : {}),
+    catalog: (batch?.items.length ?? 0) - planned.length - unrated,
     excluded: [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
   }
 }
@@ -175,13 +235,14 @@ function indexPositions(inv: Inventory, proposals: VerifiedPair[]) {
 }
 function locations(
   inv: Inventory,
-  { source, target }: Pair,
+  { source, target, unrated }: Pair,
   sources: Map<string, number>,
   positions: ReturnType<typeof indexPositions>,
   review?: Inspection,
 ): string | Place[] {
   if (!source.libraryId || (target.library && !target.libraryId)) return 'Missing Apple library ID'
-  if (!compatible(source, target) || isCompilation(target)) return 'Recording or release mismatch'
+  if (!(unrated ? optionalCopy(source, target) : compatible(source, target)) || isCompilation(target))
+    return 'Recording or release mismatch'
   if (
     albumFamily(source.album) === albumFamily(target.album) &&
     /\b(deluxe|expanded|bonus tracks?)\b/.test(words(source.album)) &&
@@ -219,7 +280,7 @@ function locations(
   }
   return places
 }
-export type VerifiedPair = RecoveryProposal & Pick<Pair, 'fromArt' | 'toArt'>
+export type VerifiedPair = RecoveryProposal & Pick<Pair, 'fromArt' | 'toArt' | 'unrated'>
 export async function proposeBatch(
   inv: Inventory,
   proposals: VerifiedPair[],
@@ -259,12 +320,13 @@ export async function proposeBatch(
     })
     .sort(
       (a, b) =>
+        Number(!!a.p.unrated) - Number(!!b.p.unrated) ||
         Number(a.overlap) - Number(b.overlap) ||
         Number(isCompilation(b.p.source)) - Number(isCompilation(a.p.source)) ||
         a.p.source.id.localeCompare(b.p.source.id),
     )
   for (const {
-    p: { source, target, fromArt, toArt },
+    p: { source, target, fromArt, toArt, unrated },
     places,
   } of candidates) {
     if (batch.items.length === (review ? 100 : 25)) break
@@ -282,7 +344,7 @@ export async function proposeBatch(
       affected.set(id, entry)
     }
     used.add(code(source))
-    batch.items.push({ source, target, fromArt, toArt })
+    batch.items.push({ source, target, fromArt, toArt, ...(unrated ? { unrated } : {}) })
   }
   batch.affected = [...affected.values()]
   batch.shared = batch.affected.flatMap((l) => (l.sharedId ? [l.sharedId] : []))
@@ -303,7 +365,9 @@ export async function proposeBatch(
 export function selectBatch(batch: Batch, selection?: number[]) {
   if (!selection) {
     requireSafe(
-      batch.items.length <= 25 && !batch.affected.some((l) => l.slots.some((s) => s.existing !== undefined)),
+      !batch.items.some((i) => i.unrated) &&
+        batch.items.length <= 25 &&
+        !batch.affected.some((l) => l.slots.some((s) => s.existing !== undefined)),
     )
     return batch
   }
@@ -330,12 +394,12 @@ function explanation(source: Track, target: Track) {
   if (isCompilation(source)) return 'Artist release instead of a compilation'
   if (editionName(target) === 'Deluxe' && editionName(source) !== 'Deluxe')
     return 'Deluxe album · same recording'
-  if (editionName(source) === 'Single / EP' && editionName(target) !== 'Single / EP')
+  if (confirmedShortRelease(source) && editionName(target) !== 'Single / EP')
     return 'Album version of the single'
   return 'Same recording and rating · within one second'
 }
 export function preview(batch: Batch, ticket: string): BatchView {
-  const items = batch.items.map(({ source, target, fromArt, toArt }) => {
+  const items = batch.items.map(({ source, target, fromArt, toArt, unrated }) => {
     const lists = batch.affected
       .filter((l) => l.slots.some((s) => s.key === source.id && s.existing === undefined))
       .map((l) => l.id)
@@ -351,7 +415,10 @@ export function preview(batch: Batch, ticket: string): BatchView {
       toArt,
       lists,
       overlaps,
-      reason: explanation(source, target),
+      ...(unrated ? { unrated } : {}),
+      reason: unrated
+        ? 'Same code, credits and runtime. Neither copy lists a content rating.'
+        : explanation(source, target),
       saved: target.library,
       positions: lists.length,
     }
