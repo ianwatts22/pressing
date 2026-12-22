@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useAction, useConvexConnectionState } from 'convex/react'
+import { useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react'
+import { useAction, useConvexConnectionState, useMutation } from 'convex/react'
 import { ConvexError } from 'convex/values'
 import { Modal } from './parts'
 import {
@@ -107,6 +107,8 @@ function Copies({ items, preview }: { items: Copy[]; preview: boolean }) {
 
 type Filter = 'All' | 'Selected' | 'Repeats'
 function ChooseCopies({
+  kept,
+  ticket,
   items,
   selection,
   change,
@@ -116,15 +118,38 @@ function ChooseCopies({
   rescan,
   children,
 }: {
+  kept?: number[]
+  ticket: string
   items: Copy[]
   selection: number[]
-  change: (next: number[]) => void
+  change: Dispatch<SetStateAction<number[]>>
   expired: boolean
   review: () => void
   dismiss: () => void
   rescan: () => void
   children: ReactNode
 }) {
+  const keep = useMutation(api.users.keepEdition)
+  const [saving, setSaving] = useState(false)
+  const [keepError, setKeepError] = useState('')
+  async function remember(index: number) {
+    if (saving || expired) return
+    setSaving(true)
+    setKeepError('')
+    try {
+      await keep({ ticket, index, keep: !kept?.includes(index) })
+      change((current) => current.filter((i) => i !== index))
+      show((current) => (current === index ? undefined : current))
+    } catch (e) {
+      setKeepError(
+        e instanceof ConvexError && e.data?.code === 'size'
+          ? 'You’ve saved 2,000 choices. Reset kept copies before adding more.'
+          : 'Couldn’t save this choice. Check your connection and try again.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
   const [tab, filterBy] = useState<Filter>('All')
   const filter = expired && tab === 'Selected' ? 'All' : tab
   const [query, search] = useState('')
@@ -152,10 +177,13 @@ function ChooseCopies({
   })
   const remaining = limit - selection.length
   const selectMore = visible
-    .filter((i) => !selection.includes(i) && (filter === 'Repeats' || !items[i]?.overlaps?.length))
+    .filter(
+      (i) =>
+        !kept?.includes(i) && !selection.includes(i) && (filter === 'Repeats' || !items[i]?.overlaps?.length),
+    )
     .slice(0, remaining)
   function toggle(i: number) {
-    if (expired) return
+    if (expired || kept?.includes(i)) return
     if (selection.includes(i)) change(selection.filter((n) => n !== i))
     else if (remaining > 0) change([...selection, i].sort((a, b) => a - b))
   }
@@ -242,7 +270,7 @@ function ChooseCopies({
                     <input
                       type="checkbox"
                       aria-label={`Select ${item.title} by ${item.artist}${repeat ? ', shortens playlists' : ''}`}
-                      disabled={!checked && !remaining}
+                      disabled={kept?.includes(i) || (!checked && !remaining)}
                       checked={checked}
                       onChange={() => toggle(i)}
                     />
@@ -253,17 +281,24 @@ function ChooseCopies({
                 )}
                 <button
                   className="trackCompare"
-                  onClick={() => show(i)}
+                  onClick={() => {
+                    setKeepError('')
+                    show(i)
+                  }}
                   aria-label={`Compare ${item.title} by ${item.artist}, ${item.from} to ${item.to}`}
                 >
                   <span className="rowTrack">
                     <strong>{item.title}</strong>
                     <span>{item.artist}</span>
-                    {repeat && (
-                      <small>
-                        <ListMinus size={14} />
-                        Shortens {count(item.overlaps!.length, 'playlist')}
-                      </small>
+                    {kept?.includes(i) ? (
+                      <small>Keeping current copy</small>
+                    ) : (
+                      repeat && (
+                        <small>
+                          <ListMinus size={14} />
+                          Shortens {count(item.overlaps!.length, 'playlist')}
+                        </small>
+                      )
                     )}
                   </span>
                   <span className="rowRelease oldRelease">
@@ -371,10 +406,10 @@ function ChooseCopies({
             <small>{current.artist}</small>
           </div>
           <Comparison key={detail} item={current} preview />
-          {!expired && (
+          {!expired && !kept?.includes(detail) && (
             <button
               className="primary"
-              disabled={!remaining && !selection.includes(detail)}
+              disabled={saving || (!remaining && !selection.includes(detail))}
               onClick={() => {
                 toggle(detail)
                 show(undefined)
@@ -386,6 +421,19 @@ function ChooseCopies({
                   ? '25 songs selected'
                   : 'Select song'}
             </button>
+          )}
+          {!expired && kept && (
+            <>
+              <button className="rememberEdition" disabled={saving} onClick={() => remember(detail)}>
+                {saving
+                  ? 'Saving…'
+                  : kept.includes(detail)
+                    ? 'Allow this replacement again'
+                    : 'Always keep the current copy'}
+              </button>
+              <p>Kept copies stay out of future cleanup plans. Reset them under Kept copies.</p>
+              {keepError && <p role="alert">{keepError}</p>}
+            </>
           )}
         </Modal>
       )}
@@ -454,7 +502,16 @@ export function AppleBatch({
   const [expiredAt, setExpiredAt] = useState<number>()
   const expired = expiredAt === batch.expires || Date.now() >= batch.expires
   const { phase, items, expires, name } = batch
-  const [selection, select] = useState(() => defaults(items))
+  const [picks, select] = useState(() => defaults(items).filter((i) => !batch.kept?.includes(i)))
+  const selection = picks.filter((i) => !batch.kept?.includes(i))
+  useEffect(() => {
+    if (batch.kept?.length)
+      select((current) =>
+        current.some((i) => batch.kept?.includes(i))
+          ? current.filter((i) => !batch.kept?.includes(i))
+          : current,
+      )
+  }, [batch.kept])
   useEffect(() => {
     if (phase !== 'ready' && phase !== 'preview') return
     const tick = () => setExpiredAt(Date.now() >= expires ? expires : undefined)
@@ -488,7 +545,7 @@ export function AppleBatch({
       ? 'Your preview expired'
       : confirm === 'prepare'
         ? 'Prepare ' + count(chosen.length, 'replacement') + '?'
-        : count(items.length, 'recommended replacement'),
+        : count(items.length - (batch.kept?.length ?? 0), 'recommended replacement'),
     preparing: 'Preparing replacements…',
     paused: 'Preparation paused',
     ready: expired ? 'Recheck before deleting' : 'Finish in Music on Mac',
@@ -522,6 +579,8 @@ export function AppleBatch({
         <div hidden={!selecting}>
           {error && <p role="alert">{error}</p>}
           <ChooseCopies
+            ticket={batch.ticket}
+            kept={batch.kept}
             items={items}
             selection={selection}
             change={select}

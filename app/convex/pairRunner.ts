@@ -358,6 +358,7 @@ export const appleCleanup = internalAction({
 type Lease = { id: Doc<'playlistPairs'>['_id']; until: number; linked: { apple: string; spotify: string }[] }
 type Reader = Lease & {
   credential: string
+  keptEditions?: string[]
   saved?: Doc<'users'>['cleanup']
   grant: Grant
   developer: string
@@ -392,6 +393,7 @@ async function readConnected<T>(
       grant,
       credential: lease.grant,
       saved: lease.cleanup,
+      keptEditions: lease.keptEditions,
       developer: signDeveloperToken(false),
       signal,
     })
@@ -458,53 +460,63 @@ const day = 86400000
 export const scan = action({
   args: {},
   handler: async (ctx): Promise<AccountAudit> =>
-    readConnected(ctx, 'plan', async ({ developer, grant, signal, id, until, credential, linked }) => {
-      const ticket = randomUUID()
-      let value: Doc<'users'>['cleanup']
-      let coverageBreakdown: GroupReport | undefined
-      const audit = await auditApple(
-        developer,
-        grant.user,
-        null,
-        signal,
-        1000,
-        (tracks) => alternateCodes(ctx, tracks),
-        async (inv, proposals, reasons) => {
-          const synced = new Set(linked.map((p) => p.apple))
-          const batch = await proposeBatch(
-            inv,
-            proposals,
-            'Delete These · ' + ticket.slice(0, 8).toUpperCase(),
-            { reasons, synced },
-          )
-          coverageBreakdown = breakdown({ reasons, synced }, batch)
-          if (!batch) return
-          value = {
-            view: { ...batchPreview(batch, ticket), coverageBreakdown },
-            protectedLists: [...batch.affected.map((list) => list.id), ...(batch.shared ?? [])],
-            box: seal({ batch, account: linkedAccount(grant.user) }),
-            retryAt: 0,
-            purgeAt: Date.now() + day,
-          }
-        },
-      )
-      await ctx.runMutation(internal.users.checkpointCleanup, {
-        id,
-        until,
-        grant: credential,
-        initial: true,
-        summary: scanSummary(id, audit),
-        value: value ?? null,
-      })
-      return {
-        ...audit,
-        coverageBreakdown,
-        batchReason: value
-          ? ''
-          : 'No batch could be verified. Only exact matches with known playlist positions and private, editable playlists outside active syncs qualify.',
-        recovery: playlistImpact(audit.recovery),
-      }
-    }),
+    readConnected(
+      ctx,
+      'plan',
+      async ({ developer, grant, signal, id, until, credential, linked, keptEditions }) => {
+        const kept = new Set(keptEditions)
+        const editionKey = (song: string) =>
+          createHash('sha256')
+            .update(JSON.stringify([id, 'keep', song]))
+            .digest('base64url')
+        const ticket = randomUUID()
+        let value: Doc<'users'>['cleanup']
+        let coverageBreakdown: GroupReport | undefined
+        const audit = await auditApple(
+          developer,
+          grant.user,
+          null,
+          signal,
+          1000,
+          (tracks) => alternateCodes(ctx, tracks),
+          async (inv, proposals, reasons) => {
+            const synced = new Set(linked.map((p) => p.apple))
+            const batch = await proposeBatch(
+              inv,
+              proposals,
+              'Delete These · ' + ticket.slice(0, 8).toUpperCase(),
+              { reasons, synced, protectedCopy: (song) => kept.has(editionKey(song)) },
+            )
+            coverageBreakdown = breakdown({ reasons, synced }, batch)
+            if (!batch) return
+            value = {
+              view: { ...batchPreview(batch, ticket), coverageBreakdown, kept: [] },
+              editionKeys: batch.items.map(({ source }) => editionKey(source.id)),
+              protectedLists: [...batch.affected.map((list) => list.id), ...(batch.shared ?? [])],
+              box: seal({ batch, account: linkedAccount(grant.user) }),
+              retryAt: 0,
+              purgeAt: Date.now() + day,
+            }
+          },
+        )
+        await ctx.runMutation(internal.users.checkpointCleanup, {
+          id,
+          until,
+          grant: credential,
+          initial: true,
+          summary: scanSummary(id, audit),
+          value: value ?? null,
+        })
+        return {
+          ...audit,
+          coverageBreakdown,
+          batchReason: value
+            ? ''
+            : 'No batch could be verified. Only exact matches with known playlist positions and private, editable playlists outside active syncs qualify.',
+          recovery: playlistImpact(audit.recovery),
+        }
+      },
+    ),
 })
 
 export const cleanup = action({
@@ -526,6 +538,8 @@ export const cleanup = action({
         if (account !== linkedAccount(grant.user)) throw new ConvexError({ code: 'changed' })
         const selecting = step === 'prepare' && saved.view.phase === 'preview'
         if (!selecting && selection !== undefined) throw new ConvexError({ code: 'changed' })
+        if (selecting && saved.view.kept?.some((i) => !selection || selection.includes(i)))
+          throw new ConvexError({ code: 'changed' })
         const batch = selecting ? selectBatch(original, selection) : original
         const protectedLists = () => [
           ...batch.affected.map((list) => list.id),
@@ -545,7 +559,8 @@ export const cleanup = action({
             : !batch.staged)
         )
           throw new ConvexError({ code: 'changed' })
-        if (selecting) Object.assign(view, batchPreview(batch, ticket), { coverageBreakdown: undefined })
+        if (selecting)
+          Object.assign(view, batchPreview(batch, ticket), { coverageBreakdown: undefined, kept: undefined })
         view.phase = prepare ? 'preparing' : 'checking'
         view.reason = ''
         view.expires = until

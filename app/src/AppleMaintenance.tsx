@@ -47,6 +47,9 @@ const labels = {
 
 export function AppleMaintenance({ expanded = false }: { expanded?: boolean }) {
   const status = useQuery(api.maintenance.status, {})
+  const reset = useMutation(api.users.resetKeptEditions)
+  const [resetting, setResetting] = useState(false)
+  const [resetError, setResetError] = useState(false)
   const configure = useMutation(api.maintenance.configure)
   const [updating, setUpdating] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -90,6 +93,32 @@ export function AppleMaintenance({ expanded = false }: { expanded?: boolean }) {
         </button>
       </div>
       {failed && <p role="alert">Couldn’t change your schedule. Try again.</p>}
+      {!!status.kept && (
+        <details>
+          <summary>Kept copies · {status.kept}</summary>
+          <p>
+            These editions stay out of cleanup plans. Resetting applies to your next scan. The current plan
+            stays the same.
+          </p>
+          <button
+            disabled={resetting}
+            onClick={async () => {
+              setResetting(true)
+              setResetError(false)
+              try {
+                await reset({})
+              } catch {
+                setResetError(true)
+              } finally {
+                setResetting(false)
+              }
+            }}
+          >
+            Reset kept copies
+          </button>
+          {resetError && <p role="alert">Try again once the current check finishes.</p>}
+        </details>
+      )}
       <details open={expanded}>
         <summary>Cleanup history {history.length > 0 && <span>· {history.length}</span>}</summary>
         {!history.length ? (

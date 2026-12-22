@@ -30,6 +30,7 @@ export const scanCounts = v.object({
   keys: v.optional(findings),
 })
 export const maintenanceFields = {
+  keptEditions: v.optional(v.array(v.string())),
   nextAudit: v.optional(v.number()),
   auditUntil: v.optional(v.number()),
   cleanupHistory: v.optional(v.array(event)),
@@ -37,6 +38,7 @@ export const maintenanceFields = {
 }
 
 export const disconnectedTools = {
+  keptEditions: undefined,
   connectedTools: false,
   proposal: undefined,
   cleanup: undefined,
