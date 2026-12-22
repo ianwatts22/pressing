@@ -131,6 +131,11 @@ export function ActivityDetails({ row }: { row: Row }) {
             <p>Wait for the service limit to reset before checking again.</p>
           ) : !row.changes?.length ? (
             <p>We couldn’t verify the original playlists. Check their ownership and sharing settings.</p>
+          ) : row.checked > 0 && row.changes.every((c) => c.kind === 'reordered') ? (
+            <p>
+              Only the order changed. Choose Check changes to review it. You can keep the new order without
+              moving any tracks.
+            </p>
           ) : (
             <p>No removals were copied. Restore the original tracks and order, then check again.</p>
           )}
@@ -297,7 +302,7 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
         : row.history?.[0]?.outcome === 'restored'
           ? 'resume'
           : 'inspect'
-  async function start() {
+  async function start(checkOnly = false) {
     if (starting || checking || !row.pairId) return
     setStarting(true)
     setMessage('')
@@ -307,8 +312,8 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
           await sync({
             id: row.pairId,
             verify: row.state === 'pending',
-            review,
-            reviewedGeneration: row.reviewedGeneration,
+            review: checkOnly ? 'inspect' : review,
+            reviewedGeneration: checkOnly ? undefined : row.reviewedGeneration,
           })
         ],
       )
@@ -323,7 +328,17 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
       <button type="button" className="bare" onClick={() => setOpen(true)}>
         <History size={16} /> {paused ? 'View pause' : 'Activity'}
       </button>
-      <button type="button" disabled={checking || starting} onClick={start}>
+      {(review === 'keepOrder' || review === 'resume') && (
+        <button
+          type="button"
+          className="bare"
+          disabled={checking || starting}
+          onClick={() => void start(true)}
+        >
+          Check changes
+        </button>
+      )}
+      <button type="button" disabled={checking || starting} onClick={() => void start()}>
         <RefreshCw size={15} />{' '}
         {checking || starting
           ? 'Checking…'

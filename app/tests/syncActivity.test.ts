@@ -113,3 +113,17 @@ it.each(['failed', 'reconnect', 'cooldown'])(
     expect(html).not.toContain('Restore the original')
   },
 )
+it('lets the listener review a reorder without first restoring the playlist', () => {
+  const html = renderToStaticMarkup(
+    createElement(ActivityDetails, {
+      row: {
+        ...base,
+        checked: 1,
+        state: 'changed',
+        changes: [{ side: 'apple', before: 13, now: 13, kind: 'reordered' }],
+      },
+    }),
+  )
+  expect(html).toContain('Choose Check changes')
+  expect(html).not.toContain('Restore the original')
+})
