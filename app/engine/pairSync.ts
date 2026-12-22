@@ -1,5 +1,6 @@
+import { differentMix } from './duplicateReview'
 import { reviewMatch, resolveEdition } from './reviewMatch'
-import { artistRemix, barcodeCheck } from './barcode'
+import { artistRemix, barcodeCheck, creditAgreement } from './barcode'
 import { SearchPaused } from './searchGate'
 import { matchedPositions } from './coverage'
 import {
@@ -48,6 +49,7 @@ function sameEntry(a: Track, b: Track) {
     b.available &&
     !!a.seconds &&
     a.seconds === b.seconds &&
+    !differentMix([a, b]) &&
     sameVersion(a, b) &&
     a.explicit === b.explicit &&
     !!words(a.title) &&
@@ -137,11 +139,29 @@ function editionKey(t: Track) {
     : ''
 }
 
+// This check only explains existing membership. It cannot select a new release to add.
+function sameCast(a: Track, b: Track) {
+  if (
+    !complete(a) ||
+    !complete(b) ||
+    differentMix([a, b]) ||
+    !sameVersion(a, b) ||
+    Math.abs(a.seconds! - b.seconds!) > 1 ||
+    b.explicit !== (a.explicit ?? false)
+  )
+    return false
+  const credit = creditAgreement(a, b)
+  if (!credit) return false
+  if (credit === 'additional credited guests') return !!album(a) && album(a) === album(b)
+  return credit === 'named remixer' || credit === 'joint credit' || credit === 'guest credit'
+}
+
 // An ISRC can be reused on conflicting edits. Existing entries still need
 // corroborating credits and version evidence before they count as shared.
 export function pairPositions({ apple, spotify }: Lists) {
-  return matchedPositions(apple, spotify, (a, b) => {
-    if (!complete(a) || !complete(b) || (a.explicit === null && b.explicit === true)) return false
+  const strict = matchedPositions(apple, spotify, (a, b) => {
+    if (!complete(a) || !complete(b) || differentMix([a, b]) || (a.explicit === null && b.explicit === true))
+      return false
     if (
       sameVersion(a, b) &&
       words(a.artist) === words(b.artist) &&
@@ -151,9 +171,20 @@ export function pairPositions({ apple, spotify }: Lists) {
       return true
     return !!verifiedCandidate(a, [b]) || !!verifiedCandidate(b, [a])
   })
+  const left = unassigned(apple, strict.apple)
+  const right = unassigned(spotify, strict.spotify)
+  if (!left.rows.length || !right.rows.length) return strict
+  const secondary = matchedPositions(left.rows, right.rows, sameCast)
+  return {
+    apple: strict.apple.concat(secondary.apple.map((i) => left.positions[i - 1]!)).sort((a, b) => a - b),
+    spotify: strict.spotify
+      .concat(secondary.spotify.map((i) => right.positions[i - 1]!))
+      .sort((a, b) => a - b),
+  }
 }
-export function pairDiff({ apple, spotify }: Lists) {
-  const { apple: a, spotify: s } = pairPositions({ apple, spotify })
+export function pairDiff(lists: Lists) {
+  const { apple, spotify } = lists
+  const { apple: a, spotify: s } = pairPositions(lists)
   return {
     shared: a.length,
     toSpotify: candidates(apple, spotify, a),
@@ -161,14 +192,27 @@ export function pairDiff({ apple, spotify }: Lists) {
   }
 }
 
+// Reserve verified occurrences and repeats before inspecting weaker candidates.
+function unassigned(tracks: Track[], covered: number[]) {
+  const used = new Set([...covered, ...coveredRepeats(tracks, covered)])
+  const positions = tracks.flatMap((_, i) => (used.has(i + 1) ? [] : [i + 1]))
+  return { positions, rows: positions.map((i) => tracks[i - 1]!) }
+}
+export function codeOnlyPairs(lists: Lists, covered: ReturnType<typeof pairPositions>) {
+  const left = unassigned(lists.apple, covered.apple).rows
+  const right = unassigned(lists.spotify, covered.spotify).rows
+  return { left, right, codes: matchedPositions(left, right) }
+}
 export function pairCoverage(lists: Lists) {
-  const { shared, toApple, toSpotify } = pairDiff(lists)
+  const covered = pairPositions(lists)
+  const { left, right, codes } = codeOnlyPairs(lists, covered)
   return {
     apple: lists.apple.length,
     spotify: lists.spotify.length,
-    shared,
-    appleRepeats: toSpotify.repeats,
-    spotifyRepeats: toApple.repeats,
+    shared: covered.apple.length,
+    codeOnly: codes.apple.length,
+    appleRepeats: lists.apple.length - left.length - covered.apple.length,
+    spotifyRepeats: lists.spotify.length - right.length - covered.spotify.length,
   }
 }
 

@@ -1,7 +1,6 @@
-import { matchedPositions } from './coverage'
 import type { Track } from './types'
 import { code, words, sameFeature, songCredits, compareCatalogRelease } from './matcher'
-import { pairPositions, complete, titleKey, coveredRepeats, type Lists } from './pairSync'
+import { codeOnlyPairs, pairPositions, complete, titleKey, coveredRepeats, type Lists } from './pairSync'
 
 // Aggregate only. Never return metadata from a listener's playlist.
 function disagreement(a: Track, b: Track) {
@@ -38,7 +37,20 @@ function disagreement(a: Track, b: Track) {
   const album = (t: Track) => words(t.album.replace(/\s+[-–—]\s+(?:single|ep)$/i, ''))
   return [
     credit,
+    left[0] === right[0]
+      ? left.length === right.length
+        ? 'sameSize'
+        : left.length > right.length
+          ? 'moreApple'
+          : 'moreSpotify'
+      : 'leadDiff',
+    words(a.albumArtist) && words(a.albumArtist) === words(b.albumArtist) ? 'albumOwner' : 'noOwner',
     title,
+    title === 'different'
+      ? words(a.title).startsWith(words(b.title) + ' ') || words(b.title).startsWith(words(a.title) + ' ')
+        ? 'suffix'
+        : 'otherTitle'
+      : 'aligned',
     version,
     album(a) === album(b) ? 'sameAlbum' : 'otherAlbum',
     a.releaseSlot && a.releaseSlot === b.releaseSlot ? 'slot' : 'noSlot',
@@ -134,14 +146,7 @@ export function pairDiagnostics({ apple, spotify }: Lists) {
       remaining: counts,
     }
   }
-  // Preserve verified assignments, then measure additional possible matches.
-  const unmatched = (rows: Track[], positions: number[]) => {
-    const used = new Set(positions)
-    return rows.filter((_, i) => !used.has(i + 1))
-  }
-  const left = unmatched(apple, covered.apple)
-  const right = unmatched(spotify, covered.spotify)
-  const codes = matchedPositions(left, right)
+  const { left, right, codes } = codeOnlyPairs({ apple, spotify }, covered)
   const byCode = new Map<string, Track[]>()
   for (const song of right) {
     const k = code(song)

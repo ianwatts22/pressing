@@ -233,7 +233,14 @@ it('separates covered repeats from same-code conflicts and alternate codes witho
     'Recording code matches, details differ': 2,
     'Same release details, recording code differs': 2,
   })
-  expect(pairCoverage(input)).toEqual({ shared: 1, apple: 3, spotify: 4, appleRepeats: 0, spotifyRepeats: 1 })
+  expect(pairCoverage(input)).toEqual({
+    shared: 1,
+    codeOnly: 1,
+    apple: 3,
+    spotify: 4,
+    appleRepeats: 0,
+    spotifyRepeats: 1,
+  })
 })
 it('guards the existing match count against wrong credits, versions and ratings', () => {
   const a = track(1)
@@ -259,4 +266,68 @@ it('does not chain duration tolerances or ignore live versions named on albums',
   const live = track(1, { album: 'Signal (Live)' })
   expect(pairDiff({ apple: [a], spotify: [live] }).shared).toBe(0)
   expect(pairCoverage({ apple: [a], spotify: [a, live] }).spotifyRepeats).toBe(0)
+})
+
+it('counts existing same-code recordings with equivalent casts and named remixers across credit formats', () => {
+  for (const [apple, spotify] of [
+    [track(1, { artist: 'Nova & Blue', explicit: null }), track(1, { artist: 'Blue;Nova', album: 'Lights' })],
+    [
+      track(2, { title: 'Orbit (Mira Remix)', explicit: null }),
+      track(2, { title: 'Orbit - Mira Remix', artist: 'Mira;Nova' }),
+    ],
+    [
+      track(3, { title: 'Halo (feat. Jay)', explicit: null }),
+      track(3, { title: 'Halo', artist: 'Nova;Jay' }),
+    ],
+  ] as const) {
+    const lists = { apple: [apple], spotify: [spotify] }
+    expect(pairCoverage(lists)).toMatchObject({ shared: 1, codeOnly: 0 })
+    expect(pairDiff(lists).toApple.held).toBe(0)
+  }
+})
+it('holds a different guest, version, lead, runtime, or explicit recording even on a matching code', () => {
+  const a = track(1, { artist: 'Nova & Blue', explicit: null })
+  const b = track(1, { artist: 'Blue;Nova', album: 'Lights' })
+  for (const patch of [
+    { artist: 'Blue;Green' },
+    { artist: 'Blue;Nova;Other' },
+    { version: 'Live' },
+    { album: 'Lights (Live)' },
+    { seconds: 212 },
+    { explicit: true },
+  ]) {
+    expect(pairCoverage({ apple: [a], spotify: [{ ...b, ...patch }] })).toMatchObject({
+      shared: 0,
+      codeOnly: 1,
+    })
+  }
+})
+it('never reuses confirmed repeats as tentative matches', () => {
+  const a = track(1)
+  const b = { ...a, artist: 'Other' }
+  expect(pairCoverage({ apple: [a, b], spotify: [a, a] })).toMatchObject({
+    shared: 1,
+    spotifyRepeats: 1,
+    codeOnly: 0,
+  })
+})
+it('assigns confirmed copies before cast-only equivalents and keeps repeat counts independent of source order', () => {
+  const strong = track(1, { artist: 'Blue & Nova' })
+  const other = track(1, { artist: 'Nova & Blue', album: 'Other', explicit: null })
+  const s = track(1, { artist: 'Blue;Nova' })
+  for (const apple of [
+    [other, strong, strong],
+    [strong, strong, other],
+  ]) {
+    expect(pairCoverage({ apple, spotify: [s] })).toMatchObject({ shared: 1, appleRepeats: 1, codeOnly: 0 })
+  }
+})
+it('does not merge a DJ mix with the original, even on identical recording codes', () => {
+  const a = track(1, { artist: 'Blue & Nova', explicit: null })
+  for (const artist of ['Blue;Nova', 'Nova;Blue', 'Blue & Nova']) {
+    for (const album of ['Lights (Mixed)', 'Signal (Gapless)']) {
+      const b = track(1, { artist, album })
+      expect(pairCoverage({ apple: [a], spotify: [b] })).toMatchObject({ shared: 0, codeOnly: 1 })
+    }
+  }
 })

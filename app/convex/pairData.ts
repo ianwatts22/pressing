@@ -2,7 +2,7 @@ import { v } from 'convex/values'
 import { syncRun } from './dialData'
 
 // Increment only for changes that could resolve previously held entries.
-export const matcherRevision = 2
+export const matcherRevision = 3
 export const trigger = v.union(
   v.literal('inspect'),
   v.literal('resume'),
@@ -56,6 +56,7 @@ export const pairDetails = {
       apple: v.number(),
       spotify: v.number(),
       shared: v.number(),
+      codeOnly: v.optional(v.number()),
       appleRepeats: v.number(),
       spotifyRepeats: v.number(),
     }),

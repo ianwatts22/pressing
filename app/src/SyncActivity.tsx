@@ -74,10 +74,18 @@ export function ActivityDetails({ row }: { row: Row }) {
               </div>
             )
           })}
-          {!!row.held && (
+          {coverage.codeOnly ? (
             <p>
-              Some held tracks may already be on both playlists under different credits or recording codes.
+              {coverage.codeOnly} more{' '}
+              {coverage.codeOnly === 1 ? 'pair shares a recording code' : 'pairs share recording codes'}, but
+              other details differ. These are held for review.
             </p>
+          ) : (
+            !!row.held && (
+              <p>
+                Some held tracks may already be on both playlists under different credits or recording codes.
+              </p>
+            )
           )}
         </>
       )}
