@@ -1315,3 +1315,83 @@ it('drops catalog decisions when the eligible track changes behind stable playli
   expect(row?.recheckAt).toBeGreaterThan(Date.now())
   expect(provider.plan).toHaveBeenCalledTimes(1)
 })
+
+it('keeps changes paused through review and requires exact restoration plus separate consent to resume', async () => {
+  const { viewer, stranger, id, run, lists, provider, t } = await managed()
+  const request = (review?: 'inspect' | 'resume') => viewer.mutation(client.users.syncNow, { id, review })
+  const current = () => t.run((ctx) => ctx.db.get(id))
+  const original = (await current())!.anchor
+  expect(await request('inspect')).toBe('paused')
+  expect(await request()).toBe('started')
+  await run()
+  expect(await request('resume')).toBe('paused')
+  expect(await request('inspect')).toBe('recent')
+  await expect(stranger.mutation(client.users.syncNow, { id, review: 'inspect' })).rejects.toThrow()
+  lists.apple.push(lists.spotify[0]!)
+  lists.spotify.push(lists.apple[1]!)
+  lists.apple.reverse()
+  vi.advanceTimersByTime(300001)
+  expect(await request('inspect')).toBe('started')
+  await run()
+  expect(await current()).toMatchObject({
+    phase: 'changed',
+    changes: [{ kind: 'reordered', side: 'apple' }],
+    anchor: original,
+    due: Number.MAX_SAFE_INTEGER,
+  })
+  expect(await request('resume')).toBe('paused')
+  lists.apple.reverse()
+  vi.advanceTimersByTime(300001)
+  expect(await request('inspect')).toBe('started')
+  await run()
+  expect(await current()).toMatchObject({
+    phase: 'changed',
+    changes: [],
+    anchor: original,
+    due: Number.MAX_SAFE_INTEGER,
+  })
+  expect((await current())?.history?.[0]).toMatchObject({ trigger: 'inspect', outcome: 'restored' })
+  expect(await request()).toBe('paused')
+  expect(await request('resume')).toBe('started')
+  await run()
+  expect(await current()).toMatchObject({ phase: 'unchanged', cadence: 'daily', anchor: original })
+  expect((await current())!.due).toBeLessThan(Number.MAX_SAFE_INTEGER)
+  expect(provider.plan).not.toHaveBeenCalled()
+  expect(provider.append).not.toHaveBeenCalled()
+})
+
+it.each(['failed', 'changed', 'cooldown'])(
+  'retains the original approval and pause after a %s review',
+  async (event) => {
+    const { viewer, id, run, lists, provider, t } = await managed()
+    const original = (await t.run((ctx) => ctx.db.get(id)))!.anchor
+    const request = (review?: 'inspect' | 'resume') => viewer.mutation(client.users.syncNow, { id, review })
+    expect(await request()).toBe('started')
+    await run()
+    vi.advanceTimersByTime(300001)
+    if (event === 'cooldown') {
+      await t.run((ctx) => ctx.db.patch(id, { retryAt: Date.now() + 10000 }))
+      expect(await request('inspect')).toBe('cooldown')
+    } else {
+      lists.apple.push(lists.spotify[0]!)
+      lists.spotify.push(lists.apple[1]!)
+      expect(await request('inspect')).toBe('started')
+      await run()
+      if (event === 'failed') provider.read.mockRejectedValueOnce(Error('offline'))
+      else
+        provider.read
+          .mockResolvedValueOnce(structuredClone(lists))
+          .mockResolvedValueOnce({ ...lists, apple: lists.apple.slice(1) })
+      expect(await request('resume')).toBe('started')
+      await run()
+    }
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+      phase: 'changed',
+      anchor: original,
+      due: Number.MAX_SAFE_INTEGER,
+    })
+    expect(await request('resume')).toBe('paused')
+    expect(provider.append).not.toHaveBeenCalled()
+    expect(provider.plan).not.toHaveBeenCalled()
+  },
+)

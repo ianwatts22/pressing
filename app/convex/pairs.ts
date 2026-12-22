@@ -28,24 +28,31 @@ function checkReason(row: Pair, manual: boolean, now: number) {
   return 'scheduled'
 }
 
-async function start(ctx: MutationCtx, row: Pair, manual = false, verify = false, reconcile = false) {
+type Mode = 'scheduled' | 'manual' | 'verify' | 'reconcile' | 'inspect' | 'resume'
+async function start(ctx: MutationCtx, row: Pair, mode: Mode = 'scheduled') {
+  const manual = mode !== 'scheduled'
+  const verify = mode === 'verify' || mode === 'reconcile'
+  const reviewing = mode === 'inspect' || mode === 'resume'
+  if ((row.phase === 'changed') !== reviewing) return false
+  if (mode === 'resume' && (!row.checked || row.history?.[0]?.outcome !== 'restored')) return false
+  const paused = verify || reviewing
   const now = Date.now()
   if ((row.phase === 'pending') !== verify) return false
-  if (row.until > now || row.phase === 'changed' || (!manual && row.due > now)) return false
+  if (row.until > now || (!manual && row.due > now)) return false
   if ((await ctx.db.query('dailySync').unique())?.target === row.spotify) throw Error('Already linked')
   const manager = row.manager ? await ctx.db.get(row.manager) : null
   const ready = Math.max(await spotifyCooldown(ctx), manager?.appleRetryAt ?? 0, row.retryAt ?? 0)
   if (ready > now) {
     await ctx.db.patch(row._id, {
-      phase: verify ? 'pending' : 'cooldown',
+      phase: paused ? row.phase : 'cooldown',
       retryAt: ready,
-      due: verify || row.cadence === 'manual' ? never : ready,
+      due: paused || row.cadence === 'manual' ? never : ready,
     })
     return false
   }
   const root = await ctx.db.get(row.parent ?? row._id)
   if (!root || (row.parent && (!row.manager || root.manager !== row.manager))) {
-    if (!verify) await ctx.db.patch(row._id, { phase: 'reconnect', due: never })
+    if (!paused) await ctx.db.patch(row._id, { phase: 'reconnect', due: never })
     return false
   }
   // The family shares a rotating refresh token. Only one member may use it at a time.
@@ -62,12 +69,12 @@ async function start(ctx: MutationCtx, row: Pair, manual = false, verify = false
     await ctx.db.patch(root._id, { reservedUntil: now + 6 * 60000 })
   }
   const generation = row.generation + 1
-  const reason = reconcile ? 'reconcile' : verify ? 'verify' : checkReason(row, manual, now)
+  const reason = mode === 'manual' || mode === 'scheduled' ? checkReason(row, manual, now) : mode
   await ctx.db.patch(row._id, {
     generation,
-    phase: verify ? 'pending' : 'checking',
+    phase: paused ? row.phase : 'checking',
     until: now + 6 * 60000,
-    due: verify || row.cadence === 'manual' ? never : now + day,
+    due: paused || row.cadence === 'manual' ? never : now + day,
   })
   await ctx.scheduler.runAfter(0, internal.pairRunner.run, {
     id: row._id,
@@ -78,11 +85,18 @@ async function start(ctx: MutationCtx, row: Pair, manual = false, verify = false
   return true
 }
 
-export async function requestSync(ctx: MutationCtx, row: Pair, verify = false) {
-  if (row.phase === 'changed' || (row.phase === 'pending') !== verify) return 'paused' as const
+export async function requestSync(
+  ctx: MutationCtx,
+  row: Pair,
+  verify = false,
+  review?: 'inspect' | 'resume',
+) {
+  if ((row.phase === 'changed') !== !!review || (row.phase === 'pending') !== verify) return 'paused' as const
+  if (review === 'resume' && (!row.checked || row.history?.[0]?.outcome !== 'restored'))
+    return 'paused' as const
   if (row.until > Date.now()) return 'busy' as const
-  if ((row.lastManual ?? 0) + 300000 > Date.now()) return 'recent' as const
-  if (!(await start(ctx, row, true, verify))) {
+  if (review !== 'resume' && (row.lastManual ?? 0) + 300000 > Date.now()) return 'recent' as const
+  if (!(await start(ctx, row, review ?? (verify ? 'verify' : 'manual')))) {
     const current = await ctx.db.get(row._id)
     return current?.phase === 'cooldown' || (current?.retryAt ?? 0) > Date.now()
       ? ('cooldown' as const)
@@ -170,7 +184,7 @@ export async function enrollPair(
     held: 0,
     deferred: 0,
   })
-  await start(ctx, (await ctx.db.get(key))!, true)
+  await start(ctx, (await ctx.db.get(key))!, 'manual')
   return key
 }
 export const tick = internalMutation({
@@ -257,10 +271,10 @@ export const control = internalMutation({
     }
     if (command === 'reconcile') {
       if (row.receipt || row.verification !== 'aligned' || row.deferred !== 1 || !row.checked) return false
-      return start(ctx, row, true, true, true)
+      return start(ctx, row, 'reconcile')
     }
-    if (command === 'verify') return start(ctx, row, true, true)
-    if (command === 'sync') return start(ctx, row, true)
+    if (command === 'verify') return start(ctx, row, 'verify')
+    if (command === 'sync') return start(ctx, row, 'manual')
     if (row.phase === 'pending' || row.phase === 'changed') return false
     await ctx.db.patch(id, {
       cadence: command,
@@ -270,14 +284,14 @@ export const control = internalMutation({
   },
 })
 export const load = internalQuery({
-  args: { ...ticket, verify: v.optional(v.boolean()) },
-  handler: async (ctx, { id, generation, verify }) => {
+  args: { ...ticket, verify: v.optional(v.boolean()), reviewing: v.optional(v.boolean()) },
+  handler: async (ctx, { id, generation, verify, reviewing }) => {
     const row = await ctx.db.get(id)
     if (
       !row ||
       row.generation !== generation ||
       row.until <= Date.now() ||
-      row.phase !== (verify ? 'pending' : 'checking')
+      row.phase !== (reviewing ? 'changed' : verify ? 'pending' : 'checking')
     )
       return null
     if (!row.parent) return row
@@ -303,7 +317,8 @@ export const checkpoint = internalMutation({
       !row ||
       row.generation !== generation ||
       row.until <= Date.now() ||
-      !['checking', 'pending'].includes(row.phase)
+      (!['checking', 'pending'].includes(row.phase) &&
+        !(row.phase === 'changed' && grant && pending === undefined && !receipt && !progress && !confirmed))
     )
       throw Error('Inactive')
     if (grant) await ctx.db.patch(row.parent ?? id, { grant })
@@ -343,10 +358,18 @@ export const finish = internalMutation({
   handler: async (ctx, { id, generation, trigger, requests, incidents, revision, appleRetryAt, ...data }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.until) return
-    const phase =
-      row.phase === 'pending' &&
-      data.phase !== 'verified' &&
-      (trigger === 'verify' || trigger === 'reconcile' || !['cooldown', 'reconnect'].includes(data.phase))
+    const reviewing = trigger === 'inspect' || trigger === 'resume'
+    if ((row.phase === 'changed') !== reviewing) return
+    const phase = reviewing
+      ? trigger === 'resume' &&
+        data.phase === 'restored' &&
+        row.checked &&
+        row.history?.[0]?.outcome === 'restored'
+        ? 'unchanged'
+        : 'changed'
+      : row.phase === 'pending' &&
+          data.phase !== 'verified' &&
+          (trigger === 'verify' || trigger === 'reconcile' || !['cooldown', 'reconnect'].includes(data.phase))
         ? 'pending'
         : data.phase
     const paused = ['changed', 'pending', 'reconnect'].includes(phase) || row.cadence === 'manual'
@@ -355,7 +378,10 @@ export const finish = internalMutation({
     const entry = {
       at: now,
       trigger: trigger ?? ('scheduled' as const),
-      outcome: phase === 'pending' && (trigger === 'verify' || trigger === 'reconcile') ? data.phase : phase,
+      outcome:
+        reviewing || (phase === 'pending' && (trigger === 'verify' || trigger === 'reconcile'))
+          ? data.phase
+          : phase,
       addedApple: data.addedApple,
       addedSpotify: data.addedSpotify,
       held: data.held,

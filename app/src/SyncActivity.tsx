@@ -16,6 +16,8 @@ const feedback = {
   started: '',
 }
 const runLabels = {
+  inspect: 'Read-only review',
+  resume: 'Resume check',
   reconcile: 'Playlist comparison',
   verify: 'Readback',
   manual: 'Manual',
@@ -39,6 +41,7 @@ function outcome(entry: Entry) {
     entry.addedSpotify && '+' + entry.addedSpotify + ' Spotify',
   ].filter(Boolean)
   const state: Record<string, string> = {
+    restored: entry.trigger === 'resume' ? 'Sync resumed' : 'Original order restored',
     changed: 'Paused for changes',
     pending: 'Write unconfirmed',
     cooldown: 'Service limit',
@@ -95,7 +98,14 @@ export function ActivityDetails({ row }: { row: Row }) {
               }
             </p>
           ))}
-          <p>Compare both playlists before continuing. No removals were copied.</p>
+          {latest?.outcome === 'restored' ? (
+            <p>Both playlists match the last confirmed order. Resume to use your previous schedule.</p>
+          ) : (
+            <p>No removals were copied. Restore the original tracks and order, then check again.</p>
+          )}
+          {latest?.trigger === 'inspect' || latest?.trigger === 'resume' ? (
+            <p>Last review · {outcome(latest)}</p>
+          ) : null}
         </>
       )}
       {row.state === 'pending' && (
@@ -194,12 +204,14 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
   const [starting, setStarting] = useState(false)
   const [message, setMessage] = useState('')
   const paused = ['pending', 'changed'].includes(row.state)
+  const review =
+    row.state !== 'changed' ? undefined : row.history?.[0]?.outcome === 'restored' ? 'resume' : 'inspect'
   async function start() {
     if (starting || checking || !row.pairId) return
     setStarting(true)
     setMessage('')
     try {
-      setMessage(feedback[await sync({ id: row.pairId, verify: row.state === 'pending' })])
+      setMessage(feedback[await sync({ id: row.pairId, verify: row.state === 'pending', review })])
     } catch {
       setMessage('Couldn’t start a check. Refresh and try again.')
     } finally {
@@ -211,12 +223,18 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
       <button type="button" className="bare" onClick={() => setOpen(true)}>
         <History size={16} /> {paused ? 'View pause' : 'Activity'}
       </button>
-      {row.state !== 'changed' && (
-        <button type="button" disabled={checking || starting} onClick={start}>
-          <RefreshCw size={15} />{' '}
-          {checking || starting ? 'Checking…' : row.state === 'pending' ? 'Verify only' : 'Sync now'}
-        </button>
-      )}
+      <button type="button" disabled={checking || starting} onClick={start}>
+        <RefreshCw size={15} />{' '}
+        {checking || starting
+          ? 'Checking…'
+          : review === 'inspect'
+            ? 'Check changes'
+            : review === 'resume'
+              ? 'Resume sync'
+              : row.state === 'pending'
+                ? 'Verify only'
+                : 'Sync now'}
+      </button>
       {message && <small role="status">{message}</small>}
       {open && (
         <Modal title={row.name} close={() => setOpen(false)}>
