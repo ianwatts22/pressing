@@ -65,6 +65,7 @@ it('explains a restored playlist without claiming the schedule has already resum
       row: {
         ...base,
         state: 'changed',
+        checked: 1,
         history: [
           {
             at: 1,
@@ -84,3 +85,31 @@ it('explains a restored playlist without claiming the schedule has already resum
   expect(html).toContain('Resume to use your previous schedule')
   expect(html).not.toContain('Sync resumed')
 })
+
+it.each(['failed', 'reconnect', 'cooldown'])(
+  'does not recommend editing playlists after a %s inspection',
+  (outcome) => {
+    const html = renderToStaticMarkup(
+      createElement(ActivityDetails, {
+        row: {
+          ...base,
+          state: 'changed',
+          history: [
+            {
+              at: 1,
+              trigger: 'inspect',
+              outcome,
+              held: 0,
+              deferred: 0,
+              addedApple: 0,
+              addedSpotify: 0,
+              requests: [],
+              incidents: [],
+            },
+          ],
+        },
+      }),
+    )
+    expect(html).not.toContain('Restore the original')
+  },
+)

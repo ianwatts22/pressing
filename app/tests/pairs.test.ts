@@ -244,7 +244,25 @@ it('does not write if the playlist changed after preview', async () => {
   await viewer.mutation(client.users.confirm, { ticket })
   await run()
   expect(provider.append).not.toHaveBeenCalled()
-  expect((await viewer.query(client.users.syncStatus)).at(-1)?.state).toBe('changed')
+  const changed = (await viewer.query(client.users.syncStatus)).at(-1)!
+  expect(changed.state).toBe('changed')
+  const id = changed.pairId!
+  lists.apple.reverse()
+  expect(await viewer.mutation(client.users.syncNow, { id, review: 'inspect' })).toBe('started')
+  await run()
+  expect((await viewer.query(client.users.syncStatus)).at(-1)).toMatchObject({
+    state: 'changed',
+    checked: 0,
+    changes: [],
+  })
+  expect(await viewer.mutation(client.users.syncNow, { id, review: 'resume' })).toBe('started')
+  await run()
+  expect((await viewer.query(client.users.syncStatus)).at(-1)).toMatchObject({
+    state: 'ready',
+    checked: 0,
+    cadence: 'daily',
+  })
+  expect(provider.append).not.toHaveBeenCalled()
 })
 it('rejects reused playlists, wrong owners, revoked tools and expired previews', async () => {
   const { viewer, provider, toggle } = await managed()

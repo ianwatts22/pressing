@@ -181,7 +181,6 @@ export const run = internalAction({
           details.changes = await describeChanges(previous, row.snapshot, lists)
           return 'changed'
         }
-        if (!row.checked) return 'changed'
         if (trigger === 'resume') {
           const again = await provider.read()
           if (

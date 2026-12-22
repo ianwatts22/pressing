@@ -99,7 +99,19 @@ export function ActivityDetails({ row }: { row: Row }) {
             </p>
           ))}
           {latest?.outcome === 'restored' ? (
-            <p>Both playlists match the last confirmed order. Resume to use your previous schedule.</p>
+            <p>
+              {row.checked
+                ? 'Both playlists match the last confirmed order. Resume to use your previous schedule.'
+                : 'Both playlists match the original preview. Confirm the original sync to schedule the first check.'}
+            </p>
+          ) : latest?.outcome === 'failed' ? (
+            <p>The review failed. Check again when your connection is stable.</p>
+          ) : latest?.outcome === 'reconnect' ? (
+            <p>Reconnect your music account before checking again.</p>
+          ) : latest?.outcome === 'cooldown' ? (
+            <p>Wait for the service limit to reset before checking again.</p>
+          ) : !row.changes?.length ? (
+            <p>We couldn’t verify the original playlists. Check their ownership and sharing settings.</p>
           ) : (
             <p>No removals were copied. Restore the original tracks and order, then check again.</p>
           )}
@@ -230,7 +242,9 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
           : review === 'inspect'
             ? 'Check changes'
             : review === 'resume'
-              ? 'Resume sync'
+              ? row.checked
+                ? 'Resume sync'
+                : 'Confirm original sync'
               : row.state === 'pending'
                 ? 'Verify only'
                 : 'Sync now'}

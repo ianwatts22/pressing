@@ -34,7 +34,7 @@ async function start(ctx: MutationCtx, row: Pair, mode: Mode = 'scheduled') {
   const verify = mode === 'verify' || mode === 'reconcile'
   const reviewing = mode === 'inspect' || mode === 'resume'
   if ((row.phase === 'changed') !== reviewing) return false
-  if (mode === 'resume' && (!row.checked || row.history?.[0]?.outcome !== 'restored')) return false
+  if (mode === 'resume' && row.history?.[0]?.outcome !== 'restored') return false
   const paused = verify || reviewing
   const now = Date.now()
   if ((row.phase === 'pending') !== verify) return false
@@ -92,8 +92,7 @@ export async function requestSync(
   review?: 'inspect' | 'resume',
 ) {
   if ((row.phase === 'changed') !== !!review || (row.phase === 'pending') !== verify) return 'paused' as const
-  if (review === 'resume' && (!row.checked || row.history?.[0]?.outcome !== 'restored'))
-    return 'paused' as const
+  if (review === 'resume' && row.history?.[0]?.outcome !== 'restored') return 'paused' as const
   if (row.until > Date.now()) return 'busy' as const
   if (review !== 'resume' && (row.lastManual ?? 0) + 300000 > Date.now()) return 'recent' as const
   if (!(await start(ctx, row, review ?? (verify ? 'verify' : 'manual')))) {
@@ -361,11 +360,10 @@ export const finish = internalMutation({
     const reviewing = trigger === 'inspect' || trigger === 'resume'
     if ((row.phase === 'changed') !== reviewing) return
     const phase = reviewing
-      ? trigger === 'resume' &&
-        data.phase === 'restored' &&
-        row.checked &&
-        row.history?.[0]?.outcome === 'restored'
-        ? 'unchanged'
+      ? trigger === 'resume' && data.phase === 'restored' && row.history?.[0]?.outcome === 'restored'
+        ? row.checked
+          ? 'unchanged'
+          : 'ready'
         : 'changed'
       : row.phase === 'pending' &&
           data.phase !== 'verified' &&
