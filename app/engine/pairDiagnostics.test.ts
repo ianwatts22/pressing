@@ -54,3 +54,18 @@ it('quantifies code-only coverage and evidence gaps without emitting account met
   for (const detail of [a.title, a.artist, a.isrc, b.artist])
     expect(JSON.stringify(report)).not.toContain(detail)
 })
+
+it('reserves the verified occurrence before assessing code-only alternatives in either order', () => {
+  const a = demo().source[0]!
+  const b = { ...a, artist: 'Another group' }
+  for (const apple of [
+    [a, b],
+    [b, a],
+  ]) {
+    expect(pairDiagnostics({ apple, spotify: [a] })).toMatchObject({
+      codePairs: 1,
+      apple: { covered: 1 },
+      gaps: {},
+    })
+  }
+})

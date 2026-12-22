@@ -134,19 +134,30 @@ export function pairDiagnostics({ apple, spotify }: Lists) {
       remaining: counts,
     }
   }
-  const codes = matchedPositions(apple, spotify)
+  // Preserve verified assignments, then measure additional possible matches.
+  const unmatched = (rows: Track[], positions: number[]) => {
+    const used = new Set(positions)
+    return rows.filter((_, i) => !used.has(i + 1))
+  }
+  const left = unmatched(apple, covered.apple)
+  const right = unmatched(spotify, covered.spotify)
+  const codes = matchedPositions(left, right)
+  const byCode = new Map<string, Track[]>()
+  for (const song of right) {
+    const k = code(song)
+    const group = byCode.get(k) ?? []
+    group.push(song)
+    byCode.set(k, group)
+  }
   const gaps: Record<string, number> = {}
-  const used = new Set(covered.apple)
   for (const i of codes.apple) {
-    if (used.has(i)) continue
-    const a = apple[i - 1]!
+    const a = left[i - 1]!
     const reasons = new Set(
-      spotify
+      (byCode.get(code(a)) ?? [])
         .filter(
           (s) =>
             s.available &&
             s.seconds &&
-            code(a) === code(s) &&
             Math.abs(a.seconds! - s.seconds) <= 3 &&
             (a.explicit === null || s.explicit === a.explicit),
         )
@@ -155,5 +166,10 @@ export function pairDiagnostics({ apple, spotify }: Lists) {
     const key = reasons.size === 1 ? [...reasons][0]! : 'multiple'
     gaps[key] = (gaps[key] ?? 0) + 1
   }
-  return { apple: report('apple'), spotify: report('spotify'), codePairs: codes.apple.length, gaps }
+  return {
+    apple: report('apple'),
+    spotify: report('spotify'),
+    codePairs: covered.apple.length + codes.apple.length,
+    gaps,
+  }
 }
