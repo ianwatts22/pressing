@@ -197,7 +197,7 @@ export function Connections({ initial }: { initial?: Invitation }) {
     }
   }
 
-  if (!enabled || (!initial && !enabled.apple && !enabled.spotify)) return null
+  if (!enabled || (!initial && !available?.selfService && !enabled.apple && !enabled.spotify)) return null
   if (location.origin !== accountOrigin)
     return initial ? <a href={accountOrigin + '/account'}>Connect on Pass the Set</a> : null
   if (initial?.apple && picking)

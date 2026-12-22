@@ -31,8 +31,7 @@ async function family(ctx: QueryCtx, root: import('./_generated/dataModel').Doc<
     .query('playlistPairs')
     .withIndex('by_parent', (q) => q.eq('parent', root._id))
     .take(101)
-  if (children.length > 100 || children.some((row) => row.manager !== root.manager))
-    throw new ConvexError({ code: 'changed' })
+  if (children.length > 100 || children.some((row) => row.manager !== root.manager)) return null
   return children
 }
 // Operator-linked accounts can also have a separate one-way connection.
@@ -44,7 +43,9 @@ export const disconnect = mutation({
     if (!session?.viewer.syncs?.selfService || session.viewer.syncs.daily)
       throw new ConvexError({ code: 'denied' })
     const { viewer, root } = session
-    const rows = [root, ...(await family(ctx, root))]
+    const children = await family(ctx, root)
+    if (!children) throw new ConvexError({ code: 'changed' })
+    const rows = [root, ...children]
     if (rows.length !== pairs.length || rows.some((row, i) => row._id !== pairs[i]))
       throw new ConvexError({ code: 'changed' })
     const now = Date.now()
@@ -70,9 +71,10 @@ export const availability = query({
     if (!session) return null
     const { root, viewer } = session
     if (!viewer.syncs?.selfService || viewer.syncs.daily) return { ...configured(), selfService: undefined }
+    const children = await family(ctx, root)
     return {
       ...configured(),
-      selfService: [root._id, ...(await family(ctx, root)).map((child) => child._id)],
+      selfService: children ? [root._id, ...children.map((child) => child._id)] : undefined,
     }
   },
 })
@@ -90,6 +92,7 @@ async function current(ctx: QueryCtx, provider: 'apple' | 'spotify') {
   )
     throw new ConvexError({ code: 'cleanup' })
   const pairs = await family(ctx, root)
+  if (!pairs) throw new ConvexError({ code: 'changed' })
   const project = ({ apple, spotify, grant }: typeof root) => ({ apple, spotify, grant })
   return {
     reservedUntil: root.reservedUntil,

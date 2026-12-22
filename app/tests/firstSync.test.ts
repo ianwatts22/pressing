@@ -276,8 +276,24 @@ it('never disconnects a family with inconsistent managers', async () => {
       manager: undefined,
     })
   })
+  expect((await viewer.query(api.connectionData.availability, {}))?.selfService).toBeUndefined()
   await expect(viewer.mutation(api.connectionData.disconnect, { pairs: [id, child] })).rejects.toThrow(
     /changed/,
   )
   expect(await t.run((ctx) => ctx.db.get(child))).toBeTruthy()
+})
+
+it('keeps removal available without reconnect settings and excludes unleased operator library access', async () => {
+  const { t, viewer, id, finish } = await linkedFriend()
+  await finish()
+  vi.stubEnv('SPOTIFY_RECONNECT_URI', '')
+  vi.stubEnv('APPLE_MUSIC_TEAM_ID', '')
+  expect(await viewer.query(api.connectionData.availability, {})).toEqual({
+    selfService: [id],
+    apple: false,
+    spotify: false,
+  })
+  expect(await t.query(internal.pairs.forAppleAudit, { id })).toBeNull()
+  await viewer.mutation(api.connectionData.disconnect, { pairs: [id] })
+  expect(await viewer.query(api.connectionData.availability, {})).toBeNull()
 })
