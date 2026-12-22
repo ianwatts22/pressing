@@ -1,3 +1,4 @@
+import { differentMix } from './duplicateReview'
 import { reviewMatch, resolveEdition } from './reviewMatch'
 import { artistRemix, barcodeCheck, creditAgreement } from './barcode'
 import { SearchPaused } from './searchGate'
@@ -48,6 +49,7 @@ function sameEntry(a: Track, b: Track) {
     b.available &&
     !!a.seconds &&
     a.seconds === b.seconds &&
+    !differentMix([a, b]) &&
     sameVersion(a, b) &&
     a.explicit === b.explicit &&
     !!words(a.title) &&
@@ -139,7 +141,14 @@ function editionKey(t: Track) {
 
 // This check only explains existing membership. It cannot select a new release to add.
 function sameCast(a: Track, b: Track) {
-  if (!sameVersion(a, b) || Math.abs(a.seconds! - b.seconds!) > 1 || b.explicit !== (a.explicit ?? false))
+  if (
+    !complete(a) ||
+    !complete(b) ||
+    differentMix([a, b]) ||
+    !sameVersion(a, b) ||
+    Math.abs(a.seconds! - b.seconds!) > 1 ||
+    b.explicit !== (a.explicit ?? false)
+  )
     return false
   const credit = creditAgreement(a, b)
   if (!credit) return false
@@ -150,8 +159,9 @@ function sameCast(a: Track, b: Track) {
 // An ISRC can be reused on conflicting edits. Existing entries still need
 // corroborating credits and version evidence before they count as shared.
 export function pairPositions({ apple, spotify }: Lists) {
-  return matchedPositions(apple, spotify, (a, b) => {
-    if (!complete(a) || !complete(b) || (a.explicit === null && b.explicit === true)) return false
+  const strict = matchedPositions(apple, spotify, (a, b) => {
+    if (!complete(a) || !complete(b) || differentMix([a, b]) || (a.explicit === null && b.explicit === true))
+      return false
     if (
       sameVersion(a, b) &&
       words(a.artist) === words(b.artist) &&
@@ -159,8 +169,18 @@ export function pairPositions({ apple, spotify }: Lists) {
       words(a.version) === words(b.version)
     )
       return true
-    return sameCast(a, b) || !!verifiedCandidate(a, [b]) || !!verifiedCandidate(b, [a])
+    return !!verifiedCandidate(a, [b]) || !!verifiedCandidate(b, [a])
   })
+  const left = unassigned(apple, strict.apple)
+  const right = unassigned(spotify, strict.spotify)
+  if (!left.rows.length || !right.rows.length) return strict
+  const secondary = matchedPositions(left.rows, right.rows, sameCast)
+  return {
+    apple: strict.apple.concat(secondary.apple.map((i) => left.positions[i - 1]!)).sort((a, b) => a - b),
+    spotify: strict.spotify
+      .concat(secondary.spotify.map((i) => right.positions[i - 1]!))
+      .sort((a, b) => a - b),
+  }
 }
 export function pairDiff(lists: Lists) {
   const { apple, spotify } = lists
@@ -172,14 +192,15 @@ export function pairDiff(lists: Lists) {
   }
 }
 
-// Reserve every corroborated occurrence before inspecting weaker candidates.
+// Reserve verified occurrences and repeats before inspecting weaker candidates.
+function unassigned(tracks: Track[], covered: number[]) {
+  const used = new Set([...covered, ...coveredRepeats(tracks, covered)])
+  const positions = tracks.flatMap((_, i) => (used.has(i + 1) ? [] : [i + 1]))
+  return { positions, rows: positions.map((i) => tracks[i - 1]!) }
+}
 export function codeOnlyPairs(lists: Lists, covered: ReturnType<typeof pairPositions>) {
-  const remaining = (side: Side) => {
-    const used = new Set([...covered[side], ...coveredRepeats(lists[side], covered[side])])
-    return lists[side].filter((_, i) => !used.has(i + 1))
-  }
-  const left = remaining('apple')
-  const right = remaining('spotify')
+  const left = unassigned(lists.apple, covered.apple).rows
+  const right = unassigned(lists.spotify, covered.spotify).rows
   return { left, right, codes: matchedPositions(left, right) }
 }
 export function pairCoverage(lists: Lists) {

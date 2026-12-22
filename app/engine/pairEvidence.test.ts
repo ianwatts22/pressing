@@ -311,3 +311,23 @@ it('never reuses confirmed repeats as tentative matches', () => {
     codeOnly: 0,
   })
 })
+it('assigns confirmed copies before cast-only equivalents and keeps repeat counts independent of source order', () => {
+  const strong = track(1, { artist: 'Blue & Nova' })
+  const other = track(1, { artist: 'Nova & Blue', album: 'Other', explicit: null })
+  const s = track(1, { artist: 'Blue;Nova' })
+  for (const apple of [
+    [other, strong, strong],
+    [strong, strong, other],
+  ]) {
+    expect(pairCoverage({ apple, spotify: [s] })).toMatchObject({ shared: 1, appleRepeats: 1, codeOnly: 0 })
+  }
+})
+it('does not merge a DJ mix with the original, even on identical recording codes', () => {
+  const a = track(1, { artist: 'Blue & Nova', explicit: null })
+  for (const artist of ['Blue;Nova', 'Nova;Blue', 'Blue & Nova']) {
+    for (const album of ['Lights (Mixed)', 'Signal (Gapless)']) {
+      const b = track(1, { artist, album })
+      expect(pairCoverage({ apple: [a], spotify: [b] })).toMatchObject({ shared: 0, codeOnly: 1 })
+    }
+  }
+})
