@@ -131,7 +131,7 @@ function accounts(lease: Lease, signal: AbortSignal) {
     developer: signDeveloperToken(false),
     token: access,
     signal,
-    linked: [],
+    linked: lease.linked,
   }
   return { refresh, picker }
 }
@@ -161,6 +161,7 @@ export const preview = action({
         result: {
           preview: {
             ticket: summary.ticket,
+            sharedId: actual.sharedId,
             grant,
             anchor,
             apple: binding.apple,

@@ -76,7 +76,7 @@ export function Connections({ initial }: { initial?: Invitation }) {
   const [picking, setPicking] = useState(false)
   const [open, setOpen] = useState(!!initial || callback !== undefined)
   const details = useRef<HTMLDetailsElement>(null)
-  const [rejected, setRejected] = useState<Apple['player']>()
+  const [playerForSignOut, setPlayerForSignOut] = useState<Apple['player']>()
   const [apple, setApple] = useState<Apple>()
   const [busy, setBusy] = useState<Service>()
   const [notice, setNotice] = useState('')
@@ -104,7 +104,7 @@ export function Connections({ initial }: { initial?: Invitation }) {
     setBusy(service)
     setError('')
     setNotice('')
-    setRejected(undefined)
+    setPlayerForSignOut(undefined)
     setApple(undefined)
     try {
       if (service === 'apple' && apple) {
@@ -113,6 +113,7 @@ export function Connections({ initial }: { initial?: Invitation }) {
         if (!user) throw Error()
         const box = await encryptGrant(spki, { service, user, issuedAt, revision })
         await finish({ service, box })
+        if (initial) setPlayerForSignOut(player)
         setNotice(initial ? '' : 'Apple Music reconnected.')
         return
       }
@@ -127,7 +128,7 @@ export function Connections({ initial }: { initial?: Invitation }) {
           : 'Continue to open Apple Music. Reconnecting clears pending previews.',
       )
     } catch (error) {
-      if (service === 'apple' && apple) setRejected(apple.player)
+      if (service === 'apple' && apple) setPlayerForSignOut(apple.player)
       setError(message(error))
     } finally {
       setBusy(undefined)
@@ -139,14 +140,19 @@ export function Connections({ initial }: { initial?: Invitation }) {
     return initial ? <a href={accountOrigin + '/account'}>Connect on Pass the Set</a> : null
   if (initial?.apple && picking)
     return (
-      <SyncPicker
-        directory={() => directory({})}
-        preview={preview}
-        confirm={async (ticket) => {
-          await confirm({ ticket })
-        }}
-        close={() => setPicking(false)}
-      />
+      <>
+        <button className="bare" type="button" onClick={() => setPicking(false)}>
+          ← Music connections
+        </button>
+        <SyncPicker
+          directory={() => directory({})}
+          preview={preview}
+          confirm={async (ticket) => {
+            await confirm({ ticket })
+          }}
+          close={() => setPicking(false)}
+        />
+      </>
     )
   const action = initial ? 'Connect' : 'Reconnect'
   const services: Service[] = initial ? ['spotify', 'apple'] : ['apple', 'spotify']
@@ -213,8 +219,18 @@ export function Connections({ initial }: { initial?: Invitation }) {
                 setNotice('')
                 setError('')
                 setApple(undefined)
-                setRejected(undefined)
                 setPicking(false)
+                if (playerForSignOut) {
+                  try {
+                    await playerForSignOut.unauthorize()
+                  } catch {
+                    setError(
+                      'Setup cleared. Sign out of Apple Music in this browser before switching accounts.',
+                    )
+                    return
+                  }
+                }
+                setPlayerForSignOut(undefined)
               } catch (e) {
                 setError(message(e))
               } finally {
@@ -227,16 +243,21 @@ export function Connections({ initial }: { initial?: Invitation }) {
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      {rejected && enabled.apple && (
+      {(playerForSignOut || (initial && apple)) && !initial?.apple && (
         <button
           disabled={!!busy}
           onClick={async () => {
             setBusy('apple')
             try {
-              await rejected.unauthorize()
+              await (playerForSignOut ?? apple!.player).unauthorize()
               setError('')
-              setNotice('Reconnect Apple Music with your original account.')
-              setRejected(undefined)
+              setNotice(
+                initial
+                  ? 'Select Apple Music again to switch accounts.'
+                  : 'Reconnect Apple Music with your original account.',
+              )
+              setApple(undefined)
+              setPlayerForSignOut(undefined)
             } catch {
               setError('Couldn’t sign out of Apple Music. Try again in a new browser session.')
             } finally {

@@ -2,6 +2,7 @@ import { v, ConvexError } from 'convex/values'
 import { env, internalMutation, internalQuery, query, mutation, type QueryCtx } from './_generated/server'
 import { internal } from './_generated/api'
 import { spotifyCooldown } from './searchBudget'
+import { linkedPlaylists } from './users'
 import { enrollPair } from './pairs'
 import { spotifyReconnectUri } from '../engine/connections'
 
@@ -129,11 +130,13 @@ export const reserve = internalMutation({
       expires: invite.expires,
       until,
       session: invite.session,
+      linked: invite.session?.apple ? await linkedPlaylists(ctx) : [],
     }
   },
 })
 const preview = v.object({
   ticket: v.string(),
+  sharedId: v.optional(v.string()),
   grant: v.string(),
   apple: v.string(),
   spotify: v.string(),
@@ -194,7 +197,7 @@ export const confirm = mutation({
     if (invite.retryAt > Date.now() || (await spotifyCooldown(ctx)))
       throw new ConvexError({ code: 'cooldown' })
     const daily = await ctx.db.query('dailySync').unique()
-    if (daily && (daily.source === p.apple || daily.target === p.spotify))
+    if (daily && (daily.source === p.apple || p.sharedId === daily.source || daily.target === p.spotify))
       throw new ConvexError({ code: 'linked' })
     const { apple, spotify, label, grant, anchor } = p
     const pair = await enrollPair(ctx, {

@@ -28,6 +28,7 @@ export default defineSchema({
           v.object({
             expires: v.number(),
             ticket: v.string(),
+            sharedId: v.optional(v.string()),
             grant: v.string(),
             apple: v.string(),
             spotify: v.string(),
@@ -45,6 +46,7 @@ export default defineSchema({
         ticket: v.string(),
         expires: v.number(),
         parent: v.id('playlistPairs'),
+        sharedId: v.optional(v.string()),
         apple: v.string(),
         spotify: v.string(),
         label: v.string(),

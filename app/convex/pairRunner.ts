@@ -774,6 +774,8 @@ export async function inspectPair(
   binding: z.infer<typeof pairBinding>,
   allowed: Visibility,
 ) {
+  if (data.linked.some((p) => p.apple === binding.apple || p.spotify === binding.spotify))
+    throw new ConvexError({ code: 'linked' })
   const provider = pairProviders(
     binding,
     { developer: data.developer, user: data.user, token: data.token },
@@ -826,6 +828,7 @@ export const preview = action({
         apple,
         spotify,
         ticket,
+        sharedId: actual.sharedId,
         label: appleName,
         anchor,
         grant: seal(approvalSchema.parse({ binding, ...actual })),

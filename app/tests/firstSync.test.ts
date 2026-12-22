@@ -59,7 +59,12 @@ async function setup() {
     throw Error('Unexpected request')
   })
   vi.stubGlobal('fetch', fetcher)
-  const owners = vi.fn(async () => ({ appleVisibility: 'private', public: false, owner: 'friend' }))
+  const owners = vi.fn(async () => ({
+    appleVisibility: 'private',
+    public: false,
+    owner: 'friend',
+    sharedId: undefined as string | undefined,
+  }))
   const read = vi.fn(async () => ({ apple: [], spotify: [] }))
   providers.mockReturnValue({ owners, read })
   async function response(service: Service) {
@@ -152,7 +157,12 @@ it('rejects replayed grants, mismatched scopes and playlist ownership before rea
   await viewer.action(api.firstSync.finish, first)
   await expect(viewer.action(api.firstSync.finish, first)).rejects.toThrow(/expired/)
   await connect('apple')
-  owners.mockResolvedValueOnce({ owner: 'somebody-else', public: true, appleVisibility: 'private' })
+  owners.mockResolvedValueOnce({
+    sharedId: undefined,
+    owner: 'somebody-else',
+    public: true,
+    appleVisibility: 'private',
+  })
   await expect(viewer.action(api.firstSync.preview, binding)).rejects.toThrow(/permission/)
   expect(read).not.toHaveBeenCalled()
 })
@@ -172,4 +182,34 @@ it('expires previews, discards staging, and blocks stale callbacks after revocat
   await t.mutation(internal.invitations.revoke, { subject })
   await expect(viewer.action(api.firstSync.finish, pending)).rejects.toThrow(/denied/)
   expect(await pairs()).toHaveLength(0)
+})
+it('blocks a daily source alias at both preview and confirmation even when the library IDs differ', async () => {
+  const { t, viewer, owners, read, both, pairs } = await setup()
+  await both()
+  owners.mockResolvedValue({ owner: 'friend', appleVisibility: 'public', public: true, sharedId: 'pl.day' })
+  const { ticket } = await viewer.action(api.firstSync.preview, binding)
+  await t.mutation(internal.daily.connect, {
+    source: 'pl.day',
+    target: 'z'.repeat(22),
+    grant: 'separate',
+    owner: 'other',
+    market: 'us',
+    seen: [],
+  })
+  await expect(viewer.mutation(api.invitations.confirm, { ticket })).rejects.toThrow(/linked/)
+  await expect(viewer.action(api.firstSync.preview, binding)).rejects.toThrow(/linked/)
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(await pairs()).toHaveLength(0)
+})
+it('allows a fresh invitation after the only managed connection is disconnected', async () => {
+  const { t, viewer, both, profile, allow } = await setup()
+  await both()
+  const { ticket } = await viewer.action(api.firstSync.preview, binding)
+  await viewer.mutation(api.invitations.confirm, { ticket })
+  const id = (await profile())!.syncs!.pair
+  await t.run((ctx) => ctx.db.patch(id, { until: 0, reservedUntil: 0 }))
+  expect(await t.mutation(internal.pairs.control, { id, command: 'disconnect' })).toBe(true)
+  expect((await profile())?.syncs).toBeUndefined()
+  await allow()
+  expect(await viewer.query(api.invitations.status, {})).toMatchObject({ apple: false, spotify: false })
 })

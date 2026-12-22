@@ -223,6 +223,15 @@ export const syncNow = mutation({
   },
 })
 
+export async function linkedPlaylists(ctx: QueryCtx, dailyOnly = false) {
+  const daily = await ctx.db.query('dailySync').unique()
+  const linked = dailyOnly
+    ? []
+    : (await ctx.db.query('playlistPairs').take(100)).map(({ apple, spotify }) => ({ apple, spotify }))
+  if (daily) linked.push({ apple: daily.source, spotify: daily.target })
+  return linked
+}
+
 export const beginRead = internalMutation({
   args: {
     scan: v.boolean(),
@@ -284,12 +293,7 @@ async function reserveRead(
   }
   // A sync must not change playlist positions midway through library review.
   await ctx.db.patch(root._id, { reservedUntil: until })
-  const daily = await ctx.db.query('dailySync').unique()
-  const linked =
-    scan && !planning && !cleanupTicket && !diagnostic
-      ? []
-      : (await ctx.db.query('playlistPairs').take(100)).map(({ apple, spotify }) => ({ apple, spotify }))
-  if (daily) linked.push({ apple: daily.source, spotify: daily.target })
+  const linked = await linkedPlaylists(ctx, !!(scan && !planning && !cleanupTicket && !diagnostic))
   return {
     id: root._id,
     apple: root.apple,
@@ -346,6 +350,7 @@ export const remember = internalMutation({
   args: {
     ...lease,
     ticket: v.string(),
+    sharedId: v.optional(v.string()),
     apple: v.string(),
     spotify: v.string(),
     grant: v.string(),
@@ -381,7 +386,7 @@ export const confirm = mutation({
     if (!p || p.parent !== root._id || p.ticket !== ticket || p.expires <= Date.now())
       throw new ConvexError({ code: 'expired' })
     const daily = await ctx.db.query('dailySync').unique()
-    if (daily && (p.apple === daily.source || p.spotify === daily.target))
+    if (daily && (p.apple === daily.source || p.sharedId === daily.source || p.spotify === daily.target))
       throw new ConvexError({ code: 'linked' })
     if (await spotifyCooldown(ctx)) throw new ConvexError({ code: 'cooldown' })
     const { apple, spotify, grant, label, parent, anchor } = p
