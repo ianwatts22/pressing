@@ -261,13 +261,19 @@ type Decision = { pick: Track } | { reason: PairHoldReason }
 
 function missingOwnerConflict(source: Track, target: Track) {
   if (words(source.albumArtist) && words(target.albumArtist)) return false
+  const slots = [
+    source.barcodeSlot,
+    target.barcodeSlot,
+    source.releaseSlot?.split('/').slice(1).join('/'),
+    target.releaseSlot?.split('/').slice(1).join('/'),
+  ].filter(Boolean)
   return Boolean(
     (source.releaseSlot && target.releaseSlot && source.releaseSlot !== target.releaseSlot) ||
     (source.barcode &&
       target.barcode &&
       source.barcode !== target.barcode &&
       (!gtin(source.barcode) || gtin(source.barcode) !== gtin(target.barcode))) ||
-    (source.barcodeSlot && target.barcodeSlot && source.barcodeSlot !== target.barcodeSlot) ||
+    new Set(slots).size > 1 ||
     (source.isSingle !== undefined && target.isSingle !== undefined && source.isSingle !== target.isSingle),
   )
 }
@@ -572,6 +578,10 @@ export class WriteDeclined extends Error {
   }
 }
 
+export function matchingIdentity(t: Track) {
+  return JSON.stringify([identity(t), t.available, t.isSingle, t.releaseSlot, t.barcode, t.barcodeSlot])
+}
+
 export async function applyPair(
   before: Lists,
   additions: Lists,
@@ -589,9 +599,7 @@ export async function applyPair(
       return (
         tracks.length === wanted[side].length &&
         matchesPrefix(tracks, wanted[side]) &&
-        observed[side].every(
-          (t, i) => t.available === tracks[i]!.available && identity(t) === identity(tracks[i]!),
-        )
+        observed[side].every((t, i) => matchingIdentity(t) === matchingIdentity(tracks[i]!))
       )
     })
   const verify = async (previous?: Lists) => {

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { trials } from '../decisions/trials'
 import { demo } from './sample'
 import {
+  applyPair,
   pairCoverage,
   pairDiff,
   planPair,
@@ -414,4 +415,25 @@ it('requires exact recording, release, credit and edition evidence if one album 
     expect(verifiedCandidate(a, [b, { ...b, id: 'ambiguous' }])).toBeUndefined()
   }
   expect(verifiedCandidate({ ...source, albumArtist: 'Other' }, [destination])).toBeUndefined()
+})
+
+it('blocks inconsistent disc positions and changed release evidence before writing', async () => {
+  const source = track(1, { barcodeSlot: '1/4', explicit: true })
+  const dest = {
+    ...source,
+    id: 'other',
+    albumArtist: '',
+    barcodeSlot: undefined,
+    releaseSlot: '2026-01-02/2/7',
+  }
+  expect(verifiedCandidate(source, [dest])).toBeFalsy()
+  const append = vi.fn()
+  await expect(
+    applyPair(
+      { apple: [source], spotify: [] },
+      { apple: [], spotify: [dest] },
+      { read: async () => ({ apple: [{ ...source, barcodeSlot: '2/5' }], spotify: [] }), append },
+    ),
+  ).rejects.toThrow('Playlist changed')
+  expect(append).not.toHaveBeenCalled()
 })

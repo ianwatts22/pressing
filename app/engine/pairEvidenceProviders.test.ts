@@ -152,3 +152,49 @@ it('validates a cached title hit under each source code even when the earlier lo
     expect(request).toHaveBeenCalledTimes(3)
   }
 })
+
+it('allows a corroborated record without album credits through both catalog readers', async () => {
+  const source = { ...spotify, artist: 'Nora', explicit: true, albumArtist: 'Nora' }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        tracks: {
+          items: [
+            { ...song, artists: [{ name: 'Nora' }], album: { ...song.album, artists: [] }, explicit: true },
+          ],
+        },
+      }),
+    ),
+  )
+  expect(
+    (await start().provider.plan({ apple: [{ ...source, id: '1234' }], spotify: [] })).additions.spotify,
+  ).toHaveLength(1)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: URL | string) =>
+      String(url).includes('/search')
+        ? Response.json({ results: {} })
+        : String(url).includes('storefront')
+          ? Response.json({ data: [{ id: 'us' }] })
+          : Response.json({
+              data: [
+                {
+                  type: 'songs',
+                  id: '1234',
+                  attributes: {
+                    name: 'Orbit',
+                    artistName: 'Nora',
+                    albumName: 'Sky',
+                    durationInMillis: 214000,
+                    isrc: 'ZZTST2600001',
+                    contentRating: 'explicit',
+                    playParams: { id: '1234' },
+                  },
+                },
+              ],
+            }),
+    ),
+  )
+  expect((await start().provider.plan({ spotify: [source], apple: [] })).additions.apple).toHaveLength(1)
+})
