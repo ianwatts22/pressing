@@ -57,7 +57,7 @@ function disagreement(a: Track, b: Track) {
       ? 'missingSlot'
       : a.releaseSlot === b.releaseSlot
         ? 'slot'
-        : a.barcodeSlot && a.barcodeSlot === b.barcodeSlot
+        : a.releaseSlot.split('/').slice(1).join('/') === b.releaseSlot.split('/').slice(1).join('/')
           ? 'date'
           : 'differentSlot',
     a.seconds === b.seconds

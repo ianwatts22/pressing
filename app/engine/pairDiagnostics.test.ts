@@ -69,3 +69,12 @@ it('reserves the verified occurrence before assessing code-only alternatives in 
     })
   }
 })
+it('distinguishes release-date disagreement from disc or position disagreement without a barcode', () => {
+  const a = { ...demo().source[0]!, releaseSlot: '2025-01-01/1/2' }
+  const gaps = (releaseSlot: string) =>
+    Object.keys(
+      pairDiagnostics({ apple: [a], spotify: [{ ...a, releaseSlot, artist: 'Someone Else' }] }).gaps,
+    )[0]
+  expect(gaps('2026-01-01/1/2')).toContain('/date/')
+  expect(gaps('2026-01-01/2/2')).toContain('/differentSlot/')
+})

@@ -370,3 +370,13 @@ it('never adds a matching-code DJ compilation excerpt in place of the standalone
   expect(plan.additions.spotify).toHaveLength(0)
   expect(plan.reasons).toEqual({ 'Version differs': 1 })
 })
+it('reserves full casts and repeats before assigning release-slot credit matches', () => {
+  const a = track(1, { releaseSlot: '2018-02-01/1/2', explicit: null })
+  const c = { ...a, artist: 'Lee & Nova', album: 'Other' }
+  const s = { ...a, artist: 'Nova;Lee', explicit: false }
+  for (const apple of [
+    [a, c, c],
+    [c, c, a],
+  ])
+    expect(pairCoverage({ apple, spotify: [s] })).toMatchObject({ shared: 1, appleRepeats: 1, codeOnly: 0 })
+})

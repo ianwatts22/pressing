@@ -180,7 +180,7 @@ function sameSlotWithExtraCredits(a: Track, b: Track) {
 }
 
 // This check only explains existing membership. It cannot select a new release to add.
-function sameCast(a: Track, b: Track) {
+function corroboratedCredits(a: Track, b: Track, bySlot: boolean) {
   if (
     !complete(a) ||
     !complete(b) ||
@@ -190,7 +190,7 @@ function sameCast(a: Track, b: Track) {
     b.explicit !== (a.explicit ?? false)
   )
     return false
-  if (sameSlotWithExtraCredits(a, b)) return true
+  if (bySlot) return sameSlotWithExtraCredits(a, b)
   const credit = creditAgreement(a, b)
   if (!credit) return false
   if (credit === 'additional credited guests') return !!album(a) && album(a) === album(b)
@@ -212,16 +212,17 @@ export function pairPositions({ apple, spotify }: Lists) {
       return true
     return !!verifiedCandidate(a, [b]) || !!verifiedCandidate(b, [a])
   })
-  const left = unassigned(apple, strict.apple)
-  const right = unassigned(spotify, strict.spotify)
-  if (!left.rows.length || !right.rows.length) return strict
-  const secondary = matchedPositions(left.rows, right.rows, sameCast)
-  return {
-    apple: strict.apple.concat(secondary.apple.map((i) => left.positions[i - 1]!)).sort((a, b) => a - b),
-    spotify: strict.spotify
-      .concat(secondary.spotify.map((i) => right.positions[i - 1]!))
-      .sort((a, b) => a - b),
+  for (const bySlot of [false, true]) {
+    const left = unassigned(apple, strict.apple)
+    const right = unassigned(spotify, strict.spotify)
+    if (!left.rows.length || !right.rows.length) break
+    const extra = matchedPositions(left.rows, right.rows, (a, b) => corroboratedCredits(a, b, bySlot))
+    for (const n of extra.apple) strict.apple.push(left.positions[n - 1]!)
+    for (const n of extra.spotify) strict.spotify.push(right.positions[n - 1]!)
   }
+  strict.apple.sort((a, b) => a - b)
+  strict.spotify.sort((a, b) => a - b)
+  return strict
 }
 export function pairDiff(lists: Lists) {
   const { apple, spotify } = lists
