@@ -30,6 +30,7 @@ function revision(snapshot: Snapshot, provider: Service, time: number) {
   const parts = [
     snapshot.user,
     snapshot.id,
+    snapshot.previouslyChecked,
     provider,
     time,
     binding(snapshot.root),
@@ -92,8 +93,10 @@ const packet = z.discriminatedUnion('service', [
   }),
 ])
 type Packet = z.infer<typeof packet>
-async function verifyApple(grant: Grant, user: string, signal: AbortSignal) {
+async function verifyApple(grant: Grant, previouslyChecked: boolean, user: string, signal: AbortSignal) {
   const current = await applePlaylistOwner(grant.binding, signDeveloperToken(false), user, signal)
+  if (previouslyChecked && grant.appleVisibility === undefined && current.appleVisibility === 'private')
+    return { ...grant, user, appleVisibility: 'private' as const }
   if (current.appleVisibility !== grant.appleVisibility) throw new ConvexError({ code: 'changed' })
   return { ...grant, user }
 }
@@ -167,7 +170,7 @@ export const finish = action({
         const next =
           data.service === 'spotify'
             ? await verifySpotify(ctx, data, grant, scopes, signal)
-            : await verifyApple(grant, data.user, signal)
+            : await verifyApple(grant, previous.previouslyChecked, data.user, signal)
         await ctx.runMutation(internal.connectionData.commit, {
           service,
           until: lease.until,

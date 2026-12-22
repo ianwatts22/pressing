@@ -22,8 +22,8 @@ type Pair = Doc<'playlistPairs'>
 function checkReason(row: Pair, manual: boolean, now: number) {
   if (!row.checked) return 'initial'
   if (manual) return 'manual'
+  if ((row.held || row.deferred) && (row.matcherRevision ?? 0) < matcherRevision) return 'matcher'
   if (row.deferred) return 'backlog'
-  if (row.held && (row.matcherRevision ?? 0) < matcherRevision) return 'matcher'
   if (row.recheckAt && row.recheckAt <= now) return 'retry'
   return 'scheduled'
 }
@@ -299,9 +299,10 @@ export const finish = internalMutation({
     changes: v.optional(changes),
     holds: v.optional(holds),
     revision: v.optional(v.number()),
+    appleRetryAt: v.optional(v.number()),
     retryAt: v.optional(v.number()),
   },
-  handler: async (ctx, { id, generation, trigger, requests, incidents, revision, ...data }) => {
+  handler: async (ctx, { id, generation, trigger, requests, incidents, revision, appleRetryAt, ...data }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.until) return
     const phase =
@@ -325,6 +326,14 @@ export const finish = internalMutation({
     const transient = data.holds?.some((h) =>
       ['No complete catalog result', 'Needs recheck'].includes(h.reason),
     )
+    const earlierRetry = data.holds?.some((h) => h.reason === 'Previously reviewed')
+      ? row.recheckAt
+      : undefined
+    if (row.manager && appleRetryAt && appleRetryAt > now) {
+      const manager = await ctx.db.get(row.manager)
+      if (manager && (manager.appleRetryAt ?? 0) < appleRetryAt)
+        await ctx.db.patch(manager._id, { appleRetryAt })
+    }
     await ctx.db.patch(id, {
       ...data,
       history: [entry, ...(row.history ?? [])].slice(0, 10),
@@ -332,7 +341,7 @@ export const finish = internalMutation({
       ...(phase === 'verified' && revision !== undefined
         ? {
             matcherRevision: revision,
-            recheckAt: transient ? nextCheck('weekly') : undefined,
+            recheckAt: earlierRetry ?? (transient ? nextCheck('weekly') : undefined),
           }
         : {}),
       anchor: data.anchor ?? row.anchor,

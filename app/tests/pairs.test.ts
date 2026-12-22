@@ -928,3 +928,52 @@ it('never retries an accepted write after a rate-limited verification read', asy
   expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(false)
   expect(provider.append).toHaveBeenCalledTimes(1)
 })
+
+it('preserves a weekly retry across continuation pages and resets a stale manual cursor', async () => {
+  const { provider, t, id, run, lists } = await setup()
+  const plan = {
+    additions: { apple: [], spotify: [] },
+    held: 1,
+    cursor: 1,
+    deferred: 1,
+    holds: [{ side: 'apple', count: 1, reason: 'No complete catalog result' }],
+  }
+  provider.plan.mockResolvedValueOnce(plan)
+  await run()
+  const read = () => t.run((ctx) => ctx.db.get(id))
+  const recheckAt = (await read())?.recheckAt
+  expect(recheckAt).toBeGreaterThan(Date.now())
+  const next = {
+    ...plan,
+    deferred: 0,
+    cursor: 0,
+    held: 2,
+    holds: [
+      { side: 'apple', count: 1, reason: 'Previously reviewed' },
+      { side: 'spotify', count: 1, reason: 'Duration differs' },
+    ],
+  }
+  provider.plan.mockResolvedValueOnce(next)
+  vi.advanceTimersByTime(86400000)
+  await t.mutation(api.tick, {})
+  await run()
+  expect(provider.plan).toHaveBeenLastCalledWith(lists, 1)
+  expect((await read())?.recheckAt).toBe(recheckAt)
+  await t.run((ctx) => ctx.db.patch(id, { matcherRevision: 0, cursor: 1, deferred: 1 }))
+  await t.mutation(api.control, { id, command: 'sync' })
+  await run()
+  expect(provider.plan).toHaveBeenLastCalledWith(expect.anything(), 0)
+  expect((await read())?.recheckAt).toBeUndefined()
+})
+
+it('shares an Apple rate limit from a pair run with all account reads', async () => {
+  const { AppleReadLimited } = await import('../engine/readers')
+  const { provider, t, viewer, id, run } = await managed()
+  provider.owners.mockRejectedValueOnce(new AppleReadLimited(123456))
+  await viewer.mutation(client.users.syncNow, { id })
+  await run()
+  expect((await t.run((ctx) => ctx.db.get(id)))?.phase).toBe('cooldown')
+  await expect(viewer.mutation(internal.users.beginRead, { scan: true })).rejects.toThrow(/cooldown/)
+  vi.advanceTimersByTime(123457)
+  await expect(viewer.mutation(internal.users.beginRead, { scan: true })).resolves.toMatchObject({ id })
+})

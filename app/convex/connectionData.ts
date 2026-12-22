@@ -9,6 +9,7 @@ const snapshot = v.object({
   user: v.id('users'),
   id: v.id('playlistPairs'),
   root: binding,
+  previouslyChecked: v.boolean(),
   children: v.array(binding),
 })
 
@@ -51,7 +52,13 @@ async function current(ctx: QueryCtx, provider: 'apple' | 'spotify') {
   return {
     reservedUntil: root.reservedUntil,
     preview: viewer.cleanup?.view.phase === 'preview',
-    snapshot: { user: viewer._id, id: root._id, root: project(root), children: pairs.map(project) },
+    snapshot: {
+      previouslyChecked: !!root.checked,
+      user: viewer._id,
+      id: root._id,
+      root: project(root),
+      children: pairs.map(project),
+    },
   }
 }
 
@@ -74,6 +81,7 @@ export const commit = internalMutation({
       args.until <= Date.now() ||
       next.id !== prior.id ||
       next.user !== prior.user ||
+      next.previouslyChecked !== prior.previouslyChecked ||
       !same(next.root, prior.root) ||
       next.children.length !== prior.children.length ||
       next.children.some((child, i) => !same(child, prior.children[i]!))

@@ -367,3 +367,15 @@ it('sanitizes provider errors without replacing credentials or exposing secrets'
   await expect(finish()).rejects.toThrow('unavailable')
   expect(await read()).toEqual(grant)
 })
+
+it('only migrates missing visibility for previously verified private Apple playlists', async () => {
+  const { t, pair, read, start } = await setup()
+  const { appleVisibility, ...legacy } = grant
+  await t.run((ctx) => ctx.db.patch(pair, { grant: seal(legacy) }))
+  await expect((await start('apple')).finish()).rejects.toThrow(/changed/)
+  expect(await read()).toEqual(legacy)
+  vi.advanceTimersByTime(1200)
+  await t.run((ctx) => ctx.db.patch(pair, { checked: Date.now() }))
+  await (await start('apple')).finish()
+  expect(await read()).toEqual({ ...grant, user: 'new-apple' })
+})

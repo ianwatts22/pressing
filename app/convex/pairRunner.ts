@@ -107,6 +107,7 @@ export const run = internalAction({
       claim: () => ctx.runMutation(internal.searchBudget.claim, {}),
       block: (delayMs) => ctx.runMutation(internal.searchBudget.block, { delayMs }),
     })
+    let appleRetryAt = 0
     let awaitingConfirmation = false
     const stats = monitorSync(signal)
     const details: Pick<Job, 'snapshot' | 'changes' | 'holds' | 'retryAt'> = {}
@@ -166,7 +167,10 @@ export const run = internalAction({
         if (!row.snapshot) details.snapshot = await pairSnapshot(lists)
         return 'unchanged'
       }
-      const plan = await provider.plan(lists, unchanged && trigger !== 'matcher' ? (row.cursor ?? 0) : 0)
+      const plan = await provider.plan(
+        lists,
+        unchanged && row.matcherRevision === matcherRevision ? (row.cursor ?? 0) : 0,
+      )
       const after = await applyPair(lists, plan.additions, {
         read: provider.read,
         confirmed: async (side, current) => {
@@ -201,16 +205,19 @@ export const run = internalAction({
       return 'verified'
     }
     const phase = await execute(row).catch((e) => {
+      if (e instanceof AppleReadLimited) appleRetryAt = Date.now() + e.retryAfterMs
       if (awaitingConfirmation && !(e instanceof WriteDeclined)) return 'pending'
-      if (e instanceof AppleReadLimited) {
-        details.retryAt = Date.now() + e.retryAfterMs
-        return 'cooldown'
-      }
+      if (e instanceof AppleReadLimited) return 'cooldown'
       if (e instanceof WriteDeclined) return e.status === 429 ? 'cooldown' : 'reconnect'
       if (stats.denied) return 'reconnect'
       return 'failed'
     })
-    if (stats.retryAt) details.retryAt = Math.max(details.retryAt ?? 0, stats.retryAt)
+    for (const incident of stats.incidents) {
+      if (incident.provider === 'Apple Music' && !incident.retry && incident.delayMs > 0)
+        appleRetryAt = Math.max(appleRetryAt, incident.at + incident.delayMs)
+    }
+    if (stats.retryAt || appleRetryAt)
+      details.retryAt = Math.max(details.retryAt ?? 0, stats.retryAt, appleRetryAt)
     await ctx.runMutation(internal.pairs.finish, {
       ...ticket,
       ...result,
@@ -218,6 +225,7 @@ export const run = internalAction({
       phase,
       trigger,
       revision: matcherRevision,
+      appleRetryAt,
       requests: stats.requests,
       incidents: stats.incidents,
     })
