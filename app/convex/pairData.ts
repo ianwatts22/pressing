@@ -1,6 +1,13 @@
 import { v } from 'convex/values'
 import { syncRun } from './dialData'
 
+export const dispatchTime = { hourUTC: 18, minuteUTC: 10 }
+export function nextDispatch(eligible: number) {
+  const day = 86_400_000
+  const offset = (dispatchTime.hourUTC * 60 + dispatchTime.minuteUTC) * 60_000
+  return Math.ceil((eligible - offset) / day) * day + offset
+}
+
 // Increment only for changes that could resolve previously held entries.
 export const matcherRevision = 3
 export const trigger = v.union(

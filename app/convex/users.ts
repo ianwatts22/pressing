@@ -2,7 +2,7 @@ import { previewLimit } from '../engine/cleanupLimits'
 import { disconnectedTools, record, recordScan, scanCounts } from './maintenanceData'
 import { linkedDuringCleanup, storedCleanup, batchView } from './cleanupData'
 import { internal } from './_generated/api'
-import { pairDetails } from './pairData'
+import { nextDispatch, pairDetails } from './pairData'
 import { cadence, changeCadence, enrollPair, release, requestSync } from './pairs'
 import { spotifyCooldown } from './searchBudget'
 import { ConvexError, v } from 'convex/values'
@@ -58,9 +58,10 @@ async function summary(ctx: QueryCtx, token: string) {
   const viewer = await account(ctx, token)
   const links = viewer?.syncs
   if (!links) return []
-  const [daily, pair] = await Promise.all([
+  const [daily, pair, cooldown] = await Promise.all([
     links.daily ? ctx.db.get(links.daily) : null,
     ctx.db.get(links.pair),
+    spotifyCooldown(ctx),
   ])
   const rows = []
   if (daily)
@@ -96,7 +97,9 @@ async function summary(ctx: QueryCtx, token: string) {
             recheckAt: item.recheckAt,
             nextCheck:
               item.cadence !== 'manual' && !item.until && item.due > 0 && item.due < Number.MAX_SAFE_INTEGER
-                ? item.due
+                ? nextDispatch(
+                    Math.max(item.due, item.retryAt ?? 0, viewer.appleRetryAt ?? 0, cooldown, Date.now()),
+                  )
                 : undefined,
           }
         : {}),

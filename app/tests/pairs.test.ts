@@ -1426,7 +1426,7 @@ it('lets only the manager schedule checks without running one or accepting stale
   expect(saved.due).toBeGreaterThan(Date.now())
   expect(saved.cadence).toBe(value)
   expect((await viewer.query(client.users.syncStatus, {})).find((r) => r.pairId === id)?.nextCheck).toBe(
-    saved.due,
+    saved.due + 600000,
   )
   expect(await viewer.mutation(client.users.schedule, { ...args, value: 'manual' })).toBe(false)
   expect(await viewer.mutation(client.users.schedule, { id, previous: value, value: 'manual' })).toBe(true)
@@ -1442,4 +1442,12 @@ it('never resumes a paused, pending or running pair by changing its schedule', a
     )
     expect((await t.run((ctx) => ctx.db.get(id)))?.cadence).toBe('manual')
   }
+})
+it('reports the next dispatch when a cooldown ends after the check window', async () => {
+  const { t, viewer, id } = await managed()
+  const day = 86400000
+  const slot = (Math.floor(Date.now() / day) + 1) * day + 18 * 3600000 + 10 * 60000
+  await t.run((ctx) => ctx.db.patch(id, { due: slot + 1, cadence: 'daily' }))
+  const rows = await viewer.query(client.users.syncStatus, {})
+  expect(rows.find((r) => r.pairId === id)?.nextCheck).toBe(slot + day)
 })
