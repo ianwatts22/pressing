@@ -68,3 +68,13 @@
   color: var(--surface);
   font-weight: 650;
 }
+.musicConnections .disconnectActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.musicConnections .disconnectActions button:last-child {
+  background: #a92c22;
+  color: white;
+}

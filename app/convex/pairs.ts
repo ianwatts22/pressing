@@ -460,6 +460,7 @@ export const forAppleAudit = internalQuery({
     if (!row) return null
     const root = row.parent ? await ctx.db.get(row.parent) : row
     if (!root || (row.parent && (!row.manager || row.manager !== root.manager))) return null
+    if (root.manager && (await ctx.db.get(root.manager))?.syncs?.selfService) return null
     return { apple: root.apple, spotify: root.spotify, grant: root.grant }
   },
 })

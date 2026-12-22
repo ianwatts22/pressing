@@ -211,7 +211,7 @@ export const confirm = mutation({
     })
     await ctx.db.patch(user, {
       invitation: undefined,
-      syncs: { pair, pairName: label },
+      syncs: { pair, pairName: label, selfService: true },
       connectedTools: true,
     })
     return null
