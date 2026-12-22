@@ -3,7 +3,7 @@ import { disconnectedTools, record, recordScan, scanCounts } from './maintenance
 import { linkedDuringCleanup, storedCleanup, batchView } from './cleanupData'
 import { internal } from './_generated/api'
 import { nextDispatch, pairDetails } from './pairData'
-import { cadence, changeCadence, enrollPair, release, requestSync } from './pairs'
+import { reviewedReorder, cadence, changeCadence, enrollPair, release, requestSync } from './pairs'
 import { spotifyCooldown } from './searchBudget'
 import { ConvexError, v } from 'convex/values'
 import { env, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
@@ -48,6 +48,7 @@ const status = v.array(
     checked: v.number(),
     checkingUntil: v.optional(v.number()),
     nextCheck: v.optional(v.number()),
+    reviewedGeneration: v.optional(v.number()),
     state: v.string(),
     held: v.number(),
     waiting: v.optional(v.number()),
@@ -88,6 +89,7 @@ async function summary(ctx: QueryCtx, token: string) {
       ...(viewer.connectedTools && pair?.manager === viewer._id && item.manager === viewer._id
         ? {
             pairId: item._id,
+            reviewedGeneration: reviewedReorder(item) ? item.generation : undefined,
             history: item.history,
             coverage: ['verified', 'unchanged'].includes(item.phase) ? item.coverage : undefined,
             verification: item.verification,
@@ -237,7 +239,8 @@ export const syncNow = mutation({
   args: {
     id: v.id('playlistPairs'),
     verify: v.optional(v.boolean()),
-    review: v.optional(v.union(v.literal('inspect'), v.literal('resume'))),
+    review: v.optional(v.union(v.literal('inspect'), v.literal('resume'), v.literal('keepOrder'))),
+    reviewedGeneration: v.optional(v.number()),
   },
   returns: v.union(
     v.literal('started'),
@@ -246,8 +249,10 @@ export const syncNow = mutation({
     v.literal('paused'),
     v.literal('cooldown'),
   ),
-  handler: async (ctx, { id, verify, review }) => {
+  handler: async (ctx, { id, verify, review, reviewedGeneration }) => {
     const { root, pair } = await managedPair(ctx, id)
+    if (review === 'keepOrder' && (!reviewedReorder(pair) || reviewedGeneration !== pair.generation))
+      return 'paused' as const
     if (root.waiting?.length || (root.reservedUntil ?? 0) > Date.now()) return 'busy' as const
     return requestSync(ctx, pair, verify, review)
   },

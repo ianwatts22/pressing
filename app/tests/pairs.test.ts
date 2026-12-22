@@ -1451,3 +1451,69 @@ it('reports the next dispatch when a cooldown ends after the check window', asyn
   const rows = await viewer.query(client.users.syncStatus, {})
   expect(rows.find((r) => r.pairId === id)?.nextCheck).toBe(slot + day)
 })
+
+async function reordered() {
+  const data = await managed()
+  const { viewer, id, t, run, lists, provider } = data
+  const current = () => t.run((ctx) => ctx.db.get(id))
+  const original = (await current())!.anchor
+  lists.apple.push(lists.spotify[0]!)
+  lists.spotify.push(lists.apple[1]!)
+  lists.apple.reverse()
+  expect(await viewer.mutation(client.users.syncNow, { id })).toBe('started')
+  await run()
+  const status = async () =>
+    (await viewer.query(client.users.syncStatus, {})).find((item) => item.pairId === id)
+  expect((await status())?.reviewedGeneration).toBeUndefined()
+  vi.advanceTimersByTime(300001)
+  expect(await viewer.mutation(client.users.syncNow, { id, review: 'inspect' })).toBe('started')
+  await run()
+  const reviewedGeneration = (await status())?.reviewedGeneration
+  expect(reviewedGeneration).toBeDefined()
+  const args = { id, review: 'keepOrder' as const, reviewedGeneration }
+  provider.read.mockClear()
+  return { ...data, current, original, status, args }
+}
+it('accepts only the reviewed reorder after separate confirmation and two stable reads', async () => {
+  const { viewer, stranger, current, run, lists, provider, status, args } = await reordered()
+  await expect(stranger.mutation(client.users.syncNow, args)).rejects.toThrow()
+  expect(await viewer.mutation(client.users.syncNow, { ...args, reviewedGeneration: 0 })).toBe('paused')
+  expect(await viewer.mutation(client.users.syncNow, args)).toBe('started')
+  await run()
+  expect(await current()).toMatchObject({
+    phase: 'unchanged',
+    anchor: await anchorFor(lists),
+    cadence: 'daily',
+  })
+  expect((await status())?.reviewedGeneration).toBeUndefined()
+  expect(provider.read).toHaveBeenCalledTimes(2)
+  expect(provider.plan).not.toHaveBeenCalled()
+  expect(provider.append).not.toHaveBeenCalled()
+  expect(await viewer.mutation(client.users.syncNow, args)).toBe('paused')
+})
+it.each(['removed', 'replaced', 'repeat', 'laterOrder', 'during', 'metadata', 'unavailable'])(
+  'keeps the old baseline after %s drift between review and acceptance',
+  async (kind) => {
+    const { viewer, current, original, run, lists, provider, status, args } = await reordered()
+    if (kind === 'removed') lists.spotify.pop()
+    if (kind === 'replaced') lists.apple[1] = { ...lists.apple[1]!, id: 'another' }
+    if (kind === 'repeat') lists.apple[1] = lists.apple[0]!
+    if (kind === 'laterOrder') lists.spotify.reverse()
+    if (kind === 'during')
+      provider.read
+        .mockResolvedValueOnce(structuredClone(lists))
+        .mockResolvedValueOnce({ ...lists, apple: [...lists.apple].reverse() })
+    if (kind === 'metadata') lists.spotify[0] = { ...lists.spotify[0]!, title: 'different edit' }
+    if (kind === 'unavailable') provider.read.mockRejectedValueOnce(Error('unavailable'))
+    expect(await viewer.mutation(client.users.syncNow, args)).toBe('started')
+    await run()
+    expect(await current()).toMatchObject({
+      phase: 'changed',
+      anchor: original,
+      due: Number.MAX_SAFE_INTEGER,
+    })
+    expect((await status())?.reviewedGeneration).toBeUndefined()
+    expect(provider.plan).not.toHaveBeenCalled()
+    expect(provider.append).not.toHaveBeenCalled()
+  },
+)

@@ -18,6 +18,7 @@ const feedback = {
 const runLabels = {
   inspect: 'Read-only review',
   resume: 'Resume check',
+  keepOrder: 'Keep current order',
   reconcile: 'Playlist comparison',
   verify: 'Readback',
   manual: 'Manual',
@@ -41,7 +42,12 @@ function outcome(entry: Entry) {
     entry.addedSpotify && '+' + entry.addedSpotify + ' Spotify',
   ].filter(Boolean)
   const state: Record<string, string> = {
-    restored: entry.trigger === 'resume' ? 'Sync resumed' : 'Original order restored',
+    restored:
+      entry.trigger === 'keepOrder'
+        ? 'Order accepted'
+        : entry.trigger === 'resume'
+          ? 'Sync resumed'
+          : 'Original order restored',
     changed: 'Paused for changes',
     pending: 'Write unconfirmed',
     cooldown: 'Service limit',
@@ -106,7 +112,12 @@ export function ActivityDetails({ row }: { row: Row }) {
               }
             </p>
           ))}
-          {latest?.outcome === 'restored' ? (
+          {row.reviewedGeneration !== undefined ? (
+            <p>
+              Only the order changed. Keep each playlist in its current order and resume additions. No tracks
+              will move.
+            </p>
+          ) : latest?.outcome === 'restored' ? (
             <p>
               {row.checked
                 ? 'Both playlists match the last confirmed order. Resume to use your previous schedule.'
@@ -120,6 +131,11 @@ export function ActivityDetails({ row }: { row: Row }) {
             <p>Wait for the service limit to reset before checking again.</p>
           ) : !row.changes?.length ? (
             <p>We couldn’t verify the original playlists. Check their ownership and sharing settings.</p>
+          ) : row.checked > 0 && row.changes.every((c) => c.kind === 'reordered') ? (
+            <p>
+              Only the order changed. Choose Check changes to review it. You can keep the new order without
+              moving any tracks.
+            </p>
           ) : (
             <p>No removals were copied. Restore the original tracks and order, then check again.</p>
           )}
@@ -279,13 +295,28 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
   const [message, setMessage] = useState('')
   const paused = ['pending', 'changed'].includes(row.state)
   const review =
-    row.state !== 'changed' ? undefined : row.history?.[0]?.outcome === 'restored' ? 'resume' : 'inspect'
-  async function start() {
+    row.state !== 'changed'
+      ? undefined
+      : row.reviewedGeneration !== undefined
+        ? 'keepOrder'
+        : row.history?.[0]?.outcome === 'restored'
+          ? 'resume'
+          : 'inspect'
+  async function start(checkOnly = false) {
     if (starting || checking || !row.pairId) return
     setStarting(true)
     setMessage('')
     try {
-      setMessage(feedback[await sync({ id: row.pairId, verify: row.state === 'pending', review })])
+      setMessage(
+        feedback[
+          await sync({
+            id: row.pairId,
+            verify: row.state === 'pending',
+            review: checkOnly ? 'inspect' : review,
+            reviewedGeneration: checkOnly ? undefined : row.reviewedGeneration,
+          })
+        ],
+      )
     } catch {
       setMessage('Couldn’t start a check. Refresh and try again.')
     } finally {
@@ -297,19 +328,31 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
       <button type="button" className="bare" onClick={() => setOpen(true)}>
         <History size={16} /> {paused ? 'View pause' : 'Activity'}
       </button>
-      <button type="button" disabled={checking || starting} onClick={start}>
+      {(review === 'keepOrder' || review === 'resume') && (
+        <button
+          type="button"
+          className="bare"
+          disabled={checking || starting}
+          onClick={() => void start(true)}
+        >
+          Check changes
+        </button>
+      )}
+      <button type="button" disabled={checking || starting} onClick={() => void start()}>
         <RefreshCw size={15} />{' '}
         {checking || starting
           ? 'Checking…'
-          : review === 'inspect'
-            ? 'Check changes'
-            : review === 'resume'
-              ? row.checked
-                ? 'Resume sync'
-                : 'Confirm original sync'
-              : row.state === 'pending'
-                ? 'Verify only'
-                : 'Sync now'}
+          : review === 'keepOrder'
+            ? 'Keep order & resume'
+            : review === 'inspect'
+              ? 'Check changes'
+              : review === 'resume'
+                ? row.checked
+                  ? 'Resume sync'
+                  : 'Confirm original sync'
+                : row.state === 'pending'
+                  ? 'Verify only'
+                  : 'Sync now'}
       </button>
       {message && <small role="status">{message}</small>}
       {open && (
