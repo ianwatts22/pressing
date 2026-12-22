@@ -533,10 +533,11 @@ export const cleanup = action({
   args: {
     ticket: v.string(),
     selection: v.optional(v.array(v.number())),
+    includeUnrated: v.optional(v.boolean()),
     step: v.union(v.literal('prepare'), v.literal('recheck'), v.literal('verify'), v.literal('dismiss')),
   },
   returns: v.null(),
-  handler: async (ctx, { ticket, step, selection }): Promise<null> => {
+  handler: async (ctx, { ticket, step, selection, includeUnrated }): Promise<null> => {
     if (!ticket) throw new ConvexError({ code: 'changed' })
     if (step === 'dismiss') return ctx.runMutation(internal.users.dismissCleanup, { ticket })
     return readConnected(
@@ -551,6 +552,8 @@ export const cleanup = action({
         if (selecting && saved.view.kept?.some((i) => !selection || selection.includes(i)))
           throw new ConvexError({ code: 'changed' })
         const batch = selecting ? selectBatch(original, selection) : original
+        if (selecting && batch.items.some((i) => i.unrated) && !includeUnrated)
+          throw new ConvexError({ code: 'changed' })
         const protectedLists = () => [
           ...batch.affected.map((list) => list.id),
           ...(batch.shared ?? []),

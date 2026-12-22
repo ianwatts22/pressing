@@ -416,7 +416,8 @@ export const cleanupStatus = query({
     if (view.kept?.length && view.coverageBreakdown) {
       const summary = view.coverageBreakdown
       const kept = view.kept.map((i) => view.items[i]!)
-      const saved = kept.filter((i) => i.saved)
+      const saved = kept.filter((i) => i.saved && !i.unrated)
+      const unrated = kept.filter((i) => i.unrated).length
       const overlaps = saved.filter((i) => i.overlaps?.length).length
       const reason = 'Kept by you'
       const count = saved.length + (summary.excluded.find((e) => e.reason === reason)?.count ?? 0)
@@ -431,7 +432,8 @@ export const cleanupStatus = query({
           planned: summary.planned - saved.length,
           baseline: summary.baseline - saved.length + overlaps,
           overlaps: summary.overlaps - overlaps,
-          catalog: summary.catalog - (kept.length - saved.length),
+          catalog: summary.catalog - (kept.length - saved.length - unrated),
+          ...(summary.unrated ? { unrated: summary.unrated - unrated } : {}),
         },
       }
     }

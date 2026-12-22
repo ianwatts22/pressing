@@ -143,7 +143,7 @@ function Result({ row, compilation }: { row: Match; compilation: boolean }) {
 }
 
 function Breakdown({ result }: { result: Audit['coverageBreakdown'] }) {
-  if (!result || !(result.groups || result.catalog)) return null
+  if (!result || !(result.groups || result.catalog || result.unrated)) return null
   const { groups, eligible, planned, excluded, catalog } = result
   return (
     <details className="appleCoverage appleImpact batchBreakdown">
@@ -170,6 +170,11 @@ function Breakdown({ result }: { result: Audit['coverageBreakdown'] }) {
         <p>
           {result.overlaps} {result.overlaps === 1 ? 'group includes' : 'groups include'} both copies in a
           playlist. These start unchecked because removing a copy shortens that playlist.
+        </p>
+      )}
+      {!!result.unrated && (
+        <p>
+          {result.unrated} additional pairs have no content rating on either copy. Select these individually.
         </p>
       )}
       {catalog > 0 && (

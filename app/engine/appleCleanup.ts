@@ -1,4 +1,11 @@
-import { confirmsEdition, compatible, type VerifiedPair, type Inventory } from './cleanupBatch'
+import {
+  optionalCopy,
+  unratedMatch,
+  confirmsEdition,
+  compatible,
+  type VerifiedPair,
+  type Inventory,
+} from './cleanupBatch'
 import type { AppleInventory } from './readers'
 import { alternateEditions, currentCredit } from './compilationSearch'
 import { playlistRecovery, type RecoveryProposal } from './playlistRecovery'
@@ -406,6 +413,36 @@ export async function auditApple(
         continue
       }
       verified.push({ ...p, fromArt: catalogArt(source), toArt: catalogArt(target) })
+    }
+    for (const { keep, others, advice } of review) {
+      if (others.length !== 1 || advice?.choice !== 'prefer') continue
+      const old = others[0]!
+      if (
+        reasons.has(code(old)) ||
+        protectedIds.has(old.id) ||
+        protectedIds.has(keep.id) ||
+        !optionalCopy(old, keep)
+      )
+        continue
+      const a = await session.catalog.get(old.id)
+      const b = await session.catalog.get(keep.id)
+      if (
+        !a ||
+        !b ||
+        !confirmsEdition(old, a, true) ||
+        !confirmsEdition(keep, b, true) ||
+        !unratedMatch(a, b) ||
+        reviewAdvice(b, [a]).choice !== 'prefer'
+      )
+        continue
+      verified.push({
+        source: old,
+        target: keep,
+        kind: 'strict',
+        unrated: true,
+        fromArt: catalogArt(a),
+        toArt: catalogArt(b),
+      })
     }
     await inspect({ ...inventory, names }, verified, reasons)
   }
