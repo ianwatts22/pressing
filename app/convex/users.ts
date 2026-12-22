@@ -3,7 +3,7 @@ import { disconnectedTools, record, recordScan, scanCounts } from './maintenance
 import { linkedDuringCleanup, storedCleanup, batchView } from './cleanupData'
 import { internal } from './_generated/api'
 import { pairDetails } from './pairData'
-import { enrollPair, release, requestSync } from './pairs'
+import { cadence, changeCadence, enrollPair, release, requestSync } from './pairs'
 import { spotifyCooldown } from './searchBudget'
 import { ConvexError, v } from 'convex/values'
 import { env, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
@@ -47,6 +47,7 @@ const status = v.array(
     cadence: v.string(),
     checked: v.number(),
     checkingUntil: v.optional(v.number()),
+    nextCheck: v.optional(v.number()),
     state: v.string(),
     held: v.number(),
     waiting: v.optional(v.number()),
@@ -93,6 +94,10 @@ async function summary(ctx: QueryCtx, token: string) {
             changes: item.changes,
             retryAt: item.retryAt,
             recheckAt: item.recheckAt,
+            nextCheck:
+              item.cadence !== 'manual' && !item.until && item.due > 0 && item.due < Number.MAX_SAFE_INTEGER
+                ? item.due
+                : undefined,
           }
         : {}),
       name: item.label ?? links.pairName,
@@ -200,6 +205,31 @@ async function authorized(ctx: QueryCtx) {
   if (!session) throw new ConvexError({ code: 'denied' })
   return session
 }
+async function managedPair(ctx: QueryCtx, id: import('./_generated/dataModel').Id<'playlistPairs'>) {
+  const { viewer, root } = await authorized(ctx)
+  const pair = id === root._id ? root : await ctx.db.get(id)
+  if (!pair || pair.manager !== viewer._id || (pair.parent ?? pair._id) !== root._id)
+    throw new ConvexError({ code: 'denied' })
+  return { root, pair }
+}
+
+export const schedule = mutation({
+  args: { id: v.id('playlistPairs'), previous: cadence, value: cadence },
+  returns: v.boolean(),
+  handler: async (ctx, { id, previous, value }) => {
+    const { pair } = await managedPair(ctx, id)
+    if (
+      pair.cadence !== previous ||
+      pair.phase === 'checking' ||
+      pair.phase === 'reconnect' ||
+      (!pair.checked && pair.phase === 'ready') ||
+      (pair.cadence !== 'manual' && pair.due === Number.MAX_SAFE_INTEGER)
+    )
+      return false
+    return previous === value || changeCadence(ctx, pair, value)
+  },
+})
+
 export const syncNow = mutation({
   args: {
     id: v.id('playlistPairs'),
@@ -214,10 +244,7 @@ export const syncNow = mutation({
     v.literal('cooldown'),
   ),
   handler: async (ctx, { id, verify, review }) => {
-    const { viewer, root } = await authorized(ctx)
-    const pair = id === root._id ? root : await ctx.db.get(id)
-    if (!pair || pair.manager !== viewer._id || (pair.parent ?? pair._id) !== root._id)
-      throw new ConvexError({ code: 'denied' })
+    const { root, pair } = await managedPair(ctx, id)
     if (root.waiting?.length || (root.reservedUntil ?? 0) > Date.now()) return 'busy' as const
     return requestSync(ctx, pair, verify, review)
   },
