@@ -270,6 +270,7 @@ it('validates the same-tab callback and never accepts ambiguous code or state', 
   const pending = { state: 'nonce', verifier, spki: 'key', issuedAt: now, revision: 'rev' }
   const raw = JSON.stringify(pending)
   const params = new URLSearchParams('code=one&state=nonce')
+  expect(spotifyCallback(params, raw, now - 5000)?.grant.code).toBe('one')
   expect(spotifyCallback(params, raw, now)?.grant).toMatchObject({ code: 'one', verifier, revision: 'rev' })
   expect(spotifyCallback(params, raw, now + challengeDuration + 1)).toBeNull()
   expect(spotifyCallback(params, null, now)).toBeNull()

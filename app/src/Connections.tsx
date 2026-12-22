@@ -6,7 +6,6 @@ import { ChevronDown, Link2 } from 'lucide-react'
 import { api } from '../convex/_generated/api'
 import {
   accountOrigin,
-  spotifyCallback,
   spotifyReconnectUri,
   type Challenge,
   type Pending,
@@ -16,7 +15,7 @@ import { base64url, encryptGrant, musicKit } from './personal/auth'
 import { ServiceName } from './parts'
 import './connections.css'
 
-const pendingKey = 'pass-the-set.reconnect.spotify'
+import { pendingKey, takeCallback } from './spotifyReturn'
 type Start = FunctionReturnType<typeof api.connections.start>
 type Apple = Challenge & { player: Awaited<ReturnType<typeof musicKit>> }
 
@@ -44,22 +43,7 @@ async function openSpotify({
   location.assign('https://accounts.spotify.com/authorize?' + params)
 }
 
-// Consume the callback before Clerk mounts, and never put the code or tokens in browser storage.
-function consumeReturn() {
-  if (typeof window === 'undefined' || location.origin !== accountOrigin || location.pathname !== '/account')
-    return
-  const params = new URLSearchParams(location.search)
-  if (params.get('tool') !== 'connect' || !(params.has('code') || params.has('error'))) return
-  history.replaceState(history.state, '', '/account')
-  try {
-    const raw = sessionStorage.getItem(pendingKey)
-    sessionStorage.removeItem(pendingKey)
-    return spotifyCallback(params, raw, Date.now())
-  } catch {
-    return null
-  }
-}
-let callback = consumeReturn()
+let callback = takeCallback()
 
 const errors = {
   busy: 'A sync or scan is running. Try again once it finishes.',
