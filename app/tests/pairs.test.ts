@@ -1216,3 +1216,29 @@ it('undoing a keep decision never prepares a replacement and disconnect clears r
   ).toBe(true)
   expect(posts).toEqual([])
 })
+
+it('isolates the operator comparison from playlist mutations, titles and account data', async () => {
+  const { t, id, provider, toggle, lists } = await managed(false)
+  const read = () => t.action(internal.pairRunner.diagnostics, { id, scope: 'pair' })
+  await expect(read()).rejects.toThrow(/denied/)
+  await toggle(true)
+  const after = await read()
+  expect(after).toMatchObject({ apple: { entries: 2, covered: 1 }, spotify: { entries: 2, covered: 1 } })
+  expect(JSON.stringify(after)).not.toContain(lists.apple[0]!.title)
+  expect(provider.plan).not.toHaveBeenCalled()
+  expect(provider.append).not.toHaveBeenCalled()
+  expect((await t.run((ctx) => ctx.db.get(id)))?.reservedUntil).toBeUndefined()
+  await expect(read()).rejects.toThrow(/busy/)
+})
+
+it('runs aggregate cleanup comparisons without modifying an existing preview', async () => {
+  const { t, posts, status } = await cleanupAccount()
+  const view = await status()
+  const { id } = (await t.query(internal.pairs.list, {}))[0]!
+  const read = () => t.action(internal.pairRunner.diagnostics, { id, scope: 'cleanup' })
+  await expect(read()).rejects.toThrow(/cooldown/)
+  vi.advanceTimersByTime(31000)
+  expect(await read()).toMatchObject({ groups: { groups: 1, planned: 1, catalog: 1 } })
+  expect(await status()).toEqual(view)
+  expect(posts).toEqual([])
+})

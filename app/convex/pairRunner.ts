@@ -1,4 +1,5 @@
 'use node'
+import { pairDiagnostics } from '../engine/pairDiagnostics'
 import { matcherRevision, trigger } from './pairData'
 import { monitorSync, beginRequest } from '../engine/syncDiagnostics'
 import {
@@ -369,14 +370,17 @@ async function readConnected<T>(
   mode: 'read' | 'spotify' | 'scan' | 'plan',
   read: (data: Reader) => Promise<T>,
   cleanupTicket?: string,
+  diagnosticId?: Lease['id'],
 ): Promise<T> {
   const scan = mode === 'scan' || mode === 'plan'
-  const lease = await ctx.runMutation(internal.users.beginRead, {
-    scan,
-    planning: mode === 'plan',
-    spotifyOnly: mode === 'spotify',
-    cleanupTicket,
-  })
+  const lease = diagnosticId
+    ? await ctx.runMutation(internal.users.beginDiagnostic, { id: diagnosticId, scan })
+    : await ctx.runMutation(internal.users.beginRead, {
+        scan,
+        planning: mode === 'plan',
+        spotifyOnly: mode === 'spotify',
+        cleanupTicket,
+      })
   const { id, until, linked } = lease
   const signal = AbortSignal.timeout(scan ? 510000 : 120000)
   let result: T
@@ -411,7 +415,13 @@ async function readConnected<T>(
         : 'unavailable'
     throw new ConvexError({ code })
   } finally {
-    active = await ctx.runMutation(internal.users.endRead, { id, until, scan, retryAt })
+    active = await ctx.runMutation(internal.users.endRead, {
+      id,
+      until,
+      scan,
+      retryAt,
+      diagnostic: !!diagnosticId,
+    })
   }
   if (!active) throw new ConvexError({ code: 'denied' })
   return result
@@ -792,4 +802,98 @@ export const playlistDuplicates = action({
       const { tracks, skipped, degradedCatalog } = await read()
       return { count: tracks.length, rows: duplicateReview(tracks), skipped, degraded: degradedCatalog ?? 0 }
     }),
+})
+
+// Counts only. No track names, provider IDs, catalog searches on Spotify, or playlist writes.
+export const diagnostics = internalAction({
+  args: { id: v.id('playlistPairs'), scope: v.union(v.literal('pair'), v.literal('cleanup')) },
+  handler: async (ctx, { id, scope }) => {
+    if (scope === 'pair')
+      return readConnected(
+        ctx,
+        'read',
+        async (session) => {
+          const { grant, developer, signal } = session
+          const token = await spotifyAccess(ctx, session)
+          const provider = pairProviders(
+            grant.binding,
+            { developer, user: grant.user, token: token.access_token },
+            signal,
+          )
+          const owner = await provider.owners()
+          if (
+            owner.owner !== grant.owner ||
+            owner.public !== grant.public ||
+            (grant.appleVisibility !== undefined && grant.appleVisibility !== owner.appleVisibility)
+          )
+            throw new ConvexError({ code: 'changed' })
+          return pairDiagnostics(await provider.read())
+        },
+        undefined,
+        id,
+      )
+    return readConnected(
+      ctx,
+      'scan',
+      async ({ grant, developer, signal, linked }) => {
+        let groups: GroupReport | undefined
+        const audit = await auditApple(
+          developer,
+          grant.user,
+          null,
+          signal,
+          0,
+          (tracks) => alternateCodes(ctx, tracks),
+          async (inv, proposals, reasons) => {
+            const inspection = { reasons, synced: new Set(linked.map((l) => l.apple)) }
+            const batch = await proposeBatch(inv, proposals, 'Read-only comparison', inspection)
+            groups = breakdown(inspection, batch)
+          },
+        )
+        const {
+          library,
+          playlists,
+          skipped,
+          degraded,
+          countMismatches,
+          playlistSkips,
+          playlistDegraded,
+          duplicateGroups,
+          recordingGroups,
+          compilationEntries,
+          unknownRatings,
+          ambiguous,
+          unresolved,
+          alreadySaved,
+          catalogMatches,
+          suggestedGroups,
+          suggestedReleases,
+          search,
+        } = audit
+        return {
+          library,
+          playlists,
+          skipped,
+          degraded,
+          countMismatches,
+          playlistSkips,
+          playlistDegraded,
+          duplicateGroups,
+          recordingGroups,
+          compilationEntries,
+          unknownRatings,
+          ambiguous,
+          unresolved,
+          alreadySaved,
+          catalogMatches,
+          suggestedGroups,
+          suggestedReleases,
+          search,
+          groups,
+        }
+      },
+      undefined,
+      id,
+    )
+  },
 })

@@ -67,11 +67,11 @@ export function coveredRepeats(tracks: Track[], positions: number[]) {
   )
 }
 
-const titleKey = (t: Track) =>
+export const titleKey = (t: Track) =>
   songCredits(t)
     .title.replace(/ original mix$/, '')
     .replaceAll('œ', 'oe')
-const complete = (t: Track) =>
+export const complete = (t: Track) =>
   t.id &&
   t.available &&
   t.seconds &&

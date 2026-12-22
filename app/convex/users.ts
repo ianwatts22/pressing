@@ -5,7 +5,7 @@ import { pairDetails } from './pairData'
 import { enrollPair, release, requestSync } from './pairs'
 import { spotifyCooldown } from './searchBudget'
 import { ConvexError, v } from 'convex/values'
-import { env, internalMutation, mutation, query, type QueryCtx } from './_generated/server'
+import { env, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
 
 function account(ctx: QueryCtx, tokenIdentifier: string) {
   return ctx.db
@@ -222,60 +222,92 @@ export const beginRead = internalMutation({
   },
   handler: async (ctx, { scan, spotifyOnly, planning, cleanupTicket }) => {
     const { viewer, root } = await authorized(ctx)
-    const now = Date.now()
-    const until = now + (scan ? 540000 : 150000)
-    if (root.waiting?.length || Math.max(root.reservedUntil ?? 0, root.until) > now)
+    return reserveRead(ctx, { viewer, root }, { scan, spotifyOnly, planning, cleanupTicket })
+  },
+})
+
+async function reserveRead(
+  ctx: MutationCtx,
+  { viewer, root }: Awaited<ReturnType<typeof authorized>>,
+  {
+    scan,
+    spotifyOnly,
+    planning,
+    cleanupTicket,
+    diagnostic,
+  }: {
+    scan: boolean
+    spotifyOnly?: boolean
+    planning?: boolean
+    cleanupTicket?: string
+    diagnostic?: boolean
+  },
+) {
+  const now = Date.now()
+  const until = now + (scan ? 540000 : 150000)
+  if (root.waiting?.length || Math.max(root.reservedUntil ?? 0, root.until) > now)
+    throw new ConvexError({ code: 'busy' })
+  if (!spotifyOnly && (viewer.appleRetryAt ?? 0) > now) throw new ConvexError({ code: 'cooldown' })
+  if (cleanupTicket !== undefined) {
+    if (
+      !scan ||
+      !viewer.cleanup ||
+      viewer.cleanup.view.ticket !== cleanupTicket ||
+      viewer.cleanup.purgeAt <= now
+    )
+      throw new ConvexError({ code: 'changed' })
+    if (viewer.cleanup.retryAt > now) throw new ConvexError({ code: 'cooldown' })
+  } else if (scan) {
+    if (
+      planning &&
+      viewer.cleanup &&
+      viewer.cleanup.purgeAt > now &&
+      !['preview', 'done'].includes(viewer.cleanup.view.phase)
+    )
       throw new ConvexError({ code: 'busy' })
-    if (!spotifyOnly && (viewer.appleRetryAt ?? 0) > now) throw new ConvexError({ code: 'cooldown' })
-    if (cleanupTicket !== undefined) {
-      if (
-        !scan ||
-        !viewer.cleanup ||
-        viewer.cleanup.view.ticket !== cleanupTicket ||
-        viewer.cleanup.purgeAt <= now
-      )
-        throw new ConvexError({ code: 'changed' })
-      if (viewer.cleanup.retryAt > now) throw new ConvexError({ code: 'cooldown' })
-    } else if (scan) {
-      if (
-        planning &&
-        viewer.cleanup &&
-        viewer.cleanup.purgeAt > now &&
-        !['preview', 'done'].includes(viewer.cleanup.view.phase)
-      )
-        throw new ConvexError({ code: 'busy' })
-      if ((viewer.scanAfter ?? 0) > now) throw new ConvexError({ code: 'cooldown' })
-      await ctx.db.patch(viewer._id, { scanAfter: until })
-    } else {
-      if ((viewer.nextRead ?? 0) > now) throw new ConvexError({ code: 'busy' })
-      if (await spotifyCooldown(ctx)) throw new ConvexError({ code: 'cooldown' })
-      await ctx.db.patch(viewer._id, { nextRead: now + 1000 })
-    }
-    // A sync must not change playlist positions midway through library review.
-    await ctx.db.patch(root._id, { reservedUntil: until })
-    const daily = await ctx.db.query('dailySync').unique()
-    const linked =
-      scan && !planning && !cleanupTicket
-        ? []
-        : (await ctx.db.query('playlistPairs').take(100)).map(({ apple, spotify }) => ({ apple, spotify }))
-    if (daily) linked.push({ apple: daily.source, spotify: daily.target })
-    return {
-      id: root._id,
-      apple: root.apple,
-      spotify: root.spotify,
-      grant: root.grant,
-      until,
-      linked,
-      cleanup: cleanupTicket ? viewer.cleanup : undefined,
-      keptEditions: planning ? viewer.keptEditions : undefined,
-    }
+    if ((viewer.scanAfter ?? 0) > now) throw new ConvexError({ code: 'cooldown' })
+    await ctx.db.patch(viewer._id, { scanAfter: until })
+  } else {
+    if ((viewer.nextRead ?? 0) > now) throw new ConvexError({ code: 'busy' })
+    if (await spotifyCooldown(ctx)) throw new ConvexError({ code: 'cooldown' })
+    await ctx.db.patch(viewer._id, { nextRead: now + 1000 })
+  }
+  // A sync must not change playlist positions midway through library review.
+  await ctx.db.patch(root._id, { reservedUntil: until })
+  const daily = await ctx.db.query('dailySync').unique()
+  const linked =
+    scan && !planning && !cleanupTicket && !diagnostic
+      ? []
+      : (await ctx.db.query('playlistPairs').take(100)).map(({ apple, spotify }) => ({ apple, spotify }))
+  if (daily) linked.push({ apple: daily.source, spotify: daily.target })
+  return {
+    id: root._id,
+    apple: root.apple,
+    spotify: root.spotify,
+    grant: root.grant,
+    until,
+    linked,
+    cleanup: cleanupTicket ? viewer.cleanup : undefined,
+    keptEditions: planning ? viewer.keptEditions : undefined,
+  }
+}
+
+// Operator diagnostics share the signed-in reader's lease, cooldowns and managed account boundary.
+export const beginDiagnostic = internalMutation({
+  args: { id: v.id('playlistPairs'), scan: v.boolean() },
+  handler: async (ctx, { id, scan }) => {
+    const root = await ctx.db.get(id)
+    const viewer = root?.manager && (await ctx.db.get(root.manager))
+    if (!root || root.parent || !viewer?.connectedTools || viewer.syncs?.pair !== id)
+      throw new ConvexError({ code: 'denied' })
+    return reserveRead(ctx, { root, viewer }, { scan, diagnostic: true })
   },
 })
 const lease = { id: v.id('playlistPairs'), until: v.number() }
 export const endRead = internalMutation({
-  args: { ...lease, scan: v.boolean(), retryAt: v.optional(v.number()) },
+  args: { ...lease, scan: v.boolean(), retryAt: v.optional(v.number()), diagnostic: v.optional(v.boolean()) },
   returns: v.boolean(),
-  handler: async (ctx, { id, until, scan, retryAt }) => {
+  handler: async (ctx, { id, until, scan, retryAt, diagnostic }) => {
     const row = await ctx.db.get(id)
     if (!row?.manager) return false
     const viewer = await ctx.db.get(row.manager)
@@ -286,6 +318,7 @@ export const endRead = internalMutation({
         ...(retryAt ? { appleRetryAt: Math.max(viewer.appleRetryAt ?? 0, retryAt) } : {}),
       })
     await release(ctx, id, until)
+    if (diagnostic) return viewer.connectedTools === true && viewer.syncs?.pair === id && until > Date.now()
     return (await access(ctx))?.root._id === id && until > Date.now()
   },
 })

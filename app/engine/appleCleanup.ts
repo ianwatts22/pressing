@@ -330,6 +330,7 @@ export async function auditApple(
     for (const source of group) if (source !== target) proposals.push({ source, target, kind: 'strict' })
   }
   // Other compilation leads can point to a saved track without passing the full group check.
+  const catalogHolds: Record<string, number> = {}
   const strict = proposals.filter((p) => p.kind === 'strict')
   const existing = new Set(proposals.map((p) => p.source.id))
   const protectedIds = new Set(
@@ -375,6 +376,32 @@ export async function auditApple(
             ? 'Library and catalog editions disagree'
             : undefined
       if (reason) {
+        const mismatch = (a: Track, b: Track) => {
+          if (!a.available || !b.available) return 'unavailable'
+          if (
+            [a, b].some(
+              (t) =>
+                !t.seconds ||
+                !Number.isFinite(t.seconds) ||
+                t.seconds < 0 ||
+                !words(t.artist) ||
+                !words(t.title) ||
+                !words(t.album) ||
+                !code(t) ||
+                t.explicit === null,
+            )
+          )
+            return 'incomplete'
+          if (a.id !== b.id) return 'id'
+          if (code(a) !== code(b)) return 'recording'
+          if (a.explicit !== b.explicit) return 'rating'
+          if (a.seconds && b.seconds && Math.abs(a.seconds - b.seconds) > 1) return 'duration'
+          if (!compatible(a, b)) return 'creditsOrMix'
+          if (words(a.album) !== words(b.album))
+            return albumFamily(a.album) === albumFamily(b.album) ? 'family' : 'album'
+        }
+        const issue = mismatch(p.source, source) ?? mismatch(p.target, target) ?? reason
+        catalogHolds[issue] = (catalogHolds[issue] ?? 0) + 1
         if (p.kind === 'strict') reasons.set(code(p.source), reason)
         continue
       }
@@ -397,6 +424,7 @@ export async function auditApple(
     terms: extra.terms,
     incomplete: extra.incomplete || partialAliases || keys.length > 500,
     remaining,
+    catalogHolds,
     aliases: aliases.length,
     linkedCodes: links.size,
     additional: rows.filter(resolved).length - baseline.filter(resolved).length,
