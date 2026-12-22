@@ -5,6 +5,12 @@ import { readFile } from 'node:fs/promises'
 const origin = 'https://passtheset.vercel.app'
 const callback = origin + '/auth/spotify/callback'
 const remote = process.env.PRESSING_SITE
+if (remote)
+  assert.equal(
+    new URL(remote).origin,
+    origin,
+    'Spotify reconnect only runs on the canonical production origin',
+  )
 const options = process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {}
 const browser = await chromium.launch(options)
 try {

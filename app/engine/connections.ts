@@ -32,7 +32,6 @@ export function spotifyCallback(params: URLSearchParams, raw: string | null, now
       !saved.revision ||
       !saved.spki ||
       !Number.isSafeInteger(saved.issuedAt) ||
-      saved.issuedAt > now ||
       now - saved.issuedAt > challengeDuration
     )
       return null
