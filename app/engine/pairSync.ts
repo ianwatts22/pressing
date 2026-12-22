@@ -139,6 +139,46 @@ function editionKey(t: Track) {
     : ''
 }
 
+// An exact release slot can corroborate extra Spotify credits when both
+// services name the same lead. This never authorizes a catalog addition.
+function sameSlotWithExtraCredits(a: Track, b: Track) {
+  if (
+    !a.releaseSlot ||
+    a.releaseSlot !== b.releaseSlot ||
+    !album(a) ||
+    album(a) !== album(b) ||
+    isCompilation(a) ||
+    isCompilation(b) ||
+    words(a.version) !== words(b.version) ||
+    !words(a.albumArtist) ||
+    words(a.albumArtist) !== words(b.albumArtist)
+  )
+    return false
+  const lead = words(a.artist)
+  const names = b.artist.split(';').map(words)
+  if (
+    !lead ||
+    lead !== names[0] ||
+    names.length < 2 ||
+    names.some((n) => !n) ||
+    new Set(names).size !== names.length ||
+    lead !== words(a.albumArtist)
+  )
+    return false
+  if (words(a.title) === words(b.title)) return true
+  const apple = songCredits(a, true)
+  const spotify = songCredits({ artist: a.artist, title: b.title }, true)
+  return (
+    !!apple.title &&
+    apple.title === spotify.title &&
+    !apple.credits &&
+    spotify.credits === names.slice(1).sort().join(';') &&
+    !/\b(edit|cover|remix|mix|version|radio|vip|live|dub|extended|instrumental|clean|explicit|remaster)\b/.test(
+      spotify.credits,
+    )
+  )
+}
+
 // This check only explains existing membership. It cannot select a new release to add.
 function sameCast(a: Track, b: Track) {
   if (
@@ -150,6 +190,7 @@ function sameCast(a: Track, b: Track) {
     b.explicit !== (a.explicit ?? false)
   )
     return false
+  if (sameSlotWithExtraCredits(a, b)) return true
   const credit = creditAgreement(a, b)
   if (!credit) return false
   if (credit === 'additional credited guests') return !!album(a) && album(a) === album(b)
@@ -234,7 +275,9 @@ function decide(source: Track, picks: Track[]): Decision {
   if (!available.length) return { reason: 'No complete catalog result' }
   const rated = available.filter((t) => t.explicit !== null || source.explicit === false)
   if (!rated.length) return { reason: 'Rating conflict' }
-  const timed = rated.filter(
+  const standalone = rated.filter((t) => !differentMix([source, t]))
+  if (!standalone.length) return { reason: 'Version differs' }
+  const timed = standalone.filter(
     (t) =>
       Math.abs(t.seconds! - source.seconds!) <= (source.explicit === null || t.explicit === null ? 1 : 3),
   )

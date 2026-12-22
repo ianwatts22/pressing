@@ -1,5 +1,5 @@
 import type { Track } from './types'
-import { code, words, sameFeature, songCredits, compareCatalogRelease } from './matcher'
+import { isCompilation, code, words, sameFeature, songCredits, compareCatalogRelease } from './matcher'
 import { codeOnlyPairs, pairPositions, complete, titleKey, coveredRepeats, type Lists } from './pairSync'
 
 // Aggregate only. Never return metadata from a listener's playlist.
@@ -53,7 +53,19 @@ function disagreement(a: Track, b: Track) {
       : 'aligned',
     version,
     album(a) === album(b) ? 'sameAlbum' : 'otherAlbum',
-    a.releaseSlot && a.releaseSlot === b.releaseSlot ? 'slot' : 'noSlot',
+    !a.releaseSlot || !b.releaseSlot
+      ? 'missingSlot'
+      : a.releaseSlot === b.releaseSlot
+        ? 'slot'
+        : a.barcodeSlot && a.barcodeSlot === b.barcodeSlot
+          ? 'date'
+          : 'differentSlot',
+    a.seconds === b.seconds
+      ? 'exactDuration'
+      : Math.abs(a.seconds! - b.seconds!) <= 0.25
+        ? 'nearDuration'
+        : 'rounded',
+    isCompilation(a) || isCompilation(b) ? 'compilation' : 'artistRelease',
     a.explicit === null ? (b.explicit ? 'conflict' : 'unrated') : 'rated',
     Math.abs(a.seconds! - b.seconds!) > 1 ? '2-3s' : '0-1s',
   ].join('/')
