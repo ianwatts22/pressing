@@ -40,3 +40,8 @@ export function preferredCopy(tracks: Track[]): Track {
 export function normalizeEdition(track: Track) {
   return { ...track, album: track.album.replace(/\b(deluxe|expanded|bonus tracks?) version\b/gi, '$1') }
 }
+
+export function confirmedShortRelease(t: Track) {
+  const suffix = /\s(?:[-–—]\s+|[(\[])(ep|single)[)\]]?\s*$/i.exec(t.album)?.[1]?.toLowerCase()
+  return t.isSingle === true || suffix === 'ep' || (suffix === 'single' && t.isSingle !== false)
+}

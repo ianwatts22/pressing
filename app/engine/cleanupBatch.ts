@@ -1,4 +1,4 @@
-import { albumFamily, editionName } from './editions'
+import { albumFamily, editionName, confirmedShortRelease } from './editions'
 import { code, identity, isCompilation, words } from './matcher'
 import { differentMix, reviewableRecording, reviewAdvice } from './duplicateReview'
 import type { AppleInventory, AppleSlot, Playlist } from './readers'
@@ -84,7 +84,7 @@ export function compatible(a: Track, b: Track) {
 // Missing ratings are never converted to clean. Only offer a separately selected pair
 // when both editions already exist in the library and all four records agree.
 const exactText = (str: string) => str.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ')
-export function unratedMatch(a: Track, b: Track) {
+function unratedMatch(a: Track, b: Track) {
   return (
     [a, b].every(
       (t) =>
@@ -110,10 +110,15 @@ export function optionalCopy(source: Track, target: Track) {
     !!source.libraryId &&
     !!target.libraryId &&
     source.libraryId !== target.libraryId &&
+    unratedEdition(source, target)
+  )
+}
+export function unratedEdition(source: Track, target: Track) {
+  return (
     unratedMatch(source, target) &&
     reviewAdvice(target, [source]).choice === 'prefer' &&
     (isCompilation(source) ||
-      (editionName(source) === 'Single / EP' && ['Album', 'Deluxe'].includes(editionName(target))) ||
+      (confirmedShortRelease(source) && ['Album', 'Deluxe'].includes(editionName(target))) ||
       (editionName(source) === 'Album' &&
         editionName(target) === 'Deluxe' &&
         albumFamily(source.album) === albumFamily(target.album)))
@@ -389,7 +394,7 @@ function explanation(source: Track, target: Track) {
   if (isCompilation(source)) return 'Artist release instead of a compilation'
   if (editionName(target) === 'Deluxe' && editionName(source) !== 'Deluxe')
     return 'Deluxe album · same recording'
-  if (editionName(source) === 'Single / EP' && editionName(target) !== 'Single / EP')
+  if (confirmedShortRelease(source) && editionName(target) !== 'Single / EP')
     return 'Album version of the single'
   return 'Same recording and rating · within one second'
 }

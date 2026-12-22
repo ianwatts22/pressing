@@ -1,6 +1,6 @@
 import {
   optionalCopy,
-  unratedMatch,
+  unratedEdition,
   confirmsEdition,
   compatible,
   type VerifiedPair,
@@ -10,7 +10,7 @@ import type { AppleInventory } from './readers'
 import { alternateEditions, currentCredit } from './compilationSearch'
 import { playlistRecovery, type RecoveryProposal } from './playlistRecovery'
 import { cleanupImpact, editionDuplicates, type PlaylistSnapshot } from './consolidate'
-import { albumFamily, editionName, preferredCopy } from './editions'
+import { albumFamily, editionName, preferredCopy, confirmedShortRelease } from './editions'
 import { albumCredit, code, isCompilation, songCredits, words } from './matcher'
 import {
   catalogArt,
@@ -62,10 +62,7 @@ function competingAlbums(candidates: Track[], reviewing: boolean) {
   if (!reviewing) return releases
   // A title track alone is not evidence of a single. Only disregard labeled
   // singles and EPs for review alongside a full album.
-  const albums = releases.filter((t) => {
-    const suffix = /\s(?:[-–—]\s+|[(\[])(ep|single)[)\]]?\s*$/i.exec(t.album)?.[1]?.toLowerCase()
-    return suffix !== 'ep' && (suffix !== 'single' || t.isSingle === false)
-  })
+  const albums = releases.filter((t) => !confirmedShortRelease(t))
   return albums.some((t) => ['Album', 'Deluxe'].includes(editionName(t))) ? albums : releases
 }
 
@@ -431,8 +428,7 @@ export async function auditApple(
         !b ||
         !confirmsEdition(old, a, true) ||
         !confirmsEdition(keep, b, true) ||
-        !unratedMatch(a, b) ||
-        reviewAdvice(b, [a]).choice !== 'prefer'
+        !unratedEdition(a, b)
       )
         continue
       verified.push({

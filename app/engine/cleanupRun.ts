@@ -7,7 +7,7 @@ import {
   confirmsEdition,
   compatible,
   optionalCopy,
-  unratedMatch,
+  unratedEdition,
   requireSafe,
   type Batch,
   type Inventory,
@@ -95,7 +95,9 @@ export async function runCleanup(
     const from = catalog.find((song) => song.id === source.id)
     const to = catalog.find((song) => song.id === target.id)
     requireSafe(
-      from && to && (unrated ? optionalCopy(source, target) && unratedMatch(from, to) : compatible(from, to)),
+      from &&
+        to &&
+        (unrated ? optionalCopy(source, target) && unratedEdition(from, to) : compatible(from, to)),
       'The current recordings differ. Keep the originals.',
     )
     for (const t of [source, target]) {
