@@ -1,10 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
+    { "source": "/auth/spotify/callback", "destination": "/account/index.html" },
     { "source": "/__clerk", "destination": "/api/clerk" },
     { "source": "/__clerk/(.*)", "destination": "/api/clerk" }
   ],
   "headers": [
+    {
+      "source": "/auth/spotify/callback",
+      "headers": [
+        { "key": "Cache-Control", "value": "private, no-store" },
+        { "key": "X-Robots-Tag", "value": "noindex" }
+      ]
+    },
     {
       "source": "/(.*)",
       "headers": [

@@ -34,8 +34,8 @@ it('scrubs the callback and consumes tab state before rendering any account UI',
   vi.stubGlobal('history', { replaceState, state: null })
   vi.stubGlobal('location', {
     origin: accountOrigin,
-    pathname: '/account',
-    search: '?tool=connect&code=private&state=unknown',
+    pathname: '/auth/spotify/callback',
+    search: '?code=private&state=unknown',
   })
   vi.stubGlobal('sessionStorage', { getItem: () => null, removeItem })
   const { Connections } = await import('../src/Connections')
@@ -45,4 +45,46 @@ it('scrubs the callback and consumes tab state before rendering any account UI',
   const html = renderToStaticMarkup(createElement(Connections))
   expect(html).toContain('open=""')
   expect(html).not.toContain('private')
+})
+
+it('consumes a valid callback once and never writes a code to storage', async () => {
+  vi.stubGlobal('window', {})
+  const replaceState = vi.fn()
+  vi.stubGlobal('history', { state: null, replaceState })
+  vi.stubGlobal('location', {
+    origin: accountOrigin,
+    pathname: '/auth/spotify/callback',
+    search: '?code=fake&state=one',
+  })
+  const setItem = vi.fn()
+  vi.stubGlobal('sessionStorage', {
+    getItem: () =>
+      JSON.stringify({
+        state: 'one',
+        verifier: 'random',
+        revision: 'rev',
+        issuedAt: Date.now(),
+        spki: 'public',
+      }),
+    removeItem: vi.fn(),
+    setItem,
+  })
+  const { takeCallback } = await import('../src/spotifyReturn')
+  expect(replaceState).toHaveBeenCalledWith(null, '', '/account')
+  expect(takeCallback()?.grant.code).toBe('fake')
+  expect(takeCallback()).toBeUndefined()
+  expect(setItem).not.toHaveBeenCalled()
+})
+it('leaves unrelated and preview URLs alone', async () => {
+  vi.stubGlobal('window', {})
+  const replaceState = vi.fn()
+  vi.stubGlobal('history', { state: null, replaceState })
+  vi.stubGlobal('location', {
+    origin: 'https://preview.example.org',
+    pathname: '/auth/spotify/callback',
+    search: '?code=fake',
+  })
+  const { takeCallback } = await import('../src/spotifyReturn')
+  expect(takeCallback()).toBeUndefined()
+  expect(replaceState).not.toHaveBeenCalled()
 })

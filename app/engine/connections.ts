@@ -1,5 +1,5 @@
 export const accountOrigin = 'https://passtheset.vercel.app'
-export const spotifyReconnectUri = accountOrigin + '/account?tool=connect'
+export const spotifyReconnectUri = accountOrigin + '/auth/spotify/callback'
 export const challengeDuration = 10 * 60_000
 
 export type Service = 'apple' | 'spotify'
@@ -32,6 +32,7 @@ export function spotifyCallback(params: URLSearchParams, raw: string | null, now
       !saved.revision ||
       !saved.spki ||
       !Number.isSafeInteger(saved.issuedAt) ||
+      saved.issuedAt > now ||
       now - saved.issuedAt > challengeDuration
     )
       return null

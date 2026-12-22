@@ -184,7 +184,7 @@ Apple documents [creating a playlist](https://developer.apple.com/documentation/
 
 ### Connected sync controls
 
-The linked owner can use **Activity** and **Sync now** on two-way pairs. Other accounts and status-only links cannot start a job. A manual check still uses the shared credential lease, a five-minute per-pair interval and the existing provider limits. Reconnecting Apple Music or Spotify only replaces the credential for existing verified pairs. Dial remains separate. To enable Spotify reconnect, register `https://passtheset.vercel.app/account?tool=connect` on the same Spotify client and set `SPOTIFY_RECONNECT_URI` in Convex to that exact address.
+The linked owner can use **Activity** and **Sync now** on two-way pairs. Other accounts and status-only links cannot start a job. A manual check still uses the shared credential lease, a five-minute per-pair interval and the existing provider limits. Reconnecting Apple Music or Spotify only replaces the credential for existing verified pairs. Dial remains separate. To enable Spotify reconnect, register `https://passtheset.vercel.app/auth/spotify/callback` on the same Spotify client and set `SPOTIFY_RECONNECT_URI` in Convex to that exact address.
 
 The last ten checks store timestamps, aggregate request counts, sanitized incidents, additions and hold counts. The latest breakdown groups holds by destination. Scheduled checks skip matching on unchanged playlists unless there is a backlog, an incomplete result due for its weekly check, or a new `matcherRevision` in `convex/pairData.ts`. Increment the revision only after validating a matching change that can resolve existing holds. Each pass considers at most 40 candidates.
 
