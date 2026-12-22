@@ -9,7 +9,7 @@ export function nextDispatch(eligible: number) {
 }
 
 // Increment only for changes that could resolve previously held entries.
-export const matcherRevision = 3
+export const matcherRevision = 4
 export const trigger = v.union(
   v.literal('inspect'),
   v.literal('resume'),

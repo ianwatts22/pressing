@@ -331,3 +331,52 @@ it('does not merge a DJ mix with the original, even on identical recording codes
     }
   }
 })
+it('corroborates extra Spotify contributors only for existing recordings with a confirmed album slot', async () => {
+  const a = track(1, { releaseSlot: '2018-02-01/1/2', explicit: null })
+  const b = track(1, {
+    id: 's',
+    artist: 'Nova;Lee',
+    releaseSlot: a.releaseSlot,
+    explicit: false,
+    seconds: 210.4,
+  })
+  for (const title of [b.title, b.title + ' (feat. Lee)']) {
+    const s = { ...b, title }
+    expect(pairCoverage({ apple: [a], spotify: [s] }).shared).toBe(1)
+    expect(verifiedCandidate(a, [s])).toBeUndefined()
+    const plan = await planPair({ apple: [a], spotify: [] }, async () => [s])
+    expect(plan.additions.spotify).toHaveLength(0)
+  }
+  for (const patch of [
+    { artist: 'Lee;Nova' },
+    { artist: 'Nova;Nova' },
+    { releaseSlot: undefined },
+    { releaseSlot: '2018-02-01/1/3' },
+    { albumArtist: 'Lee' },
+    { compilation: true },
+    { title: b.title + ' (feat. Another)' },
+    { title: b.title + ' (Live)' },
+    { seconds: 212 },
+    { version: 'Dub' },
+    { explicit: true },
+  ]) {
+    expect(pairCoverage({ apple: [a], spotify: [{ ...b, ...patch }] }).shared, JSON.stringify(patch)).toBe(0)
+  }
+})
+it('never adds a matching-code DJ compilation excerpt in place of the standalone track', async () => {
+  const a = track(1)
+  const b = { ...a, id: 's', album: 'Signal (Mixed)' }
+  const plan = await planPair({ apple: [a], spotify: [] }, async () => [b])
+  expect(plan.additions.spotify).toHaveLength(0)
+  expect(plan.reasons).toEqual({ 'Version differs': 1 })
+})
+it('reserves full casts and repeats before assigning release-slot credit matches', () => {
+  const a = track(1, { releaseSlot: '2018-02-01/1/2', explicit: null })
+  const c = { ...a, artist: 'Lee & Nova', album: 'Other' }
+  const s = { ...a, artist: 'Nova;Lee', explicit: false }
+  for (const apple of [
+    [a, c, c],
+    [c, c, a],
+  ])
+    expect(pairCoverage({ apple, spotify: [s] })).toMatchObject({ shared: 1, appleRepeats: 1, codeOnly: 0 })
+})
