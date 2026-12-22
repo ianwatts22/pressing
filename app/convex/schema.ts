@@ -55,7 +55,12 @@ export default defineSchema({
       }),
     ),
     syncs: v.optional(
-      v.object({ daily: v.optional(v.id('dailySync')), pair: v.id('playlistPairs'), pairName: v.string() }),
+      v.object({
+        selfService: v.optional(v.boolean()),
+        daily: v.optional(v.id('dailySync')),
+        pair: v.id('playlistPairs'),
+        pairName: v.string(),
+      }),
     ),
   })
     .index('by_nextAudit', ['nextAudit'])

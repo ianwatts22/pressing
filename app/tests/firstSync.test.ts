@@ -213,3 +213,71 @@ it('allows a fresh invitation after the only managed connection is disconnected'
   await allow()
   expect(await viewer.query(api.invitations.status, {})).toMatchObject({ apple: false, spotify: false })
 })
+
+async function linkedFriend() {
+  const data = await setup()
+  const { viewer, profile, t, both } = data
+  await both()
+  const { ticket } = await viewer.action(api.firstSync.preview, binding)
+  await viewer.mutation(api.invitations.confirm, { ticket })
+  const id = (await profile())!.syncs!.pair
+  return {
+    ...data,
+    id,
+    finish: () => t.run((ctx) => ctx.db.patch(id, { until: 0, reservedUntil: 0, phase: 'verified' })),
+  }
+}
+it('disconnects all invited pairs atomically while retaining the account and leaving both providers untouched', async () => {
+  const { t, viewer, uid, stranger, pairs, finish, profile, allow, id, fetcher } = await linkedFriend()
+  const disconnect = api.connectionData.disconnect
+  expect((await viewer.query(api.connectionData.availability, {}))?.selfService).toEqual([id])
+  await expect(stranger.mutation(disconnect, { pairs: [id] })).rejects.toThrow(/denied/)
+  await expect(viewer.mutation(disconnect, { pairs: [id] })).rejects.toThrow(/busy/)
+  await finish()
+  const child = await t.run(async (ctx) => {
+    await ctx.db.patch(uid, {
+      keptEditions: ['old'],
+      nextAudit: Date.now(),
+      cleanupHistory: [{ kind: 'weekly', at: Date.now() }],
+    })
+    const { _id, _creationTime, ...rest } = (await ctx.db.get(id))!
+    return ctx.db.insert('playlistPairs', { ...rest, apple: 'p.child', spotify: 'b'.repeat(22), parent: id })
+  })
+  await expect(viewer.mutation(disconnect, { pairs: [id] })).rejects.toThrow(/changed/)
+  expect(await pairs()).toHaveLength(2)
+  const args = { pairs: [id, child] }
+  await t.run((ctx) => ctx.db.patch(child, { until: Date.now() + 1000 }))
+  await expect(viewer.mutation(disconnect, args)).rejects.toThrow(/busy/)
+  await t.run((ctx) => ctx.db.patch(child, { until: 0 }))
+  fetcher.mockClear()
+  await viewer.mutation(disconnect, args)
+  expect(await pairs()).toEqual([])
+  const saved = await profile()
+  expect(saved?._id).toBe(uid)
+  for (const key of ['syncs', 'keptEditions', 'nextAudit', 'cleanupHistory', 'invitation'])
+    expect(saved).not.toHaveProperty(key)
+  expect(await viewer.query(api.users.connected, {})).toBe(false)
+  expect(await viewer.query(api.users.syncStatus, {})).toEqual([])
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(fetcher).not.toHaveBeenCalled()
+  await expect(viewer.mutation(disconnect, args)).rejects.toThrow(/denied/)
+  await allow()
+})
+it('never disconnects a family with inconsistent managers', async () => {
+  const { t, viewer, finish, id } = await linkedFriend()
+  await finish()
+  const child = await t.run(async (ctx) => {
+    const { _id, _creationTime, ...rest } = (await ctx.db.get(id))!
+    return ctx.db.insert('playlistPairs', {
+      ...rest,
+      apple: 'p.child',
+      spotify: 'b'.repeat(22),
+      parent: id,
+      manager: undefined,
+    })
+  })
+  await expect(viewer.mutation(api.connectionData.disconnect, { pairs: [id, child] })).rejects.toThrow(
+    /changed/,
+  )
+  expect(await t.run((ctx) => ctx.db.get(child))).toBeTruthy()
+})

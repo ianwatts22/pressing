@@ -200,3 +200,7 @@ Ordered and sorted playlist digests distinguish reorders from membership changes
 **Always keep the current copy** protects an Apple catalog edition for this account. Only the account-scoped digest is retained after the preview expires. Disabling connected tools clears these choices. Resetting kept copies applies to future scans.
 
 For a managed personal root, the internal `pairRunner:diagnostics` action accepts its pair ID and scope `pair` or `cleanup`. It shares the normal lease and cooldowns and returns aggregate evidence without modifying an active plan. The pair check does no catalog searches on Spotify. The cleanup check runs a full Apple scan. Its counts describe all matches before personal keep choices. A match in these counts does not authorize any write.
+
+### Disconnecting an invited account
+
+Under **Music connections**, a newly invited owner can disconnect both services together. Confirmation covers the exact set of managed pairs shown at that time. If membership changes or a check is running, no partial disconnect occurs. A successful disconnect removes the stored grants, scheduled pairs and cleanup state in one transaction. It leaves the Clerk account, provider authorizations and existing music intact. A fresh invitation is required to set up another pair. Operator-linked accounts with separate personal jobs remain managed through their existing controls.

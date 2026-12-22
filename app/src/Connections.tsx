@@ -12,7 +12,8 @@ import {
   type Service,
 } from '../engine/connections'
 import { base64url, encryptGrant, musicKit } from './personal/auth'
-import { ServiceName } from './parts'
+import { Modal, ServiceName } from './parts'
+import type { Id } from '../convex/_generated/dataModel'
 import { SyncPicker } from './SyncPicker'
 import './connections.css'
 
@@ -59,6 +60,67 @@ function message(error: unknown) {
   const code = error instanceof ConvexError && error.data?.code
   if (typeof code === 'string' && Object.hasOwn(errors, code)) return errors[code as keyof typeof errors]
   return 'We couldn’t verify the connection. Check your music account and try again.'
+}
+
+function Disconnect({ pairs, disabled }: { pairs: Id<'playlistPairs'>[]; disabled: boolean }) {
+  const remove = useMutation(api.connectionData.disconnect)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const close = () => {
+    if (!busy) setOpen(false)
+  }
+  async function confirm() {
+    if (busy || disabled) return
+    setBusy(true)
+    try {
+      await remove({ pairs })
+      setOpen(false)
+    } catch (e) {
+      setError(
+        e instanceof ConvexError && e.data?.code === 'busy'
+          ? 'A music check is running. Try again when it finishes.'
+          : 'Your connections changed. Refresh and try again.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          setError('')
+          setOpen(true)
+        }}
+      >
+        Disconnect music accounts
+      </button>
+      {open && (
+        <Modal title="Disconnect music accounts?" close={close}>
+          <p>
+            Stop {pairs.length === 1 ? 'this sync' : pairs.length + ' syncs'} and weekly scans. Remove saved
+            connections, cleanup plans, history and preferences from Pass the Set.
+          </p>
+          <p>
+            Your playlists and music stay as they are. Access in Apple and Spotify settings stays unchanged.
+            You’ll need a new invitation to reconnect.
+          </p>
+          <div className="disconnectActions">
+            <button type="button" disabled={busy} onClick={close}>
+              Cancel
+            </button>
+            <button type="button" disabled={disabled || busy} onClick={() => void confirm()}>
+              {busy ? 'Disconnecting…' : 'Disconnect both'}
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+        </Modal>
+      )}
+    </>
+  )
 }
 
 type Invitation = NonNullable<FunctionReturnType<typeof api.invitations.status>>
@@ -267,6 +329,9 @@ export function Connections({ initial }: { initial?: Invitation }) {
         >
           Sign out of Apple Music in this browser
         </button>
+      )}
+      {!initial && available?.selfService && (
+        <Disconnect key={available.selfService.join(',')} pairs={available.selfService} disabled={!!busy} />
       )}
       {notice && <p role="status">{notice}</p>}
     </details>

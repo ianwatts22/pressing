@@ -1597,3 +1597,10 @@ it('passes only stable current-revision decisions into a weekly retry, never exp
   await run()
   expect(provider.plan).toHaveBeenLastCalledWith(lists, 0)
 })
+
+it('excludes operator-linked personal schedules from invited connection removal', async () => {
+  const { viewer, id } = await managed()
+  expect(await viewer.query(client.connectionData.availability, {})).not.toHaveProperty('selfService')
+  await expect(viewer.mutation(client.connectionData.disconnect, { pairs: [id] })).rejects.toThrow(/denied/)
+  expect(await viewer.query(client.users.connected, {})).toBe(true)
+})
