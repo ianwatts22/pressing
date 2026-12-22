@@ -1,3 +1,4 @@
+import { pairDetails, snapshot } from './pairData'
 import { maintenanceFields } from './maintenanceData'
 import { storedCleanup } from './cleanupData'
 import { coverage, plan, syncRun } from './dialData'
@@ -45,6 +46,10 @@ export default defineSchema({
   searchBudget: defineTable({ hits: v.array(v.number()), providerUntil: v.number() }),
   browserWrite: defineTable({ until: v.number() }),
   playlistPairs: defineTable({
+    ...pairDetails,
+    snapshot: v.optional(snapshot),
+    matcherRevision: v.optional(v.number()),
+    lastManual: v.optional(v.number()),
     manager: v.optional(v.id('users')),
     parent: v.optional(v.id('playlistPairs')),
     label: v.optional(v.string()),

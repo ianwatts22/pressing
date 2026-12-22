@@ -3,8 +3,8 @@ import type { AppleInventory } from './readers'
 import { alternateEditions, currentCredit } from './compilationSearch'
 import { playlistRecovery, type RecoveryProposal } from './playlistRecovery'
 import { cleanupImpact, editionDuplicates, type PlaylistSnapshot } from './consolidate'
-import { preferredCopy, normalizeEdition, albumFamily } from './editions'
-import { albumCredit, code, eligibleForSuggestion, isCompilation, songCredits, words } from './matcher'
+import { albumFamily, editionName, preferredCopy } from './editions'
+import { albumCredit, code, isCompilation, songCredits, words } from './matcher'
 import {
   catalogArt,
   applePlaylists,
@@ -30,28 +30,9 @@ function compilation(t: Track) {
   return /^(?:various(?: artists)?|v a)$/.test(albumCredit(t)) && !!words(t.album)
 }
 
-function alternative(from: Track, to: Track) {
-  return (
-    from.id !== to.id &&
-    !differentMix([from, to]) &&
-    !!code(from) &&
-    code(from) === code(to) &&
-    from.available &&
-    from.explicit !== null &&
-    !!from.seconds &&
-    !!to.seconds &&
-    Math.abs(from.seconds - to.seconds) <= 1 &&
-    !!albumCredit(to) &&
-    albumCredit(to) === songCredits(to).artist &&
-    words(from.album) !== words(to.album) &&
-    eligibleForSuggestion(normalizeEdition(from), normalizeEdition(to))
-  )
-}
-
 function possibleArtistRelease(source: Track, choice: Track) {
   return (
     source.id !== choice.id &&
-    (source.explicit === null || choice.explicit === null || differentMix([source, choice])) &&
     creditedArtist(choice) &&
     !isCompilation(choice) &&
     !!words(choice.album) &&
@@ -60,14 +41,65 @@ function possibleArtistRelease(source: Track, choice: Track) {
   )
 }
 
-function uniqueRelease(source: Track, candidates: Track[], repeated: Set<string>, choose = preferredCopy) {
-  const families = new Set(candidates.filter((t) => !t.isSingle).map((t) => albumFamily(t.album)))
+function confirmedCredit(source: Track, choice: Track) {
+  return (
+    source.explicit !== null &&
+    choice.explicit === source.explicit &&
+    albumCredit(choice) === songCredits(choice).artist &&
+    !differentMix([source, choice])
+  )
+}
+
+function competingAlbums(candidates: Track[], reviewing: boolean) {
+  const releases = candidates.filter((t) => !t.isSingle)
+  if (!reviewing) return releases
+  // A title track alone is not evidence of a single. Only disregard labeled
+  // singles and EPs for review alongside a full album.
+  const albums = releases.filter((t) => {
+    const suffix = /\s(?:[-–—]\s+|[(\[])(ep|single)[)\]]?\s*$/i.exec(t.album)?.[1]?.toLowerCase()
+    return suffix !== 'ep' && (suffix !== 'single' || t.isSingle === false)
+  })
+  return albums.some((t) => ['Album', 'Deluxe'].includes(editionName(t))) ? albums : releases
+}
+
+function uniqueRelease(
+  source: Track,
+  candidates: Track[],
+  repeated: Set<string>,
+  usage?: (t: Track) => number,
+) {
+  const albums = competingAlbums(candidates, !!usage)
+  const families = new Set(albums.map((t) => albumFamily(t.album)))
   const ratings = new Set(candidates.map((t) => t.explicit).filter((r) => r !== null))
   const ambiguous =
     families.size > 1 ||
     ratings.size > 1 ||
     [source, ...candidates].some((t) => repeated.has(t.id) || (!!t.libraryId && repeated.has(t.libraryId)))
-  return { ambiguous, target: candidates.length && !ambiguous ? choose(candidates) : null }
+  const target =
+    !candidates.length || ambiguous
+      ? null
+      : usage
+        ? preferredSuggestion(candidates, usage)
+        : preferredCopy(candidates)
+  return { ambiguous, target }
+}
+
+function releaseGap(source: Track, options: Track[]) {
+  if (!code(source)) return 'missingCode'
+  if (!source.available || !source.seconds || source.seconds <= 0 || !Number.isFinite(source.seconds))
+    return 'incompleteSource'
+  const artistCopies = options.filter(
+    (t) => t.available && t.id !== source.id && !isCompilation(t) && words(t.album) !== words(source.album),
+  )
+  if (!artistCopies.length) return 'noArtistReleaseFound'
+  const credited = artistCopies.filter((t) => words(t.album) && creditedArtist(t))
+  if (!credited.length) return 'albumCreditUnverified'
+  if (
+    source.explicit !== null &&
+    credited.every((t) => t.explicit !== null && t.explicit !== source.explicit)
+  )
+    return 'differentRating'
+  return 'recordingUnverified'
 }
 
 function playlistPositions(saved: Track[], lists: PlaylistSnapshot[]) {
@@ -112,19 +144,19 @@ export function compilationReview(
       const key = code(source)
       const owned = library.get(key) ?? []
       const found = (options.get(key) ?? []).filter((t) => !unique.has(t.id))
-      const savedOptions = owned.filter((t) => alternative(source, t))
-      const candidates = savedOptions.length ? savedOptions : found.filter((t) => alternative(source, t))
+      const reviewSaved = owned.filter((t) => possibleArtistRelease(source, t))
+      const savedOptions = reviewSaved.filter((t) => confirmedCredit(source, t))
+      const reviewFound = savedOptions.length ? [] : found.filter((t) => possibleArtistRelease(source, t))
+      const candidates = savedOptions.length
+        ? savedOptions
+        : reviewFound.filter((t) => confirmedCredit(source, t))
       const { target, ambiguous } = uniqueRelease(source, candidates, repeated)
-      const reviewSaved = target || ambiguous ? [] : owned.filter((t) => possibleArtistRelease(source, t))
-      const reviewOptions =
-        target || ambiguous || reviewSaved.length
-          ? reviewSaved
-          : found.filter((t) => possibleArtistRelease(source, t))
-      const proposal = uniqueRelease(source, reviewOptions, repeated, (tracks) =>
-        preferredSuggestion(tracks, (t) => places.get(t)?.size ?? 0),
-      )
+      const useSaved = ambiguous ? savedOptions.length > 0 : reviewSaved.length > 0
+      const reviewOptions = target ? [] : useSaved ? reviewSaved : reviewFound
+      const proposal = uniqueRelease(source, reviewOptions, repeated, (t) => places.get(t)?.size ?? 0)
       // An unrated copy must not connect known edits or incompatible runtimes.
-      const evidence = [...owned, ...found].filter(
+      const releases = [...owned, ...found]
+      const evidence = releases.filter(
         (t) =>
           t.available &&
           t.seconds &&
@@ -142,6 +174,12 @@ export function compilationReview(
         source,
         target,
         reviewTarget,
+        gap:
+          target || reviewTarget
+            ? null
+            : ambiguous || reviewBlocked
+              ? 'ambiguous'
+              : releaseGap(source, releases),
         advice: reviewTarget
           ? inconsistentRatings
             ? {
@@ -150,7 +188,7 @@ export function compilationReview(
               }
             : reviewAdvice(reviewTarget, [source, ...reviewOptions.filter((t) => t !== reviewTarget)])
           : undefined,
-        reviewOrigin: reviewTarget ? (reviewSaved.length ? 'saved' : 'catalog') : null,
+        reviewOrigin: reviewTarget ? (useSaved ? 'saved' : 'catalog') : null,
         transfer: refs.has(transferId),
         refs,
         status: !key
@@ -346,10 +384,19 @@ export async function auditApple(
   }
   const coverage = complete && !lists.some((p) => p.skipped || p.degradedCatalog)
   const recovery = playlistRecovery(current, lists, proposals, coverage)
+  const remaining: Record<string, number> = {}
+  for (const row of rows) {
+    if (resolved(row)) continue
+    const gap = leads.get(row.source)
+      ? 'alternateLead'
+      : (bySource.get(row.source)?.gap ?? row.gap ?? 'reviewRequired')
+    remaining[gap] = (remaining[gap] ?? 0) + 1
+  }
   const search = {
     checked: extra.checked,
     terms: extra.terms,
-    incomplete: extra.incomplete || partialAliases,
+    incomplete: extra.incomplete || partialAliases || keys.length > 500,
+    remaining,
     aliases: aliases.length,
     linkedCodes: links.size,
     additional: rows.filter(resolved).length - baseline.filter(resolved).length,
@@ -368,6 +415,7 @@ export async function auditApple(
     transferSize: transferList ? transferList.tracks.length + transferList.skipped : 0,
     countMismatches,
     playlistSkips: lists.reduce((n, p) => n + p.skipped, 0),
+    playlistDegraded: lists.reduce((n, p) => n + (p.degradedCatalog ?? 0), 0),
     duplicateGroups: groups.length,
     repeatedIds: repeated.size,
     impact: impact

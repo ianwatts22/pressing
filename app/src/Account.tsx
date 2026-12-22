@@ -6,6 +6,8 @@ import { ConvexReactClient, useAction, useConvexAuth, useMutation, useQuery } fr
 import type { FunctionReturnType } from 'convex/server'
 import { api } from '../convex/_generated/api'
 import { ArrowRight, ArrowRightLeft } from 'lucide-react'
+import { Connections } from './Connections'
+import { SyncActivity } from './SyncActivity'
 import { Brand, ServiceName } from './parts'
 import { accountUrl, requestedTool, type Panel } from './accountLinks'
 import { SharePicker } from './SharePicker'
@@ -85,7 +87,14 @@ function SyncCard({ row }: { row: SyncRow }) {
       </div>
       <div className="syncState">
         <p>
-          {checking ? states.checking : (states[state] ?? 'Check incomplete')}
+          {checking
+            ? states.checking
+            : state === 'verified' &&
+                row.history?.[0] &&
+                !row.history[0].addedApple &&
+                !row.history[0].addedSpotify
+              ? 'Checked'
+              : (states[state] ?? 'Check incomplete')}
           {row.waiting && <strong> · {row.waiting} to check later</strong>}
           {held > 0 && <strong> · {held} held back</strong>}
         </p>
@@ -101,6 +110,7 @@ function SyncCard({ row }: { row: SyncRow }) {
           </small>
         )}
       </div>
+      {row.pairId && <SyncActivity row={row} checking={checking} />}
     </article>
   )
 }
@@ -215,6 +225,7 @@ function Profile() {
             </p>
           )}
           <Syncs />
+          {enabled && <Connections />}
         </>
       )}
     </MusicHome>

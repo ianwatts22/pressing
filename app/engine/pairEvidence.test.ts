@@ -1,0 +1,197 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { trials } from '../decisions/trials'
+import { demo } from './sample'
+import { pairDiff, planPair, summarizePairHolds, verifiedCandidate, type Lists } from './pairSync'
+import { SearchPaused } from './searchGate'
+import type { Track } from './types'
+
+function track(n: number, fields: Partial<Track> = {}): Track {
+  return {
+    ...demo().source[1]!,
+    title: 'Song ' + n,
+    artist: 'Nova',
+    album: 'Signal',
+    albumArtist: 'Nova',
+    seconds: 210,
+    isSingle: false,
+    id: 'a' + n,
+    isrc: 'ZZABC' + String(n).padStart(7, '0'),
+    ...fields,
+  }
+}
+afterEach(() => vi.restoreAllMocks())
+
+it('matches the synthetic Dial credit suite in either order, holding conflicting ratings', () => {
+  for (const trial of trials) {
+    const source = track(0, { ...trial.source, isSingle: undefined })
+    const candidates = trial.candidates.map((t) => track(0, { ...t, isSingle: undefined }))
+    const expected = trial.topic === 'Rating' ? null : trial.expected
+    for (const picks of [candidates, [...candidates].reverse()]) {
+      expect.soft(verifiedCandidate(source, picks)?.id ?? null, trial.note).toBe(expected)
+    }
+  }
+})
+
+it('recognizes a named remixer on both platforms with a missing Apple rating', () => {
+  const apple = track(1, { title: 'Orbit (Mira Remix)', explicit: null })
+  const spotify = track(1, { title: 'Orbit - Mira Remix', artist: 'Nova;Mira', id: 's' })
+  for (const [source, destination] of [
+    [apple, spotify],
+    [spotify, apple],
+  ] as const) {
+    const bad = { ...destination, id: 'bad', title: 'Orbit (Mira Dub)' }
+    expect(verifiedCandidate(source, [bad, destination])).toBe(destination)
+    for (const diff of [
+      { artist: 'Mira;Nova' },
+      { artist: 'Nova;Other' },
+      { version: 'Edit' },
+      { albumArtist: 'Other' },
+      { albumArtist: '' },
+      { seconds: 211.1 },
+      { album: 'Signal (Live)' },
+      { explicit: true },
+      { isrc: '' },
+      { title: 'Orbit (Mira Remix) [Mixed]' },
+    ]) {
+      expect
+        .soft(verifiedCandidate(source, [{ ...destination, ...diff }]), JSON.stringify(diff))
+        .toBeUndefined()
+    }
+    expect(
+      verifiedCandidate(source, [destination, { ...bad, explicit: true, available: false }]),
+    ).toBeUndefined()
+  }
+  expect(apple.explicit).toBeNull()
+})
+
+it('requires release evidence for an unrated source and checks original mix aliases before searching', async () => {
+  const source = track(1, { title: 'Signal (Original Mix)', explicit: null })
+  const counterpart = track(1, { title: 'Signal', id: 's' })
+  expect(verifiedCandidate(source, [counterpart])).toBe(counterpart)
+  expect(verifiedCandidate({ ...source, albumArtist: '' }, [counterpart])).toBeUndefined()
+  expect(verifiedCandidate({ ...source, albumArtist: 'Another owner' }, [counterpart])).toBeUndefined()
+  const lookup = vi.fn(async () => [counterpart])
+  const plan = await planPair({ apple: [source], spotify: [track(2, { title: 'Signal' })] }, lookup)
+  expect(lookup).not.toHaveBeenCalled()
+  expect(plan.reasons).toEqual({ 'Similar title already present': 2 })
+})
+
+it('never bypasses the lookup limit with invalid cursor arguments', async () => {
+  const lookup = vi.fn(async () => [])
+  const input = { apple: [track(1)], spotify: [] }
+  await expect(planPair(input, lookup, Number.NaN)).rejects.toThrow('Invalid pair batch bounds')
+  await expect(planPair(input, lookup, 40, -1)).rejects.toThrow('Invalid pair batch bounds')
+  expect(lookup).not.toHaveBeenCalled()
+})
+
+it('requires a matching date, disc and track slot to break otherwise ambiguous edition ties', () => {
+  const source = track(1, { releaseSlot: '2024-02-02/1/4' })
+  const first = track(1, { id: 'first', releaseSlot: '2021-02-02/2/6', explicit: null, seconds: 210.1 })
+  const correct = { ...first, id: 'other', releaseSlot: source.releaseSlot }
+  expect(verifiedCandidate(source, [first, correct])).toBe(correct)
+  expect(verifiedCandidate({ ...source, releaseSlot: undefined }, [first, correct])).toBeUndefined()
+  expect(verifiedCandidate(source, [first, { ...correct, explicit: true }])).toBeUndefined()
+})
+
+it('reports post-append holds by destination and counts a covered repeat only once', async () => {
+  const apple = [track(1), track(1, { id: 'repeat' }), track(2), track(3), track(4), track(5)]
+  const spotify = [track(6), track(7), track(8), track(9, { isrc: '' }), track(10), track(11)]
+  const input = { apple, spotify }
+  const plan = await planPair(input, async (_, source) => {
+    switch (source.id) {
+      case 'a1':
+        return [{ ...source, id: 'other' }]
+      case 'a2':
+        return [{ ...source, version: 'radio edit' }]
+      case 'a3':
+        return [{ ...source, artist: 'Another lead' }]
+      case 'a4':
+        return [{ ...source, seconds: 300 }]
+      case 'a5':
+        return [{ ...source, explicit: true }]
+      case 'a6':
+        return [track(100)]
+      case 'a7':
+        return [source, source]
+      case 'a8':
+        return [{ ...source, id: 'a1' }]
+      case 'a10':
+        return []
+      default:
+        return [source]
+    }
+  })
+  const after = {
+    apple: [...apple, ...plan.additions.apple],
+    spotify: [...spotify, ...plan.additions.spotify],
+  }
+  const summary = summarizePairHolds(after, plan)
+  expect(summary).toMatchObject({ held: 9, deferred: 0 })
+  expect(summary.holds).toEqual(
+    expect.arrayContaining([
+      { side: 'spotify', reason: 'Version differs', count: 1 },
+      { side: 'spotify', reason: 'Credits differ', count: 1 },
+      { side: 'spotify', reason: 'Duration differs', count: 1 },
+      { side: 'spotify', reason: 'Rating conflict', count: 1 },
+      { side: 'apple', reason: 'No matching code', count: 1 },
+      { side: 'apple', reason: 'Ambiguous release', count: 1 },
+      { side: 'apple', reason: 'Already in playlist', count: 1 },
+      { side: 'apple', reason: 'No complete catalog result', count: 1 },
+      { side: 'apple', reason: 'Missing recording code', count: 1 },
+    ]),
+  )
+  expect(summary.holds).toEqual(plan.holds)
+  expect(plan.held).toBe(summary.held)
+  expect(pairDiff(after).toSpotify.repeats).toBe(1)
+})
+
+it('continues through both directions once across mixed results and a mid-batch quota pause', async () => {
+  let lists: Lists = {
+    apple: Array.from({ length: 67 }, (_, i) => track(i + 1)),
+    spotify: Array.from({ length: 60 }, (_, i) => track(i + 68)),
+  }
+  let cursor = 0,
+    paused = false
+  const seen = new Set<string>()
+  const batches: number[] = []
+  for (let run = 0; run < 6; run++) {
+    const lookup = vi.fn(async (side: string, t: Track) => {
+      if (!paused && side === 'spotify' && seen.size === 65) {
+        paused = true
+        throw new SearchPaused('budget', 60000)
+      }
+      expect(seen.has(t.id)).toBe(false)
+      seen.add(t.id)
+      return seen.size % 2 ? [{ ...t, id: 'dest' + t.id }] : []
+    })
+    const plan = await planPair(lists, lookup, 999, cursor)
+    cursor = plan.cursor
+    batches.push(lookup.mock.calls.length)
+    lists = {
+      apple: [...lists.apple, ...plan.additions.apple],
+      spotify: [...lists.spotify, ...plan.additions.spotify],
+    }
+    const summary = summarizePairHolds(lists, plan)
+    expect(summary.deferred).toBe(127 - seen.size)
+    expect(summary.held).toBe(Math.floor(seen.size / 2))
+    expect(summary.holds.reduce((n, h) => n + h.count, 0)).toBe(summary.held)
+    if (!summary.deferred) break
+  }
+  expect(batches).toEqual([40, 26, 40, 22])
+  expect(cursor).toBe(0)
+  expect(seen.size).toBe(127)
+})
+
+it('removes newly blocked title collisions from the cursor before resuming', async () => {
+  const apple = [track(1), track(2, { title: 'Song 1' }), track(3)]
+  const first = await planPair({ apple, spotify: [] }, async (_, t) => (t.id === 'a1' ? [] : [t]), 2)
+  expect(first.cursor).toBe(0)
+  expect(first.holds).toEqual([{ side: 'spotify', reason: 'Similar title already present', count: 1 }])
+  const second = await planPair(
+    { apple, spotify: first.additions.spotify },
+    async (_, t) => [t],
+    2,
+    first.cursor,
+  )
+  expect(second.additions.spotify).toEqual([apple[2]])
+})

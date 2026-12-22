@@ -1,0 +1,49 @@
+import { v } from 'convex/values'
+import { syncRun } from './dialData'
+
+// Increment only for changes that could resolve previously held entries.
+export const matcherRevision = 1
+export const trigger = v.union(
+  v.literal('initial'),
+  v.literal('scheduled'),
+  v.literal('manual'),
+  v.literal('retry'),
+  v.literal('backlog'),
+  v.literal('matcher'),
+)
+const side = v.union(v.literal('apple'), v.literal('spotify'))
+export const holds = v.array(v.object({ side, reason: v.string(), count: v.number() }))
+const digest = v.object({ ordered: v.string(), multiset: v.string() })
+export const snapshot = v.object({ apple: digest, spotify: digest })
+export const changes = v.array(
+  v.object({
+    side,
+    before: v.number(),
+    now: v.number(),
+    kind: v.union(
+      v.literal('shorter'),
+      v.literal('reordered'),
+      v.literal('edited'),
+      v.literal('added'),
+      v.literal('unknown'),
+    ),
+  }),
+)
+export const pairRun = v.object({
+  at: v.number(),
+  trigger,
+  outcome: v.string(),
+  addedApple: v.number(),
+  addedSpotify: v.number(),
+  held: v.number(),
+  deferred: v.number(),
+  requests: syncRun.fields.requests,
+  incidents: syncRun.fields.incidents,
+})
+export const pairDetails = {
+  history: v.optional(v.array(pairRun)),
+  holds: v.optional(holds),
+  changes: v.optional(changes),
+  recheckAt: v.optional(v.number()),
+  retryAt: v.optional(v.number()),
+}

@@ -113,7 +113,8 @@ export function reviewMatch(source: Track, candidates: Track[]) {
   if (!first) return { reason: [...new Set(checks)].slice(0, 3).join(' / ') }
   const peers = valid.filter((v) => v.rank === first.rank)
   if (peers.length > 1) {
-    if (peers.some((p) => p.track.isSingle === undefined)) return { reason: 'Unknown edition type' }
+    if (peers.some((p) => p.track.isSingle === undefined))
+      return { reason: 'Unknown edition type', ambiguous: true }
     const original = peers.filter(
       ({ track: t }) => album(t) === album(source) && t.isSingle === source.isSingle,
     )
@@ -174,7 +175,7 @@ export function reviewMatch(source: Track, candidates: Track[]) {
         pick: preferred.map((p) => p.track).sort((a, b) => a.id.localeCompare(b.id))[0]!,
         reason: 'Identical recording, duration and release metadata',
       }
-    return { reason: 'Multiple matching editions' }
+    return { reason: 'Multiple matching editions', ambiguous: true }
   }
   return { pick: first.track, reason: first.reason }
 }

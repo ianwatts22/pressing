@@ -92,7 +92,17 @@ it.each(['explicit', undefined])('isolates %s ratings in Apple catalog reads', a
     })
   })
   vi.stubGlobal('fetch', calls)
-  const report = await auditApple('dev', 'user', 'Transfer', new AbortController().signal, 10)
+  const inspect = vi.fn()
+  const report = await auditApple(
+    'dev',
+    'user',
+    'Transfer',
+    new AbortController().signal,
+    10,
+    undefined,
+    inspect,
+  )
+  expect(inspect).not.toHaveBeenCalled()
   expect(report).toMatchObject({
     library: 1,
     countMismatches: 1,
@@ -179,6 +189,72 @@ it('keeps library results when an optional alternate recording lookup fails', as
   expect(report).toMatchObject({
     library: 1,
     compilationEntries: 1,
-    search: { incomplete: true, checked: 1 },
+    search: { incomplete: true, checked: 1, remaining: { noArtistReleaseFound: 1 } },
   })
+})
+
+it('reports every compilation gap and passes only strict choices through to batch inspection', async () => {
+  function song(
+    id: number,
+    recording: number,
+    albumName: string,
+    albumArtist: string,
+    contentRating = 'explicit',
+  ) {
+    return {
+      type: 'songs',
+      id: String(id),
+      attributes: {
+        name: 'Aurora ' + recording,
+        artistName: recording === 2 ? 'Jade & Dawn' : 'Jade',
+        albumName,
+        contentRating,
+        durationInMillis: 225000,
+        isrc: 'ZZABC260000' + recording,
+        playParams: { id: String(id) },
+      },
+      relationships: {
+        albums: {
+          data: [
+            { attributes: { artistName: albumArtist, isCompilation: albumArtist === 'Various Artists' } },
+          ],
+        },
+      },
+    }
+  }
+  const originals = [1, 2, 3, 4, 5, 6].map((n) => song(100 + n, n, 'Festival', 'Various Artists'))
+  const library = originals.map((t) => ({
+    type: 'library-songs',
+    id: 'i.' + t.id,
+    attributes: { ...t.attributes, playParams: { id: 'i.' + t.id, catalogId: t.id } },
+  }))
+  const matches = [
+    song(201, 1, 'Polar', 'Jade'),
+    song(202, 2, 'Polar', 'Jade'),
+    song(203, 3, 'Polar (Deluxe Edition)', 'Jade'),
+    song(213, 3, 'Aurora 3 - Single', 'Jade'),
+    song(204, 4, 'Polar', 'Jade', 'clean'),
+    song(205, 5, 'Polar', 'River'),
+    song(206, 6, 'Polar', 'Jade'),
+    song(216, 6, 'Coast', 'Jade'),
+  ]
+  vi.stubGlobal('fetch', async (url: URL) => {
+    if (url.pathname.endsWith('/playlists')) return Response.json({ data: [] })
+    if (url.pathname.endsWith('/storefront')) return Response.json({ data: [{ id: 'us' }] })
+    if (url.pathname.endsWith('/search')) return Response.json({ results: {} })
+    if (url.searchParams.has('filter[isrc]')) return Response.json({ data: matches })
+    if (url.searchParams.has('ids')) return Response.json({ data: originals })
+    return Response.json({ data: library })
+  })
+  const inspect = vi.fn()
+  const report = await auditApple('dev', 'user', null, new AbortController().signal, 0, undefined, inspect)
+  expect(report).toMatchObject({
+    compilationEntries: 6,
+    catalogMatches: 1,
+    suggestedReleases: 2,
+    details: [],
+  })
+  expect(report.search.remaining).toEqual({ differentRating: 1, albumCreditUnverified: 1, ambiguous: 1 })
+  expect(inspect).toHaveBeenCalledTimes(1)
+  expect(inspect.mock.calls[0]![1]).toMatchObject([{ kind: 'catalog', target: { id: '201' } }])
 })

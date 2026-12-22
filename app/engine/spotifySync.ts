@@ -322,12 +322,13 @@ export async function spotifyMatches(
   signal: AbortSignal,
   conserve = false,
   searches = new Map<string, Track[]>(),
-  recordingOnly = false,
+  recordingOnly: boolean | 'complete' = false,
   alternatives?: { codes: string[]; found: number; aligned: number },
 ): Promise<Track[]> {
   const { get } = reads(token, signal)
   const candidates = new Map<string, Track>()
   const isrc = code(source)
+  let incomplete = false
   async function lookup(q: string) {
     const cached = searches.get(q)
     if (cached) return cached
@@ -336,8 +337,33 @@ export async function spotifyMatches(
     const result = await get('search?' + params)
     const tracks = searchResults.safeParse(result.tracks)
     if (!tracks.success) throw Error('Spotify returned incomplete search results.')
+    if (recordingOnly === 'complete' && q.startsWith('isrc:')) {
+      const page = z
+        .object({ next: z.string().nullish(), total: z.number().optional() })
+        .safeParse(result.tracks)
+      if (
+        !page.success ||
+        page.data.next ||
+        (page.data.total !== undefined && page.data.total !== tracks.data.items.length)
+      ) {
+        incomplete = true
+        return []
+      }
+    }
     for (const raw of tracks.data.items) {
       const track = readCandidate(raw)
+      if (
+        recordingOnly === 'complete' &&
+        (!track ||
+          !/^[a-zA-Z0-9]{22}$/.test(track.id) ||
+          found.some((t) => t.id === track.id) ||
+          (q.startsWith('isrc:') && code(track) !== isrc) ||
+          (code(track) === isrc &&
+            (track.explicit === null || !track.seconds || !track.album || !track.albumArtist)))
+      ) {
+        incomplete = true
+        return []
+      }
       if (track) found.push(track)
     }
     searches.set(q, found)
@@ -346,12 +372,17 @@ export async function spotifyMatches(
   async function search(q: string) {
     for (const track of await lookup(q)) {
       if (candidates.has(track.id)) continue
-      if (!track.available && !(source.explicit === null && track.explicit === true && code(track) === isrc))
+      if (
+        !track.available &&
+        recordingOnly !== 'complete' &&
+        !(source.explicit === null && track.explicit === true && code(track) === isrc)
+      )
         continue
       candidates.set(track.id, track)
     }
   }
   if (isrc) await search('isrc:' + isrc)
+  if (incomplete) return []
   const title = words(source.title).slice(0, 150)
   const artist = words(source.artist.split(/;|\s+(?:feat(?:uring)?|ft)\.?\s+/i)[0]!).slice(0, 80)
   if (recordingOnly) {
