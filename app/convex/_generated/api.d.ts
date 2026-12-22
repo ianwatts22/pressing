@@ -21,7 +21,9 @@ import type * as dialData from '../dialData.js'
 import type * as dialRunner from '../dialRunner.js'
 import type * as dj from '../dj.js'
 import type * as djData from '../djData.js'
+import type * as firstSync from '../firstSync.js'
 import type * as http from '../http.js'
+import type * as invitations from '../invitations.js'
 import type * as maintenance from '../maintenance.js'
 import type * as maintenanceData from '../maintenanceData.js'
 import type * as maintenanceRunner from '../maintenanceRunner.js'
@@ -55,7 +57,9 @@ declare const fullApi: ApiFromModules<{
   dialRunner: typeof dialRunner
   dj: typeof dj
   djData: typeof djData
+  firstSync: typeof firstSync
   http: typeof http
+  invitations: typeof invitations
   maintenance: typeof maintenance
   maintenanceData: typeof maintenanceData
   maintenanceRunner: typeof maintenanceRunner

@@ -14,6 +14,30 @@ export default defineSchema({
     tokenIdentifier: v.string(),
     cleanup: v.optional(storedCleanup),
     connectedTools: v.optional(v.boolean()),
+    invitation: v.optional(
+      v.object({
+        client: v.string(),
+        nonce: v.string(),
+        expires: v.number(),
+        until: v.number(),
+        retryAt: v.number(),
+        session: v.optional(
+          v.object({ expires: v.number(), spotify: v.string(), apple: v.optional(v.string()) }),
+        ),
+        preview: v.optional(
+          v.object({
+            expires: v.number(),
+            ticket: v.string(),
+            sharedId: v.optional(v.string()),
+            grant: v.string(),
+            apple: v.string(),
+            spotify: v.string(),
+            label: v.string(),
+            anchor: v.object({ apple: v.number(), spotify: v.number(), digest: v.string() }),
+          }),
+        ),
+      }),
+    ),
     scanAfter: v.optional(v.number()),
     appleRetryAt: v.optional(v.number()),
     nextRead: v.optional(v.number()),
@@ -22,6 +46,7 @@ export default defineSchema({
         ticket: v.string(),
         expires: v.number(),
         parent: v.id('playlistPairs'),
+        sharedId: v.optional(v.string()),
         apple: v.string(),
         spotify: v.string(),
         label: v.string(),
@@ -30,7 +55,7 @@ export default defineSchema({
       }),
     ),
     syncs: v.optional(
-      v.object({ daily: v.id('dailySync'), pair: v.id('playlistPairs'), pairName: v.string() }),
+      v.object({ daily: v.optional(v.id('dailySync')), pair: v.id('playlistPairs'), pairName: v.string() }),
     ),
   })
     .index('by_nextAudit', ['nextAudit'])

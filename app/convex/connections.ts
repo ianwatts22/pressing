@@ -17,7 +17,7 @@ import { approvalSchema, grantSchema } from './pairRunner'
 
 const service = v.union(v.literal('apple'), v.literal('spotify'))
 const challenge = { spki: v.string(), issuedAt: v.number(), revision: v.string() }
-const result = v.union(
+export const challengeResult = v.union(
   v.object({ ...challenge, service: v.literal('apple'), developerToken: v.string() }),
   v.object({ ...challenge, service: v.literal('spotify'), client: v.string(), scopes: v.array(v.string()) }),
 )
@@ -61,8 +61,8 @@ function safeError(error: unknown) {
 
 export const start = action({
   args: { service },
-  returns: result,
-  handler: async (ctx, { service }): Promise<Infer<typeof result>> => {
+  returns: challengeResult,
+  handler: async (ctx, { service }): Promise<Infer<typeof challengeResult>> => {
     try {
       const snapshot = await ctx.runQuery(internal.connectionData.load, { service })
       const { grant, scopes } = credentials(snapshot)
@@ -77,7 +77,7 @@ export const start = action({
   },
 })
 
-const packet = z.discriminatedUnion('service', [
+export const packet = z.discriminatedUnion('service', [
   z.strictObject({
     service: z.literal('apple'),
     user: z.string().regex(/^[!-~]{8,8192}$/),
@@ -101,10 +101,10 @@ async function verifyApple(grant: Grant, previouslyChecked: boolean, user: strin
   return { ...grant, user }
 }
 
-async function verifySpotify(
+export async function spotifyCode(
   ctx: ActionCtx,
   data: Extract<Packet, { service: 'spotify' }>,
-  grant: Grant,
+  client: string,
   scopes: string[],
   signal: AbortSignal,
 ) {
@@ -118,7 +118,7 @@ async function verifySpotify(
     signal,
     body: new URLSearchParams({
       grant_type: 'authorization_code',
-      client_id: grant.client,
+      client_id: client,
       redirect_uri: spotifyReconnectUri,
       code: data.code,
       code_verifier: data.verifier,
@@ -135,6 +135,17 @@ async function verifySpotify(
   const allowed = new Set(token.scope.split(' '))
   if (scopes.some((scope) => !allowed.has(scope)) || allowed.size !== scopes.length)
     throw new ConvexError({ code: 'permissions' })
+  return token
+}
+
+async function verifySpotify(
+  ctx: ActionCtx,
+  data: Extract<Packet, { service: 'spotify' }>,
+  grant: Grant,
+  scopes: string[],
+  signal: AbortSignal,
+) {
+  const token = await spotifyCode(ctx, data, grant.client, scopes, signal)
   const current = await spotifyPlaylistOwner(grant.binding, token.access_token, signal)
   if (current.owner !== grant.owner || current.public !== grant.public)
     throw new ConvexError({ code: 'changed' })

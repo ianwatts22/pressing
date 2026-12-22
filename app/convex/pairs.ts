@@ -263,7 +263,11 @@ export const control = internalMutation({
         return false
       if (row.manager && !row.parent) {
         const viewer = await ctx.db.get(row.manager)
-        if (viewer?.syncs?.pair === id) await ctx.db.patch(viewer._id, disconnectedTools)
+        if (viewer?.syncs?.pair === id)
+          await ctx.db.patch(viewer._id, {
+            ...disconnectedTools,
+            ...(!viewer.syncs.daily ? { syncs: undefined } : {}),
+          })
       }
       await ctx.db.delete(id)
       return true

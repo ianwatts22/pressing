@@ -709,40 +709,55 @@ function visibility(grant: Grant, scope?: string): Visibility {
 function readable(scope?: string): Visibility {
   return !scope || scope.split(' ').includes('playlist-read-private') ? 'both' : 'public'
 }
+export type PickerAccess = {
+  token: string
+  developer: string
+  user: string
+  owner: string
+  signal: AbortSignal
+  linked: { apple: string; spotify: string }[]
+}
+export async function readDirectory(data: PickerAccess, allowed: Visibility) {
+  const session = createReadSession(data.signal)
+  const [apple, spotify] = await Promise.all([
+    applePlaylists(data.developer, data.user, session, false, true),
+    spotifyPlaylists(data.token, session, { owner: data.owner, visibility: allowed }),
+  ])
+  function items(rows: typeof apple, side: 'apple' | 'spotify') {
+    const linked = new Set(data.linked.map((pair) => pair[side]))
+    return rows.map(({ id, name, count, sharedId, shareUrl }) => ({
+      id,
+      name,
+      count,
+      sharedId,
+      shareUrl,
+      linked: linked.has(id) || (!!sharedId && linked.has(sharedId)),
+    }))
+  }
+  return { spotifyAccess: allowed, apple: items(apple, 'apple'), spotify: items(spotify, 'spotify') }
+}
+export const directoryResult = v.object({
+  apple: v.array(entry),
+  spotify: v.array(entry),
+  spotifyAccess: v.union(v.literal('public'), v.literal('private'), v.literal('both')),
+})
 export const directory = action({
   args: { readOnly: v.optional(v.boolean()) },
-  returns: v.object({
-    apple: v.array(entry),
-    spotify: v.array(entry),
-    spotifyAccess: v.union(v.literal('public'), v.literal('private'), v.literal('both')),
-  }),
+  returns: directoryResult,
   handler: async (
     ctx,
     { readOnly },
   ): Promise<{ apple: Item[]; spotify: Item[]; spotifyAccess: Visibility }> =>
     readConnected(ctx, 'read', async (data) => {
       const token = await spotifyAccess(ctx, data)
-      const session = createReadSession(data.signal)
       const allowed = readOnly ? readable(token.scope) : visibility(data.grant, token.scope)
-      const [apple, spotify] = await Promise.all([
-        applePlaylists(data.developer, data.grant.user, session, false, true),
-        spotifyPlaylists(token.access_token, session, { owner: data.grant.owner, visibility: allowed }),
-      ])
-      function items(rows: typeof apple, side: 'apple' | 'spotify') {
-        const linked = new Set(data.linked.map((pair) => pair[side]))
-        return rows.map(({ id, name, count, sharedId, shareUrl }) => ({
-          id,
-          name,
-          count,
-          sharedId,
-          shareUrl,
-          linked: linked.has(id) || (!!sharedId && linked.has(sharedId)),
-        }))
-      }
-      return { spotifyAccess: allowed, apple: items(apple, 'apple'), spotify: items(spotify, 'spotify') }
+      return readDirectory(
+        { ...data, user: data.grant.user, owner: data.grant.owner, token: token.access_token },
+        allowed,
+      )
     }),
 })
-const previewResult = v.object({
+export const previewResult = v.object({
   ticket: v.string(),
   appleCount: v.number(),
   spotifyCount: v.number(),
@@ -754,6 +769,43 @@ const previewResult = v.object({
   appleVisibility: v.string(),
   public: v.boolean(),
 })
+export async function inspectPair(
+  data: PickerAccess,
+  binding: z.infer<typeof pairBinding>,
+  allowed: Visibility,
+) {
+  if (data.linked.some((p) => p.apple === binding.apple || p.spotify === binding.spotify))
+    throw new ConvexError({ code: 'linked' })
+  const provider = pairProviders(
+    binding,
+    { developer: data.developer, user: data.user, token: data.token },
+    data.signal,
+  )
+  const actual = await provider.owners()
+  if (actual.sharedId && data.linked.some((p) => p.apple === actual.sharedId))
+    throw new ConvexError({ code: 'linked' })
+  if (actual.owner !== data.owner || (allowed !== 'both' && (allowed === 'public') !== actual.public))
+    throw new ConvexError({ code: 'permission' })
+  const lists = await provider.read()
+  const diff = pairDiff(lists)
+  const ticket = randomUUID()
+  return {
+    actual,
+    anchor: await anchorFor(lists),
+    summary: {
+      ticket,
+      appleCount: lists.apple.length,
+      spotifyCount: lists.spotify.length,
+      shared: diff.shared,
+      toApple: diff.toApple.eligible.length,
+      toSpotify: diff.toSpotify.eligible.length,
+      held: diff.toApple.held + diff.toSpotify.held,
+      deferred: Math.max(0, diff.toApple.eligible.length + diff.toSpotify.eligible.length - pairBatchSize),
+      appleVisibility: actual.appleVisibility,
+      public: actual.public,
+    },
+  }
+}
 export const preview = action({
   args: { apple: v.string(), spotify: v.string(), appleName: v.string(), spotifyName: v.string() },
   returns: previewResult,
@@ -764,45 +816,24 @@ export const preview = action({
       if (data.linked.some((p) => p.apple === apple || p.spotify === spotify))
         throw new ConvexError({ code: 'linked' })
       const token = await spotifyAccess(ctx, data)
-      const provider = pairProviders(
+      const { actual, anchor, summary } = await inspectPair(
+        { ...data, user: data.grant.user, owner: data.grant.owner, token: token.access_token },
         binding,
-        { developer: data.developer, user: data.grant.user, token: token.access_token },
-        data.signal,
+        visibility(data.grant, token.scope),
       )
-      const actual = await provider.owners()
-      if (actual.sharedId && data.linked.some((p) => p.apple === actual.sharedId))
-        throw new ConvexError({ code: 'linked' })
-      const allowed = visibility(data.grant, token.scope)
-      if (
-        actual.owner !== data.grant.owner ||
-        (allowed !== 'both' && (allowed === 'public') !== actual.public)
-      )
-        throw new ConvexError({ code: 'permission' })
-      const lists = await provider.read()
-      const diff = pairDiff(lists)
-      const ticket = randomUUID()
+      const ticket = summary.ticket
       await ctx.runMutation(internal.users.remember, {
         id: data.id,
         until: data.until,
         apple,
         spotify,
         ticket,
+        sharedId: actual.sharedId,
         label: appleName,
-        anchor: await anchorFor(lists),
+        anchor,
         grant: seal(approvalSchema.parse({ binding, ...actual })),
       })
-      return {
-        ticket,
-        appleCount: lists.apple.length,
-        spotifyCount: lists.spotify.length,
-        shared: diff.shared,
-        toApple: diff.toApple.eligible.length,
-        toSpotify: diff.toSpotify.eligible.length,
-        held: diff.toApple.held + diff.toSpotify.held,
-        deferred: Math.max(0, diff.toApple.eligible.length + diff.toSpotify.eligible.length - pairBatchSize),
-        appleVisibility: actual.appleVisibility,
-        public: actual.public,
-      }
+      return summary
     }),
 })
 
