@@ -1173,3 +1173,43 @@ it('uses the observed Apple metadata as the prefix of a pending Spotify write', 
   expect(await run()).toMatchObject({ phase: 'verified', addedSpotify: 1 })
   expect(provider.append).toHaveBeenCalledTimes(2)
 })
+
+it('keeps a protected edition out of stale submissions and subsequent scans', async () => {
+  const { viewer, stranger, status, ticket, posts, run } = await cleanupAccount()
+  const remember = { ticket, index: 0, keep: true }
+  await expect(stranger.mutation(client.users.keepEdition, remember)).rejects.toThrow()
+  await expect(viewer.mutation(client.users.keepEdition, { ...remember, index: 42 })).rejects.toThrow()
+  await viewer.mutation(client.users.keepEdition, remember)
+  expect(await status()).toMatchObject({ kept: [0] })
+  await expect(run('prepare')).rejects.toThrow()
+  await expect(
+    viewer.action(client.pairRunner.cleanup, { ticket, step: 'prepare', selection: [0, 1] }),
+  ).rejects.toThrow()
+  expect(posts).toEqual([])
+  expect(await viewer.query(client.maintenance.status, {})).toMatchObject({ kept: 1 })
+  vi.advanceTimersByTime(600000)
+  await viewer.action(client.pairRunner.scan, {})
+  const next = await status()
+  expect(next?.items).toHaveLength(1)
+  expect(next?.items[0]?.saved).toBe(false)
+  await expect(viewer.mutation(client.users.keepEdition, remember)).rejects.toThrow()
+  await viewer.mutation(client.users.resetKeptEditions, {})
+  vi.advanceTimersByTime(600000)
+  await viewer.action(client.pairRunner.scan, {})
+  expect((await status())?.items).toHaveLength(2)
+  expect(posts).toEqual([])
+})
+
+it('undoing a keep decision never prepares a replacement and disconnect clears remembered choices', async () => {
+  const { viewer, status, ticket, posts, toggle, t } = await cleanupAccount()
+  const remember = { ticket, index: 1, keep: true }
+  await viewer.mutation(client.users.keepEdition, remember)
+  await viewer.mutation(client.users.keepEdition, { ...remember, keep: false })
+  expect(await status()).toMatchObject({ kept: [], phase: 'preview' })
+  await viewer.mutation(client.users.keepEdition, remember)
+  await toggle(false)
+  expect(
+    await t.run(async (ctx) => (await ctx.db.query('users').collect()).every((u) => !u.keptEditions)),
+  ).toBe(true)
+  expect(posts).toEqual([])
+})

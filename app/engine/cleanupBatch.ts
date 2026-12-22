@@ -6,6 +6,7 @@ import type { RecoveryProposal } from './playlistRecovery'
 import type { Track } from './types'
 
 export type BatchView = {
+  kept?: number[]
   coverageBreakdown?: GroupReport
   ticket: string
   phase: 'preview' | 'preparing' | 'paused' | 'ready' | 'checking' | 'partial' | 'done' | 'blocked'
@@ -117,7 +118,11 @@ export type GroupReport = {
   catalog: number
   excluded: { reason: string; count: number }[]
 }
-export type Inspection = { reasons: Map<string, string>; synced: Set<string> }
+export type Inspection = {
+  reasons: Map<string, string>
+  synced: Set<string>
+  protectedCopy?: (song: string) => boolean
+}
 export function breakdown(inspect: Inspection, batch: Batch | null): GroupReport {
   const counts = new Map<string, number>()
   let eligible = 0
@@ -234,6 +239,11 @@ export async function proposeBatch(
   const candidates = proposals
     .flatMap((p) => {
       if (p.kind === 'suggested') return []
+      if (review?.protectedCopy?.(p.source.id)) {
+        const k = code(p.source)
+        if (review.reasons.get(k)) review.reasons.set(k, 'Kept by you')
+        return []
+      }
       const places = locations(inv, p, sources, positions, review)
       const k = code(p.source)
       if (typeof places === 'string') {

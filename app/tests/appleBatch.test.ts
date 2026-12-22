@@ -6,6 +6,7 @@ import { AppleBatch } from '../src/AppleBatch'
 
 vi.mock('convex/react', () => ({
   useAction: () => vi.fn(),
+  useMutation: () => vi.fn(),
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }))
 
@@ -19,10 +20,16 @@ const copy = {
   positions: 1,
   saved: false,
 }
-function screen(phase: BatchView['phase'], expired = false, items: BatchView['items'] = [copy]) {
+function screen(
+  phase: BatchView['phase'],
+  expired = false,
+  items: BatchView['items'] = [copy],
+  kept?: number[],
+) {
   const batch: BatchView = {
     phase,
     items,
+    kept,
     ticket: 'test',
     name: 'Old copies',
     expires: expired ? 1 : Date.now() + 60000,
@@ -66,4 +73,13 @@ it('avoids claiming the preferred version is saved after interrupted preparation
   const paused = screen('paused')
   expect(paused).toContain('<small>Preferred</small>')
   expect(paused).not.toContain('<small>Keep</small>')
+})
+
+it('keeps protected copies out of default selection and disables their checkboxes', () => {
+  const html = screen('preview', false, [copy, { ...copy, title: 'Another' }], [0])
+  expect(html).toContain('Keeping current copy')
+  const inputs = html.match(/<input[^>]+type="checkbox"[^>]*>/g) ?? []
+  expect(inputs[0]).toContain('disabled')
+  expect(inputs[0]).not.toContain('checked')
+  expect(inputs[1]).toContain('checked')
 })

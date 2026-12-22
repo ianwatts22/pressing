@@ -267,6 +267,7 @@ export const beginRead = internalMutation({
       until,
       linked,
       cleanup: cleanupTicket ? viewer.cleanup : undefined,
+      keptEditions: planning ? viewer.keptEditions : undefined,
     }
   },
 })
@@ -380,6 +381,51 @@ export const cleanupStatus = query({
         reason: 'The last check was interrupted. Keep the originals.',
       }
     return view
+  },
+})
+
+export const keepEdition = mutation({
+  args: { ticket: v.string(), index: v.number(), keep: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { ticket, index, keep }) => {
+    const { viewer, root } = await authorized(ctx)
+    if ((root.reservedUntil ?? 0) > Date.now()) throw new ConvexError({ code: 'busy' })
+    const saved = viewer.cleanup
+    if (
+      !saved ||
+      saved.view.phase !== 'preview' ||
+      saved.view.ticket !== ticket ||
+      saved.view.expires <= Date.now() ||
+      saved.purgeAt <= Date.now() ||
+      !Number.isSafeInteger(index)
+    )
+      throw new ConvexError({ code: 'changed' })
+    const key = saved.editionKeys?.[index]
+    if (!key || !saved.view.items[index]) throw new ConvexError({ code: 'changed' })
+    const kept = new Set(viewer.keptEditions)
+    if (keep) kept.add(key)
+    else kept.delete(key)
+    if (kept.size > 2000) throw new ConvexError({ code: 'size' })
+    const indices = new Set(saved.view.kept)
+    if (keep) indices.add(index)
+    else indices.delete(index)
+    await ctx.db.patch(viewer._id, {
+      keptEditions: [...kept],
+      cleanup: { ...saved, view: { ...saved.view, kept: [...indices] } },
+    })
+    return null
+  },
+})
+
+export const resetKeptEditions = mutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const { viewer, root } = await authorized(ctx)
+    if ((root.reservedUntil ?? 0) > Date.now()) throw new ConvexError({ code: 'busy' })
+    // Keep the current preview frozen. Previously excluded tracks may reappear on the next scan.
+    await ctx.db.patch(viewer._id, { keptEditions: undefined })
+    return null
   },
 })
 

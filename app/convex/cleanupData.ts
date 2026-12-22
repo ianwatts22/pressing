@@ -1,6 +1,7 @@
 import type { QueryCtx } from './_generated/server'
 import { v } from 'convex/values'
 export const batchView = v.object({
+  kept: v.optional(v.array(v.number())),
   coverageBreakdown: v.optional(
     v.object({
       groups: v.number(),
@@ -48,6 +49,7 @@ export const batchView = v.object({
 export const storedCleanup = v.object({
   view: batchView,
   box: v.string(),
+  editionKeys: v.optional(v.array(v.string())),
   protectedLists: v.optional(v.array(v.string())),
   retryAt: v.number(),
   purgeAt: v.number(),

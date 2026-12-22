@@ -29,6 +29,7 @@ export const status = query({
       next: v.union(v.number(), v.null()),
       running: v.boolean(),
       history: v.array(event),
+      kept: v.optional(v.number()),
     }),
   ),
   handler: async (ctx) => {
@@ -40,6 +41,7 @@ export const status = query({
       next: nextAudit ?? null,
       running: (auditUntil ?? 0) > Date.now(),
       history: cleanupHistory ?? [],
+      ...(session.viewer.keptEditions?.length ? { kept: session.viewer.keptEditions.length } : {}),
     }
   },
 })

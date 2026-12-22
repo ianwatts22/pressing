@@ -929,3 +929,8 @@
     padding: 10px 12px;
   }
 }
+button.rememberEdition {
+  margin-top: 10px;
+  min-height: 44px;
+  width: 100%;
+}
