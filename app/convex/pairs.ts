@@ -28,12 +28,25 @@ function checkReason(row: Pair, manual: boolean, now: number) {
   return 'scheduled'
 }
 
-type Mode = 'scheduled' | 'manual' | 'verify' | 'reconcile' | 'inspect' | 'resume'
+export function reviewedReorder(row: Pair) {
+  return (
+    row.checked > 0 &&
+    !!row.reviewedOrder &&
+    row.phase === 'changed' &&
+    row.history?.[0]?.trigger === 'inspect' &&
+    row.history[0].outcome === 'changed' &&
+    !!row.changes?.length &&
+    row.changes.every((c) => c.kind === 'reordered' && c.before === c.now)
+  )
+}
+
+type Mode = 'scheduled' | 'manual' | 'verify' | 'reconcile' | 'inspect' | 'resume' | 'keepOrder'
 async function start(ctx: MutationCtx, row: Pair, mode: Mode = 'scheduled') {
   const manual = mode !== 'scheduled'
   const verify = mode === 'verify' || mode === 'reconcile'
-  const reviewing = mode === 'inspect' || mode === 'resume'
+  const reviewing = mode === 'inspect' || mode === 'resume' || mode === 'keepOrder'
   if ((row.phase === 'changed') !== reviewing) return false
+  if (mode === 'keepOrder' && !reviewedReorder(row)) return false
   if (mode === 'resume' && row.history?.[0]?.outcome !== 'restored') return false
   const paused = verify || reviewing
   const now = Date.now()
@@ -89,12 +102,13 @@ export async function requestSync(
   ctx: MutationCtx,
   row: Pair,
   verify = false,
-  review?: 'inspect' | 'resume',
+  review?: 'inspect' | 'resume' | 'keepOrder',
 ) {
   if ((row.phase === 'changed') !== !!review || (row.phase === 'pending') !== verify) return 'paused' as const
   if (review === 'resume' && row.history?.[0]?.outcome !== 'restored') return 'paused' as const
   if (row.until > Date.now()) return 'busy' as const
-  if (review !== 'resume' && (row.lastManual ?? 0) + 300000 > Date.now()) return 'recent' as const
+  if (review !== 'resume' && review !== 'keepOrder' && (row.lastManual ?? 0) + 300000 > Date.now())
+    return 'recent' as const
   if (!(await start(ctx, row, review ?? (verify ? 'verify' : 'manual')))) {
     const current = await ctx.db.get(row._id)
     return current?.phase === 'cooldown' || (current?.retryAt ?? 0) > Date.now()
@@ -357,6 +371,7 @@ export const finish = internalMutation({
     coverage: pairDetails.coverage,
     verification: pairDetails.verification,
     changes: v.optional(changes),
+    reviewedOrder: v.optional(v.string()),
     holds: v.optional(holds),
     revision: v.optional(v.number()),
     appleRetryAt: v.optional(v.number()),
@@ -365,10 +380,16 @@ export const finish = internalMutation({
   handler: async (ctx, { id, generation, trigger, requests, incidents, revision, appleRetryAt, ...data }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.until) return
-    const reviewing = trigger === 'inspect' || trigger === 'resume'
+    const reviewing = trigger === 'inspect' || trigger === 'resume' || trigger === 'keepOrder'
     if ((row.phase === 'changed') !== reviewing) return
     const phase = reviewing
-      ? trigger === 'resume' && data.phase === 'restored' && row.history?.[0]?.outcome === 'restored'
+      ? data.phase === 'restored' &&
+        ((trigger === 'resume' && row.history?.[0]?.outcome === 'restored') ||
+          (trigger === 'keepOrder' &&
+            reviewedReorder(row) &&
+            !!data.anchor &&
+            data.anchor.apple === row.anchor.apple &&
+            data.anchor.spotify === row.anchor.spotify))
         ? row.checked
           ? 'unchanged'
           : 'ready'
@@ -419,7 +440,11 @@ export const finish = internalMutation({
             recheckAt: earlierRetry ?? (transient ? nextCheck('weekly') : undefined),
           }
         : {}),
-      anchor: data.anchor ?? row.anchor,
+      reviewedOrder:
+        trigger === 'inspect' && phase === 'changed' && data.phase === 'changed'
+          ? data.reviewedOrder
+          : undefined,
+      anchor: reviewing && phase === 'changed' ? row.anchor : (data.anchor ?? row.anchor),
       phase,
       due,
       checked: ['verified', 'unchanged'].includes(phase) ? Date.now() : row.checked,

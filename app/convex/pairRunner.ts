@@ -113,7 +113,7 @@ export const run = internalAction({
     const row: Job | null = await ctx.runQuery(internal.pairs.load, {
       ...ticket,
       verify: trigger === 'verify' || trigger === 'reconcile',
-      reviewing: trigger === 'inspect' || trigger === 'resume',
+      reviewing: trigger === 'inspect' || trigger === 'resume' || trigger === 'keepOrder',
     })
     if (!row) return null
     const signal = AbortSignal.timeout(240000)
@@ -124,7 +124,10 @@ export const run = internalAction({
     let appleRetryAt = 0
     let awaitingConfirmation = false
     const stats = monitorSync(signal)
-    const details: Pick<Job, 'coverage' | 'snapshot' | 'changes' | 'holds' | 'retryAt' | 'verification'> = {}
+    const details: Pick<
+      Job,
+      'reviewedOrder' | 'coverage' | 'snapshot' | 'changes' | 'holds' | 'retryAt' | 'verification'
+    > = {}
     const result = {
       addedApple: 0,
       addedSpotify: 0,
@@ -174,18 +177,22 @@ export const run = internalAction({
       }
       const prefix = await anchorFor(before)
       const unchanged = lists.apple.length === previous.apple && lists.spotify.length === previous.spotify
-      if (trigger === 'inspect' || trigger === 'resume') {
-        // Never adopt a new baseline from a review. Only a separate resume can
-        // restart a prior approval after the full original order is restored.
-        if (!unchanged || prefix.digest !== previous.digest) {
-          details.changes = await describeChanges(previous, row.snapshot, lists)
-          return 'changed'
+      if (trigger === 'inspect' || trigger === 'resume' || trigger === 'keepOrder') {
+        const keepOrder = trigger === 'keepOrder'
+        if (keepOrder || !unchanged || prefix.digest !== previous.digest) {
+          const changes = await describeChanges(previous, row.snapshot, lists)
+          details.changes = changes
+          if (!unchanged || !row.checked || !changes.length || !changes.every((c) => c.kind === 'reordered'))
+            return 'changed'
+          const evidence = await matchingInputs(lists)
+          if (trigger === 'inspect') details.reviewedOrder = evidence
+          if (!keepOrder || row.reviewedOrder !== evidence) return 'changed'
         }
-        if (trigger === 'resume') {
+        if (trigger === 'resume' || keepOrder) {
           const again = await provider.read()
           if (
-            (await anchorFor(again)).digest !== previous.digest ||
-            (await prefixIdentity(again)) !== (await prefixIdentity(lists))
+            (await anchorFor(again)).digest !== prefix.digest ||
+            (await matchingInputs(again)) !== (await matchingInputs(lists))
           ) {
             details.changes = await describeChanges(previous, row.snapshot, again)
             return 'changed'
@@ -202,6 +209,7 @@ export const run = internalAction({
           details.holds = summary.holds
           details.snapshot = await pairSnapshot(lists)
           details.coverage = pairCoverage(lists)
+          if (keepOrder) result.anchor = prefix
         }
         details.changes = []
         return 'restored'

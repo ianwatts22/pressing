@@ -72,6 +72,7 @@ export default defineSchema({
   browserWrite: defineTable({ until: v.number() }),
   playlistPairs: defineTable({
     ...pairDetails,
+    reviewedOrder: v.optional(v.string()),
     receipt: v.optional(receipt),
     snapshot: v.optional(snapshot),
     matcherRevision: v.optional(v.number()),

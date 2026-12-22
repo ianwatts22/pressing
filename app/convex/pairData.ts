@@ -13,6 +13,7 @@ export const matcherRevision = 4
 export const trigger = v.union(
   v.literal('inspect'),
   v.literal('resume'),
+  v.literal('keepOrder'),
   v.literal('verify'),
   v.literal('reconcile'),
   v.literal('initial'),
