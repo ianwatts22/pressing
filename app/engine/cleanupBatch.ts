@@ -1,3 +1,4 @@
+import { previewLimit } from './cleanupLimits'
 import { albumFamily, editionName, confirmedShortRelease } from './editions'
 import { code, identity, isCompilation, words } from './matcher'
 import { differentMix, reviewableRecording, reviewAdvice } from './duplicateReview'
@@ -173,10 +174,12 @@ export type GroupReport = {
   baseline: number
   overlaps: number
   unrated?: number
+  unratedLater?: number
   catalog: number
   excluded: { reason: string; count: number }[]
 }
 export type Inspection = {
+  unratedEligible?: number
   reasons: Map<string, string>
   synced: Set<string>
   protectedCopy?: (song: string) => boolean
@@ -189,6 +192,7 @@ export function breakdown(inspect: Inspection, batch: Batch | null): GroupReport
     else counts.set(reason, (counts.get(reason) ?? 0) + 1)
   }
   const unrated = batch?.items.filter((i) => i.unrated).length ?? 0
+  const unratedLater = (inspect.unratedEligible ?? 0) - unrated
   const planned = batch?.items.filter((i) => !i.unrated && inspect.reasons.has(code(i.source))) ?? []
   const overlaps = planned.filter((i) =>
     batch!.affected.some((l) => l.slots.some((s) => s.key === i.source.id && s.existing !== undefined)),
@@ -200,6 +204,7 @@ export function breakdown(inspect: Inspection, batch: Batch | null): GroupReport
     overlaps,
     baseline: planned.length - overlaps,
     ...(unrated ? { unrated } : {}),
+    ...(unratedLater > 0 ? { unratedLater } : {}),
     catalog: (batch?.items.length ?? 0) - planned.length - unrated,
     excluded: [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
   }
@@ -325,11 +330,13 @@ export async function proposeBatch(
         Number(isCompilation(b.p.source)) - Number(isCompilation(a.p.source)) ||
         a.p.source.id.localeCompare(b.p.source.id),
     )
+  if (review)
+    review.unratedEligible = new Set(candidates.filter((c) => c.p.unrated).map((c) => code(c.p.source))).size
   for (const {
     p: { source, target, fromArt, toArt, unrated },
     places,
   } of candidates) {
-    if (batch.items.length === (review ? 100 : 25)) break
+    if (batch.items.length === (review ? previewLimit : 25)) break
     if (used.has(code(source)) || new Set([...affected.keys(), ...places.map((p) => p.id)]).size > 25)
       continue
     for (const { id, name, sharedId, index, existing } of places) {
@@ -355,10 +362,19 @@ export async function proposeBatch(
     const raw = bytes(plan)
     return raw <= 350000 && (raw * 4) / 3 + bytes(preview(plan, '')) <= 600000
   }
-  let result = batch
-  while (!fits(result)) {
-    if (result.items.length === 1) return null
-    result = withItems(result, result.items.slice(0, Math.ceil(result.items.length / 2)))
+  if (fits(batch)) return batch
+  // Keep the largest prefix that fits. Shortening by half could discard safe,
+  // rated recommendations just because a last optional pair pushed us over.
+  let lower = 0,
+    upper = batch.items.length
+  let result: Batch | null = null
+  while (upper - lower > 1) {
+    const n = Math.floor((upper + lower) / 2)
+    const trial = withItems(batch, batch.items.slice(0, n))
+    if (fits(trial)) {
+      lower = n
+      result = trial
+    } else upper = n
   }
   return result
 }

@@ -1,3 +1,4 @@
+import { previewLimit } from '../engine/cleanupLimits'
 import { disconnectedTools, record, recordScan, scanCounts } from './maintenanceData'
 import { linkedDuringCleanup, storedCleanup, batchView } from './cleanupData'
 import { internal } from './_generated/api'
@@ -532,7 +533,8 @@ export const checkpointCleanup = internalMutation({
       throw new ConvexError({ code: 'changed' })
     if (
       value &&
-      (value.box.length > 500000 || value.view.items.length > (value.view.phase === 'preview' ? 100 : 25))
+      (value.box.length > 500000 ||
+        value.view.items.length > (value.view.phase === 'preview' ? previewLimit : 25))
     )
       throw new ConvexError({ code: 'size' })
     if (value && (prior?.view.ticket !== value.view.ticket || prior.purgeAt !== value.purgeAt))

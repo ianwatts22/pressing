@@ -1,5 +1,51 @@
-import { code, words } from './matcher'
+import { matchedPositions } from './coverage'
+import type { Track } from './types'
+import { code, words, sameFeature, songCredits, compareCatalogRelease } from './matcher'
 import { pairPositions, complete, titleKey, coveredRepeats, type Lists } from './pairSync'
+
+// Aggregate only. Never return metadata from a listener's playlist.
+function disagreement(a: Track, b: Track) {
+  const split = (t: Track) => t.artist.split(/;|,\s+|\s+&\s+/).map(words)
+  const left = split(a),
+    right = split(b)
+  const credit =
+    words(a.artist) === words(b.artist)
+      ? 'same'
+      : sameFeature(a, b)
+        ? 'feature'
+        : [...left].sort().join(';') === [...right].sort().join(';')
+          ? 'sameNames'
+          : left[0] !== right[0]
+            ? 'lead'
+            : [...left, ...right].every(
+                  (n) =>
+                    (left.includes(n) && right.includes(n)) ||
+                    (' ' + words(a.title + ' ' + b.title) + ' ').includes(' ' + n + ' '),
+                )
+              ? 'inTitle'
+              : 'other'
+  const title =
+    words(a.title) === words(b.title)
+      ? 'same'
+      : songCredits(a).title === songCredits(b).title
+        ? 'feature'
+        : titleKey(a) === titleKey(b)
+          ? 'alias'
+          : 'different'
+  const version = compareCatalogRelease(a, b).reasons.includes('Title or version differs')
+    ? 'version'
+    : 'compatible'
+  const album = (t: Track) => words(t.album.replace(/\s+[-–—]\s+(?:single|ep)$/i, ''))
+  return [
+    credit,
+    title,
+    version,
+    album(a) === album(b) ? 'sameAlbum' : 'otherAlbum',
+    a.releaseSlot && a.releaseSlot === b.releaseSlot ? 'slot' : 'noSlot',
+    a.explicit === null ? (b.explicit ? 'conflict' : 'unrated') : 'rated',
+    Math.abs(a.seconds! - b.seconds!) > 1 ? '2-3s' : '0-1s',
+  ].join('/')
+}
 
 export function pairDiagnostics({ apple, spotify }: Lists) {
   const covered = pairPositions({ apple, spotify })
@@ -88,5 +134,26 @@ export function pairDiagnostics({ apple, spotify }: Lists) {
       remaining: counts,
     }
   }
-  return { apple: report('apple'), spotify: report('spotify') }
+  const codes = matchedPositions(apple, spotify)
+  const gaps: Record<string, number> = {}
+  const used = new Set(covered.apple)
+  for (const i of codes.apple) {
+    if (used.has(i)) continue
+    const a = apple[i - 1]!
+    const reasons = new Set(
+      spotify
+        .filter(
+          (s) =>
+            s.available &&
+            s.seconds &&
+            code(a) === code(s) &&
+            Math.abs(a.seconds! - s.seconds) <= 3 &&
+            (a.explicit === null || s.explicit === a.explicit),
+        )
+        .map((s) => disagreement(a, s)),
+    )
+    const key = reasons.size === 1 ? [...reasons][0]! : 'multiple'
+    gaps[key] = (gaps[key] ?? 0) + 1
+  }
+  return { apple: report('apple'), spotify: report('spotify'), codePairs: codes.apple.length, gaps }
 }

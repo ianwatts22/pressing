@@ -538,13 +538,18 @@ export const scan = action({
           (tracks) => alternateCodes(ctx, tracks),
           async (inv, proposals, reasons) => {
             const synced = new Set(linked.map((p) => p.apple))
+            const inspection = {
+              reasons,
+              synced,
+              protectedCopy: (song: string) => kept.has(editionKey(song)),
+            }
             const batch = await proposeBatch(
               inv,
               proposals,
               'Delete These · ' + ticket.slice(0, 8).toUpperCase(),
-              { reasons, synced, protectedCopy: (song) => kept.has(editionKey(song)) },
+              inspection,
             )
-            coverageBreakdown = breakdown({ reasons, synced }, batch)
+            coverageBreakdown = breakdown(inspection, batch)
             if (!batch) return
             value = {
               view: { ...batchPreview(batch, ticket), coverageBreakdown, kept: [] },

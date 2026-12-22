@@ -453,3 +453,35 @@ it('holds competing title albums and rechecks current single evidence independen
     false,
   )
 })
+
+it('keeps all the rated choices and fits optional ones up to the display and byte limits without enlarging writes', async () => {
+  const proposals = Array.from({ length: 260 }, (_, i) => {
+    const p = pair(i)
+    p.target.id = String(1000 + i)
+    if (i < 61) return p
+    const both = { explicit: null, releaseSlot: '2020-03-02/1/2' }
+    return { ...p, unrated: true, source: { ...p.source, ...both }, target: { ...p.target, ...both } }
+  })
+  const inv = inventory(
+    [],
+    [],
+    proposals.flatMap((p) => [p.source, p.target]),
+  )
+  const review = {
+    reasons: new Map(proposals.slice(0, 61).map((p) => [p.source.isrc, 'Unverified'])),
+    synced: new Set<string>(),
+  }
+  const batch = (await proposeBatch(inv, proposals, name, review))!
+  const counts = breakdown(review, batch)
+  expect(counts.planned).toBe(61)
+  expect(batch.items.length).toBeGreaterThan(100)
+  expect(batch.items.length).toBeLessThanOrEqual(250)
+  expect(counts.unrated! + counts.unratedLater!).toBe(199)
+  expect(selectBatch(batch, [100]).items[0]?.unrated).toBe(true)
+  expect(() =>
+    selectBatch(
+      batch,
+      Array.from({ length: 26 }, (_, i) => i),
+    ),
+  ).toThrow()
+})
