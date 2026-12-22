@@ -1,5 +1,5 @@
 import { reviewMatch, resolveEdition } from './reviewMatch'
-import { artistRemix, barcodeCheck } from './barcode'
+import { artistRemix, barcodeCheck, creditAgreement } from './barcode'
 import { SearchPaused } from './searchGate'
 import { matchedPositions } from './coverage'
 import {
@@ -137,6 +137,16 @@ function editionKey(t: Track) {
     : ''
 }
 
+// This check only explains existing membership. It cannot select a new release to add.
+function sameCast(a: Track, b: Track) {
+  if (!sameVersion(a, b) || Math.abs(a.seconds! - b.seconds!) > 1 || b.explicit !== (a.explicit ?? false))
+    return false
+  const credit = creditAgreement(a, b)
+  if (!credit) return false
+  if (credit === 'additional credited guests') return !!album(a) && album(a) === album(b)
+  return credit === 'named remixer' || credit === 'joint credit' || credit === 'guest credit'
+}
+
 // An ISRC can be reused on conflicting edits. Existing entries still need
 // corroborating credits and version evidence before they count as shared.
 export function pairPositions({ apple, spotify }: Lists) {
@@ -149,11 +159,12 @@ export function pairPositions({ apple, spotify }: Lists) {
       words(a.version) === words(b.version)
     )
       return true
-    return !!verifiedCandidate(a, [b]) || !!verifiedCandidate(b, [a])
+    return sameCast(a, b) || !!verifiedCandidate(a, [b]) || !!verifiedCandidate(b, [a])
   })
 }
-export function pairDiff({ apple, spotify }: Lists) {
-  const { apple: a, spotify: s } = pairPositions({ apple, spotify })
+export function pairDiff(lists: Lists) {
+  const { apple, spotify } = lists
+  const { apple: a, spotify: s } = pairPositions(lists)
   return {
     shared: a.length,
     toSpotify: candidates(apple, spotify, a),
@@ -161,14 +172,26 @@ export function pairDiff({ apple, spotify }: Lists) {
   }
 }
 
+// Reserve every corroborated occurrence before inspecting weaker candidates.
+export function codeOnlyPairs(lists: Lists, covered: ReturnType<typeof pairPositions>) {
+  const remaining = (side: Side) => {
+    const used = new Set([...covered[side], ...coveredRepeats(lists[side], covered[side])])
+    return lists[side].filter((_, i) => !used.has(i + 1))
+  }
+  const left = remaining('apple')
+  const right = remaining('spotify')
+  return { left, right, codes: matchedPositions(left, right) }
+}
 export function pairCoverage(lists: Lists) {
-  const { shared, toApple, toSpotify } = pairDiff(lists)
+  const covered = pairPositions(lists)
+  const { left, right, codes } = codeOnlyPairs(lists, covered)
   return {
     apple: lists.apple.length,
     spotify: lists.spotify.length,
-    shared,
-    appleRepeats: toSpotify.repeats,
-    spotifyRepeats: toApple.repeats,
+    shared: covered.apple.length,
+    codeOnly: codes.apple.length,
+    appleRepeats: lists.apple.length - left.length - covered.apple.length,
+    spotifyRepeats: lists.spotify.length - right.length - covered.spotify.length,
   }
 }
 

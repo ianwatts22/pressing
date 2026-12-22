@@ -64,8 +64,8 @@ function creditParts(t: Track, spotify = false) {
   }
 }
 
-// Only for an independently verified recording on the exact release and disc slot.
-function creditAgreement(a: Track, b: Track) {
+// Credit evidence only. The caller must establish recording and version independently.
+export function creditAgreement(a: Track, b: Track) {
   const x = creditParts(a),
     y = creditParts(b, true)
   if (!x.title || !y.title || words(a.version) !== words(b.version)) return
