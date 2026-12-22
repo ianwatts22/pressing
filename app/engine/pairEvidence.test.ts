@@ -380,3 +380,38 @@ it('reserves full casts and repeats before assigning release-slot credit matches
   ])
     expect(pairCoverage({ apple, spotify: [s] })).toMatchObject({ shared: 1, appleRepeats: 1, codeOnly: 0 })
 })
+
+it('requires exact recording, release, credit and edition evidence if one album owner is omitted', () => {
+  const source = track(1, { artist: 'Nova;Vale', releaseSlot: '2025-05-05/1/1', barcode: '0123456789012' })
+  const destination = {
+    ...source,
+    artist: 'Nova',
+    title: 'Song 1 (feat. Vale)',
+    id: 'target',
+    albumArtist: '',
+  }
+  const compilation = { ...destination, id: 'wrong', album: 'Greatest Hits', compilation: true }
+  for (const [a, b] of [
+    [source, destination],
+    [destination, source],
+  ] as const) {
+    expect(verifiedCandidate(a, [compilation, b])).toBe(b)
+    for (const change of [
+      { artist: 'Nova;Sky', title: 'Song 1' },
+      { title: 'Song 1 (Live)' },
+      { isrc: '' },
+      { explicit: null },
+      { seconds: 212 },
+      { releaseSlot: '2005-03-05/1/1' },
+      { barcode: '1111111111111' },
+      { album: 'Greatest Hits' },
+      { compilation: true },
+      { isSingle: true },
+      { version: '2021 remaster' },
+      { album: 'Signal Deluxe' },
+    ])
+      expect.soft(verifiedCandidate(a, [{ ...b, ...change }]), JSON.stringify(change)).toBeUndefined()
+    expect(verifiedCandidate(a, [b, { ...b, id: 'ambiguous' }])).toBeUndefined()
+  }
+  expect(verifiedCandidate({ ...source, albumArtist: 'Other' }, [destination])).toBeUndefined()
+})
