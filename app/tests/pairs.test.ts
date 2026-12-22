@@ -1095,3 +1095,61 @@ it('saves newly added source tracks and outstanding work before a lost response'
   expect(await run()).toMatchObject({ phase: 'verified', addedApple: 1, deferred: 1 })
   expect(provider.append).toHaveBeenCalledTimes(1)
 })
+
+it.each([false, true])(
+  'only an explicit read-only comparison can adopt an aligned legacy playlist, drift=%s',
+  async (drift) => {
+    const { t, id, provider, run, lists } = await setup()
+    const empty = { apple: [], spotify: [] }
+    provider.plan.mockResolvedValueOnce({ additions: empty, held: 0, deferred: 0 })
+    await run()
+    provider.plan.mockResolvedValueOnce({
+      additions: { apple: [lists.spotify[0]!], spotify: [] },
+      held: 0,
+      deferred: 0,
+    })
+    provider.append.mockImplementationOnce(async (side, items) => {
+      lists[side].push(...items)
+      throw Error('lost')
+    })
+    await t.mutation(api.control, { id, command: 'sync' })
+    expect(await run()).toMatchObject({ phase: 'pending' })
+    expect(await t.mutation(api.control, { id, command: 'reconcile' })).toBe(false)
+    await t.run((ctx) => ctx.db.patch(id, { receipt: undefined }))
+    expect(await t.mutation(api.control, { id, command: 'reconcile' })).toBe(false)
+    await t.mutation(api.control, { id, command: 'verify' })
+    expect(await run()).toMatchObject({ phase: 'pending' })
+    expect((await t.run((ctx) => ctx.db.get(id)))?.verification).toBe('aligned')
+    if (drift)
+      provider.read
+        .mockResolvedValueOnce(structuredClone(lists))
+        .mockResolvedValueOnce({ ...lists, spotify: [] })
+    expect(await t.mutation(api.control, { id, command: 'reconcile' })).toBe(true)
+    expect(await run()).toMatchObject({
+      phase: drift ? 'pending' : 'verified',
+      addedApple: 0,
+      addedSpotify: 0,
+    })
+    expect(provider.append).toHaveBeenCalledTimes(1)
+    expect(provider.plan).toHaveBeenCalledTimes(2)
+  },
+)
+
+it('reports verification connection failures while retaining the receipt and earlier matcher revision', async () => {
+  const { t, id, run, provider, lists } = await setup()
+  provider.append.mockImplementationOnce(async (side, items) => {
+    lists[side].push(...items)
+    throw Error()
+  })
+  await run()
+  await t.run((ctx) => ctx.db.patch(id, { matcherRevision: 0 }))
+  provider.owners.mockRejectedValueOnce(Error())
+  await t.mutation(api.control, { id, command: 'verify' })
+  await run()
+  const row = await t.run((ctx) => ctx.db.get(id))
+  expect(row?.history?.[0]?.outcome).toBe('failed')
+  expect(row?.receipt).toBeDefined()
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'verified' })
+  expect((await t.run((ctx) => ctx.db.get(id)))?.matcherRevision).toBe(0)
+})

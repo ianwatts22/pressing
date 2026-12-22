@@ -5,6 +5,7 @@ import { syncRun } from './dialData'
 export const matcherRevision = 1
 export const trigger = v.union(
   v.literal('verify'),
+  v.literal('reconcile'),
   v.literal('initial'),
   v.literal('scheduled'),
   v.literal('manual'),

@@ -16,6 +16,7 @@ const feedback = {
   started: '',
 }
 const runLabels = {
+  reconcile: 'Playlist comparison',
   verify: 'Readback',
   manual: 'Manual',
   initial: 'First sync',
@@ -75,12 +76,15 @@ export function ActivityDetails({ row }: { row: Row }) {
       {row.state === 'pending' && (
         <>
           <p>Sync is paused to avoid duplicates. Verify only checks both playlists without adding tracks.</p>
+          {latest?.outcome === 'reconnect' && <p>Reconnect your music account to verify this change.</p>}
+          {latest?.outcome === 'cooldown' && <p>Verification is waiting for the service limit to reset.</p>}
+          {latest?.outcome === 'failed' && <p>Verification failed. Your playlist is still paused.</p>}
           {row.verification && (
             <p>
               {
                 {
                   unchanged: 'The addition hasn’t appeared yet.',
-                  prefix: 'The original playlist order or membership has changed.',
+                  prefix: 'The tracks, their order, or their details changed during verification.',
                   mismatch: 'The new entries don’t match the requested versions.',
                   aligned:
                     'The new track matches the other playlist. The original request is missing, so sync is still paused.',

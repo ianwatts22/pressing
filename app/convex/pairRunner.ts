@@ -109,7 +109,7 @@ export const run = internalAction({
   handler: async (ctx, { incremental, trigger, ...ticket }): Promise<null> => {
     const row: Job | null = await ctx.runQuery(internal.pairs.load, {
       ...ticket,
-      verify: trigger === 'verify',
+      verify: trigger === 'verify' || trigger === 'reconcile',
     })
     if (!row) return null
     const signal = AbortSignal.timeout(240000)
@@ -170,7 +170,7 @@ export const run = internalAction({
       }
       const prefix = await anchorFor(before)
       const unchanged = lists.apple.length === previous.apple && lists.spotify.length === previous.spotify
-      if (trigger === 'verify') {
+      if (trigger === 'verify' || trigger === 'reconcile') {
         details.changes = await describeChanges(previous, row.snapshot, lists)
         if (prefix.digest !== previous.digest || unchanged) {
           details.verification = prefix.digest !== previous.digest ? 'prefix' : 'unchanged'
@@ -179,7 +179,31 @@ export const run = internalAction({
         const receipt = row.receipt
         if (!receipt?.prefix) {
           details.verification = inspectUnconfirmed(before, lists)
-          return 'pending'
+          if (
+            trigger !== 'reconcile' ||
+            receipt ||
+            row.verification !== 'aligned' ||
+            details.verification !== 'aligned' ||
+            row.deferred !== 1 ||
+            !row.checked
+          )
+            return 'pending'
+          // Accept the independently verified current pair as a new baseline. Never claim a past write.
+          const again = await provider.read()
+          if ((await prefixIdentity(again)) !== (await prefixIdentity(lists))) {
+            details.verification = 'prefix'
+            return 'pending'
+          }
+          await check()
+          const summary = summarizePairHolds(lists, { holds: row.holds, deferred: 0 })
+          result.held = summary.held
+          result.deferred = summary.deferred
+          details.holds = summary.holds
+          details.snapshot = await pairSnapshot(lists)
+          details.changes = []
+          result.anchor = await anchorFor(lists)
+          result.cursor = 0
+          return 'verified'
         }
         if ((await prefixIdentity(before)) !== receipt.prefix) {
           details.verification = 'prefix'

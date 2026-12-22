@@ -28,7 +28,7 @@ function checkReason(row: Pair, manual: boolean, now: number) {
   return 'scheduled'
 }
 
-async function start(ctx: MutationCtx, row: Pair, manual = false, verify = false) {
+async function start(ctx: MutationCtx, row: Pair, manual = false, verify = false, reconcile = false) {
   const now = Date.now()
   if ((row.phase === 'pending') !== verify) return false
   if (row.until > now || row.phase === 'changed' || (!manual && row.due > now)) return false
@@ -62,7 +62,7 @@ async function start(ctx: MutationCtx, row: Pair, manual = false, verify = false
     await ctx.db.patch(root._id, { reservedUntil: now + 6 * 60000 })
   }
   const generation = row.generation + 1
-  const reason = verify ? 'verify' : checkReason(row, manual, now)
+  const reason = reconcile ? 'reconcile' : verify ? 'verify' : checkReason(row, manual, now)
   await ctx.db.patch(row._id, {
     generation,
     phase: verify ? 'pending' : 'checking',
@@ -223,7 +223,16 @@ export const list = internalQuery({
   },
 })
 export const control = internalMutation({
-  args: { id, command: v.union(cadence, v.literal('disconnect'), v.literal('verify'), v.literal('sync')) },
+  args: {
+    id,
+    command: v.union(
+      cadence,
+      v.literal('disconnect'),
+      v.literal('reconcile'),
+      v.literal('verify'),
+      v.literal('sync'),
+    ),
+  },
   returns: v.boolean(),
   handler: async (ctx, { id, command }) => {
     const row = await ctx.db.get(id)
@@ -243,6 +252,10 @@ export const control = internalMutation({
       }
       await ctx.db.delete(id)
       return true
+    }
+    if (command === 'reconcile') {
+      if (row.receipt || row.verification !== 'aligned' || row.deferred !== 1 || !row.checked) return false
+      return start(ctx, row, true, true, true)
     }
     if (command === 'verify') return start(ctx, row, true, true)
     if (command === 'sync') return start(ctx, row, true)
@@ -330,7 +343,7 @@ export const finish = internalMutation({
     const phase =
       row.phase === 'pending' &&
       data.phase !== 'verified' &&
-      (trigger === 'verify' || !['cooldown', 'reconnect'].includes(data.phase))
+      (trigger === 'verify' || trigger === 'reconcile' || !['cooldown', 'reconnect'].includes(data.phase))
         ? 'pending'
         : data.phase
     const paused = ['changed', 'pending', 'reconnect'].includes(phase) || row.cadence === 'manual'
@@ -339,7 +352,7 @@ export const finish = internalMutation({
     const entry = {
       at: now,
       trigger: trigger ?? ('scheduled' as const),
-      outcome: phase,
+      outcome: phase === 'pending' && (trigger === 'verify' || trigger === 'reconcile') ? data.phase : phase,
       addedApple: data.addedApple,
       addedSpotify: data.addedSpotify,
       held: data.held,
@@ -366,7 +379,7 @@ export const finish = internalMutation({
       retryAt: data.retryAt && data.retryAt > now ? data.retryAt : undefined,
       ...(phase === 'verified' && revision !== undefined
         ? {
-            matcherRevision: revision,
+            matcherRevision: trigger === 'verify' || trigger === 'reconcile' ? row.matcherRevision : revision,
             recheckAt: earlierRetry ?? (transient ? nextCheck('weekly') : undefined),
           }
         : {}),
