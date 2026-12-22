@@ -16,6 +16,8 @@ const feedback = {
   started: '',
 }
 const runLabels = {
+  reconcile: 'Playlist comparison',
+  verify: 'Readback',
   manual: 'Manual',
   initial: 'First sync',
   scheduled: 'Scheduled',
@@ -72,7 +74,33 @@ export function ActivityDetails({ row }: { row: Row }) {
         </>
       )}
       {row.state === 'pending' && (
-        <p>A service didn’t confirm the last addition. Sync is paused to avoid duplicates.</p>
+        <>
+          <p>Sync is paused to avoid duplicates. Verify only checks both playlists without adding tracks.</p>
+          {latest?.outcome === 'reconnect' && <p>Reconnect your music account to verify this change.</p>}
+          {latest?.outcome === 'cooldown' && <p>Verification is waiting for the service limit to reset.</p>}
+          {latest?.outcome === 'failed' && <p>Verification failed. Your playlist is still paused.</p>}
+          {row.verification && (
+            <p>
+              {
+                {
+                  unchanged: 'The addition hasn’t appeared yet.',
+                  prefix: 'The tracks, their order, or their details changed during verification.',
+                  mismatch: 'The new entries don’t match the requested versions.',
+                  aligned:
+                    'The new track matches the other playlist. The original request is missing, so sync is still paused.',
+                  alternate:
+                    'The new track matches a recording on a different release. Sync is still paused.',
+                  unplayable: 'The new entry isn’t playable.',
+                  noCode: 'The new entry has no recording code to check.',
+                  unpaired: 'No recording code matches the new track on the other service.',
+                  repeated: 'More than one entry could be the added track.',
+                  edition: 'The recording code matches, but the edition needs review.',
+                  unavailable: 'We couldn’t confirm exactly which tracks were added.',
+                }[row.verification]
+              }
+            </p>
+          )}
+        </>
       )}
       {row.state === 'reconnect' && <p>Check your music connections before retrying.</p>}
       {row.holds?.length ? (
@@ -146,7 +174,7 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
     setStarting(true)
     setMessage('')
     try {
-      setMessage(feedback[await sync({ id: row.pairId })])
+      setMessage(feedback[await sync({ id: row.pairId, verify: row.state === 'pending' })])
     } catch {
       setMessage('Couldn’t start a check. Refresh and try again.')
     } finally {
@@ -158,9 +186,10 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
       <button type="button" className="bare" onClick={() => setOpen(true)}>
         <History size={16} /> {paused ? 'View pause' : 'Activity'}
       </button>
-      {!paused && (
+      {row.state !== 'changed' && (
         <button type="button" disabled={checking || starting} onClick={start}>
-          <RefreshCw size={15} /> {checking || starting ? 'Checking…' : 'Sync now'}
+          <RefreshCw size={15} />{' '}
+          {checking || starting ? 'Checking…' : row.state === 'pending' ? 'Verify only' : 'Sync now'}
         </button>
       )}
       {message && <small role="status">{message}</small>}

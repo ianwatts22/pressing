@@ -1,4 +1,4 @@
-import { changes, holds, matcherRevision, pairRun, snapshot, trigger } from './pairData'
+import { changes, holds, matcherRevision, pairRun, pairDetails, receipt, snapshot, trigger } from './pairData'
 import { disconnectedTools } from './maintenanceData'
 import { ConvexError, v } from 'convex/values'
 import { protectedByCleanup } from './cleanupData'
@@ -28,24 +28,24 @@ function checkReason(row: Pair, manual: boolean, now: number) {
   return 'scheduled'
 }
 
-async function start(ctx: MutationCtx, row: Pair, manual = false) {
+async function start(ctx: MutationCtx, row: Pair, manual = false, verify = false, reconcile = false) {
   const now = Date.now()
-  if (row.until > now || row.phase === 'pending' || row.phase === 'changed' || (!manual && row.due > now))
-    return false
+  if ((row.phase === 'pending') !== verify) return false
+  if (row.until > now || row.phase === 'changed' || (!manual && row.due > now)) return false
   if ((await ctx.db.query('dailySync').unique())?.target === row.spotify) throw Error('Already linked')
   const manager = row.manager ? await ctx.db.get(row.manager) : null
   const ready = Math.max(await spotifyCooldown(ctx), manager?.appleRetryAt ?? 0, row.retryAt ?? 0)
   if (ready > now) {
     await ctx.db.patch(row._id, {
-      phase: 'cooldown',
+      phase: verify ? 'pending' : 'cooldown',
       retryAt: ready,
-      due: row.cadence === 'manual' ? never : ready,
+      due: verify || row.cadence === 'manual' ? never : ready,
     })
     return false
   }
   const root = await ctx.db.get(row.parent ?? row._id)
   if (!root || (row.parent && (!row.manager || root.manager !== row.manager))) {
-    await ctx.db.patch(row._id, { phase: 'reconnect', due: never })
+    if (!verify) await ctx.db.patch(row._id, { phase: 'reconnect', due: never })
     return false
   }
   // The family shares a rotating refresh token. Only one member may use it at a time.
@@ -62,12 +62,12 @@ async function start(ctx: MutationCtx, row: Pair, manual = false) {
     await ctx.db.patch(root._id, { reservedUntil: now + 6 * 60000 })
   }
   const generation = row.generation + 1
-  const reason = checkReason(row, manual, now)
+  const reason = reconcile ? 'reconcile' : verify ? 'verify' : checkReason(row, manual, now)
   await ctx.db.patch(row._id, {
     generation,
-    phase: 'checking',
+    phase: verify ? 'pending' : 'checking',
     until: now + 6 * 60000,
-    due: row.cadence === 'manual' ? never : now + day,
+    due: verify || row.cadence === 'manual' ? never : now + day,
   })
   await ctx.scheduler.runAfter(0, internal.pairRunner.run, {
     id: row._id,
@@ -78,12 +78,15 @@ async function start(ctx: MutationCtx, row: Pair, manual = false) {
   return true
 }
 
-export async function requestSync(ctx: MutationCtx, row: Pair) {
-  if (['pending', 'changed'].includes(row.phase)) return 'paused' as const
+export async function requestSync(ctx: MutationCtx, row: Pair, verify = false) {
+  if (row.phase === 'changed' || (row.phase === 'pending') !== verify) return 'paused' as const
   if (row.until > Date.now()) return 'busy' as const
   if ((row.lastManual ?? 0) + 300000 > Date.now()) return 'recent' as const
-  if (!(await start(ctx, row, true))) {
-    return (await ctx.db.get(row._id))?.phase === 'cooldown' ? ('cooldown' as const) : ('busy' as const)
+  if (!(await start(ctx, row, true, verify))) {
+    const current = await ctx.db.get(row._id)
+    return current?.phase === 'cooldown' || (current?.retryAt ?? 0) > Date.now()
+      ? ('cooldown' as const)
+      : ('busy' as const)
   }
   await ctx.db.patch(row._id, { lastManual: Date.now() })
   return 'started' as const
@@ -220,7 +223,16 @@ export const list = internalQuery({
   },
 })
 export const control = internalMutation({
-  args: { id, command: v.union(cadence, v.literal('disconnect'), v.literal('sync')) },
+  args: {
+    id,
+    command: v.union(
+      cadence,
+      v.literal('disconnect'),
+      v.literal('reconcile'),
+      v.literal('verify'),
+      v.literal('sync'),
+    ),
+  },
   returns: v.boolean(),
   handler: async (ctx, { id, command }) => {
     const row = await ctx.db.get(id)
@@ -241,6 +253,11 @@ export const control = internalMutation({
       await ctx.db.delete(id)
       return true
     }
+    if (command === 'reconcile') {
+      if (row.receipt || row.verification !== 'aligned' || row.deferred !== 1 || !row.checked) return false
+      return start(ctx, row, true, true, true)
+    }
+    if (command === 'verify') return start(ctx, row, true, true)
     if (command === 'sync') return start(ctx, row, true)
     if (row.phase === 'pending' || row.phase === 'changed') return false
     await ctx.db.patch(id, {
@@ -251,10 +268,15 @@ export const control = internalMutation({
   },
 })
 export const load = internalQuery({
-  args: ticket,
-  handler: async (ctx, { id, generation }) => {
+  args: { ...ticket, verify: v.optional(v.boolean()) },
+  handler: async (ctx, { id, generation, verify }) => {
     const row = await ctx.db.get(id)
-    if (!row || row.generation !== generation || row.until <= Date.now() || row.phase !== 'checking')
+    if (
+      !row ||
+      row.generation !== generation ||
+      row.until <= Date.now() ||
+      row.phase !== (verify ? 'pending' : 'checking')
+    )
       return null
     if (!row.parent) return row
     const root = await ctx.db.get(row.parent)
@@ -263,8 +285,17 @@ export const load = internalQuery({
   },
 })
 export const checkpoint = internalMutation({
-  args: { ...ticket, grant: v.optional(v.string()), pending: v.optional(v.boolean()) },
-  handler: async (ctx, { id, generation, grant, pending }) => {
+  args: {
+    ...ticket,
+    grant: v.optional(v.string()),
+    pending: v.optional(v.boolean()),
+    receipt: v.optional(receipt),
+    progress: v.optional(
+      v.object({ anchor, snapshot, held: v.number(), deferred: v.number(), holds: v.optional(holds) }),
+    ),
+    confirmed: v.optional(anchor),
+  },
+  handler: async (ctx, { id, generation, grant, pending, receipt, progress, confirmed }) => {
     const row = await ctx.db.get(id)
     if (
       !row ||
@@ -274,10 +305,13 @@ export const checkpoint = internalMutation({
     )
       throw Error('Inactive')
     if (grant) await ctx.db.patch(row.parent ?? id, { grant })
-    if (pending) await ctx.db.patch(id, { phase: 'pending', due: never })
+    if (pending) await ctx.db.patch(id, { ...progress, phase: 'pending', due: never, receipt })
     if (pending === false)
       await ctx.db.patch(id, {
+        ...progress,
         phase: 'checking',
+        receipt: undefined,
+        anchor: confirmed ?? row.anchor,
         due: row.cadence === 'manual' ? never : nextCheck(row.cadence),
       })
   },
@@ -296,6 +330,7 @@ export const finish = internalMutation({
     requests: v.optional(pairRun.fields.requests),
     incidents: v.optional(pairRun.fields.incidents),
     snapshot: v.optional(snapshot),
+    verification: pairDetails.verification,
     changes: v.optional(changes),
     holds: v.optional(holds),
     revision: v.optional(v.number()),
@@ -306,7 +341,9 @@ export const finish = internalMutation({
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.until) return
     const phase =
-      row.phase === 'pending' && !['verified', 'cooldown', 'reconnect'].includes(data.phase)
+      row.phase === 'pending' &&
+      data.phase !== 'verified' &&
+      (trigger === 'verify' || trigger === 'reconcile' || !['cooldown', 'reconnect'].includes(data.phase))
         ? 'pending'
         : data.phase
     const paused = ['changed', 'pending', 'reconnect'].includes(phase) || row.cadence === 'manual'
@@ -315,7 +352,7 @@ export const finish = internalMutation({
     const entry = {
       at: now,
       trigger: trigger ?? ('scheduled' as const),
-      outcome: phase,
+      outcome: phase === 'pending' && (trigger === 'verify' || trigger === 'reconcile') ? data.phase : phase,
       addedApple: data.addedApple,
       addedSpotify: data.addedSpotify,
       held: data.held,
@@ -336,11 +373,13 @@ export const finish = internalMutation({
     }
     await ctx.db.patch(id, {
       ...data,
+      receipt: phase === 'pending' ? row.receipt : undefined,
+      verification: phase === 'pending' ? data.verification : undefined,
       history: [entry, ...(row.history ?? [])].slice(0, 10),
       retryAt: data.retryAt && data.retryAt > now ? data.retryAt : undefined,
       ...(phase === 'verified' && revision !== undefined
         ? {
-            matcherRevision: revision,
+            matcherRevision: trigger === 'verify' || trigger === 'reconcile' ? row.matcherRevision : revision,
             recheckAt: earlierRetry ?? (transient ? nextCheck('weekly') : undefined),
           }
         : {}),

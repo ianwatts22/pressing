@@ -1007,3 +1007,169 @@ it('persists the actual remaining holds after only Apple confirms', async () => 
     holds,
   })
 })
+
+it.each([
+  'exact',
+  'unconfirmed',
+  'wrong-id',
+  'changed-prefix',
+  'same-id-drift',
+  'wrong-code',
+  'unavailable',
+  'second-service',
+])('verifies a lost write response without resending it (%s)', async (scenario) => {
+  const { provider, run, t, id, lists } = await setup()
+  const append = provider.append.getMockImplementation()!
+  const second = scenario === 'second-service'
+  if (second) provider.append.mockImplementationOnce(append)
+  provider.append.mockImplementationOnce(async (side, items) => {
+    if (scenario !== 'unconfirmed') await append(side, items)
+    throw Error('lost response')
+  })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  const tail = lists.apple.at(-1)!
+  if (scenario === 'wrong-id') lists.apple[2] = { ...tail, id: 'wrong' }
+  if (scenario === 'wrong-code') lists.apple[2] = { ...tail, isrc: 'ZZABC9900000' }
+  if (scenario === 'unavailable') lists.apple[2] = { ...tail, available: false }
+  if (scenario === 'same-id-drift') lists.apple[0] = { ...lists.apple[0]!, title: 'New mix' }
+  if (scenario === 'changed-prefix') lists.apple.reverse()
+  expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(false)
+  expect(await t.mutation(api.control, { id, command: 'verify' })).toBe(true)
+  expect(await t.mutation(api.control, { id, command: 'verify' })).toBe(false)
+  const success = scenario === 'exact' || second
+  expect(await run()).toMatchObject({ phase: success ? 'verified' : 'pending' })
+  expect(provider.append).toHaveBeenCalledTimes(second ? 2 : 1)
+  expect(provider.plan).toHaveBeenCalledTimes(1)
+  const row = await t.run((ctx) => ctx.db.get(id))
+  expect(!!row?.receipt).toBe(!success)
+  if (success) {
+    expect(row?.anchor).toEqual(await anchorFor(lists))
+    expect(row?.history?.[0]).toMatchObject({
+      trigger: 'verify',
+      addedApple: second ? 0 : 1,
+      addedSpotify: second ? 1 : 0,
+    })
+    expect(await t.mutation(api.control, { id, command: 'verify' })).toBe(false)
+  }
+})
+it('never infers a legacy receipt from a newly generated plan', async () => {
+  const { t, id, provider, run, lists } = await setup()
+  provider.append.mockImplementationOnce(async (side, items) => {
+    lists[side].push(...items)
+    throw Error('lost response')
+  })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  await t.run(async (ctx) => {
+    const row = await ctx.db.get(id)
+    const history = row!.history!
+    history[0]!.requests.push({ provider: 'Apple Music', endpoint: 'append', count: 1 })
+    await ctx.db.patch(id, { receipt: undefined, history })
+  })
+  const tail = lists.apple[2]!
+  lists.apple[2] = { ...tail, id: 'another edition' }
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  lists.apple[2] = tail
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  expect(provider.plan).toHaveBeenCalledTimes(1)
+  expect(provider.append).toHaveBeenCalledTimes(1)
+})
+
+it('saves newly added source tracks and outstanding work before a lost response', async () => {
+  const { t, id, provider, run, lists } = await setup()
+  const empty = { apple: [], spotify: [] }
+  provider.plan.mockResolvedValueOnce({ additions: empty, held: 0, deferred: 0 })
+  await run()
+  lists.spotify.push(demo().source[5]!)
+  const current = await anchorFor(lists)
+  provider.append.mockImplementationOnce(async (side, items) => {
+    const stored = await t.run((ctx) => ctx.db.get(id))
+    expect(stored).toMatchObject({ anchor: current, phase: 'pending', deferred: 2 })
+    lists[side].push(...items)
+    throw Error('lost')
+  })
+  await t.mutation(api.control, { id, command: 'sync' })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'verified', addedApple: 1, deferred: 1 })
+  expect(provider.append).toHaveBeenCalledTimes(1)
+})
+
+it.each([false, true])(
+  'only an explicit read-only comparison can adopt an aligned legacy playlist, drift=%s',
+  async (drift) => {
+    const { t, id, provider, run, lists } = await setup()
+    const empty = { apple: [], spotify: [] }
+    provider.plan.mockResolvedValueOnce({ additions: empty, held: 0, deferred: 0 })
+    await run()
+    provider.plan.mockResolvedValueOnce({
+      additions: { apple: [lists.spotify[0]!], spotify: [] },
+      held: 0,
+      deferred: 0,
+    })
+    provider.append.mockImplementationOnce(async (side, items) => {
+      lists[side].push(...items)
+      throw Error('lost')
+    })
+    await t.mutation(api.control, { id, command: 'sync' })
+    expect(await run()).toMatchObject({ phase: 'pending' })
+    expect(await t.mutation(api.control, { id, command: 'reconcile' })).toBe(false)
+    await t.run((ctx) => ctx.db.patch(id, { receipt: undefined }))
+    expect(await t.mutation(api.control, { id, command: 'reconcile' })).toBe(false)
+    await t.mutation(api.control, { id, command: 'verify' })
+    expect(await run()).toMatchObject({ phase: 'pending' })
+    expect((await t.run((ctx) => ctx.db.get(id)))?.verification).toBe('aligned')
+    if (drift)
+      provider.read
+        .mockResolvedValueOnce(structuredClone(lists))
+        .mockResolvedValueOnce({ ...lists, spotify: [] })
+    expect(await t.mutation(api.control, { id, command: 'reconcile' })).toBe(true)
+    expect(await run()).toMatchObject({
+      phase: drift ? 'pending' : 'verified',
+      addedApple: 0,
+      addedSpotify: 0,
+    })
+    expect(provider.append).toHaveBeenCalledTimes(1)
+    expect(provider.plan).toHaveBeenCalledTimes(2)
+  },
+)
+
+it('reports verification connection failures while retaining the receipt and earlier matcher revision', async () => {
+  const { t, id, run, provider, lists } = await setup()
+  provider.append.mockImplementationOnce(async (side, items) => {
+    lists[side].push(...items)
+    throw Error()
+  })
+  await run()
+  await t.run((ctx) => ctx.db.patch(id, { matcherRevision: 0 }))
+  provider.owners.mockRejectedValueOnce(Error())
+  await t.mutation(api.control, { id, command: 'verify' })
+  await run()
+  const row = await t.run((ctx) => ctx.db.get(id))
+  expect(row?.history?.[0]?.outcome).toBe('failed')
+  expect(row?.receipt).toBeDefined()
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'verified' })
+  expect((await t.run((ctx) => ctx.db.get(id)))?.matcherRevision).toBe(0)
+})
+
+it('uses the observed Apple metadata as the prefix of a pending Spotify write', async () => {
+  const { t, id, run, provider, lists } = await setup()
+  provider.append
+    .mockImplementationOnce(async (side, items) => {
+      lists[side].push({
+        ...items[0]!,
+        title: items[0]!.title.toUpperCase(),
+        albumArtist: 'Displayed album artist',
+      })
+    })
+    .mockImplementationOnce(async (side, items) => {
+      lists[side].push(...items)
+      throw Error('lost')
+    })
+  expect(await run()).toMatchObject({ phase: 'pending', addedApple: 1 })
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'verified', addedSpotify: 1 })
+  expect(provider.append).toHaveBeenCalledTimes(2)
+})
