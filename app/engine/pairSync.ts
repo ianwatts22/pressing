@@ -354,13 +354,14 @@ export async function applyPair(
   },
 ) {
   let expected = before
+  let observed = before
   const matches = (current: Lists, wanted: Lists) =>
     (['apple', 'spotify'] as const).every((side) => {
       const tracks = current[side]
       return (
         tracks.length === wanted[side].length &&
         matchesPrefix(tracks, wanted[side]) &&
-        before[side].every(
+        observed[side].every(
           (t, i) => t.available === tracks[i]!.available && identity(t) === identity(tracks[i]!),
         )
       )
@@ -368,21 +369,22 @@ export async function applyPair(
   const verify = async (previous?: Lists) => {
     for (let i = 0; ; i++) {
       const current = await io.read()
-      if (matches(current, expected)) return
+      if (matches(current, expected)) return { apple: [...current.apple], spotify: [...current.spotify] }
       if (!previous || i >= 3 || !matches(current, previous)) throw Error('Playlist changed')
       await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** i))
     }
   }
   if (!additions.apple.length && !additions.spotify.length) return before
-  await verify()
+  observed = await verify()
   for (const side of ['apple', 'spotify'] as const) {
     const items = additions[side]
     if (!items.length) continue
     await io.append(side, items)
     const previous = expected
     expected = { ...expected, [side]: [...expected[side], ...items] }
-    await verify(previous)
-    await io.confirmed?.(side, expected)
+    observed = await verify(previous)
+    expected = observed
+    await io.confirmed?.(side, observed)
   }
   return expected
 }

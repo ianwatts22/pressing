@@ -1153,3 +1153,23 @@ it('reports verification connection failures while retaining the receipt and ear
   expect(await run()).toMatchObject({ phase: 'verified' })
   expect((await t.run((ctx) => ctx.db.get(id)))?.matcherRevision).toBe(0)
 })
+
+it('uses the observed Apple metadata as the prefix of a pending Spotify write', async () => {
+  const { t, id, run, provider, lists } = await setup()
+  provider.append
+    .mockImplementationOnce(async (side, items) => {
+      lists[side].push({
+        ...items[0]!,
+        title: items[0]!.title.toUpperCase(),
+        albumArtist: 'Displayed album artist',
+      })
+    })
+    .mockImplementationOnce(async (side, items) => {
+      lists[side].push(...items)
+      throw Error('lost')
+    })
+  expect(await run()).toMatchObject({ phase: 'pending', addedApple: 1 })
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'verified', addedSpotify: 1 })
+  expect(provider.append).toHaveBeenCalledTimes(2)
+})
