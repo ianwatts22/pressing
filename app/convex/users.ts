@@ -57,7 +57,10 @@ async function summary(ctx: QueryCtx, token: string) {
   const viewer = await account(ctx, token)
   const links = viewer?.syncs
   if (!links) return []
-  const [daily, pair] = await Promise.all([ctx.db.get(links.daily), ctx.db.get(links.pair)])
+  const [daily, pair] = await Promise.all([
+    links.daily ? ctx.db.get(links.daily) : null,
+    ctx.db.get(links.pair),
+  ])
   const rows = []
   if (daily)
     rows.push({
@@ -137,12 +140,13 @@ export const linkPersonalSyncs = internalMutation({
       throw Error('Check the sync targets')
     if (
       viewer.syncs &&
-      ((viewer.syncs.daily !== daily._id && (await ctx.db.get(viewer.syncs.daily))) ||
+      ((viewer.syncs.daily && viewer.syncs.daily !== daily._id && (await ctx.db.get(viewer.syncs.daily))) ||
         (viewer.syncs.pair !== args.pair && (await ctx.db.get(viewer.syncs.pair))))
     )
       throw Error('Different syncs already linked')
     await ctx.db.patch(viewer._id, {
       ...(viewer.syncs && viewer.syncs.pair !== args.pair ? disconnectedTools : {}),
+      invitation: undefined,
       syncs: { daily: daily._id, pair: args.pair, pairName: args.pairName.trim() },
     })
     return summary(ctx, token)

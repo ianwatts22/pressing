@@ -57,3 +57,14 @@
 .musicConnections button:hover {
   border-color: var(--accent);
 }
+.musicConnections .connectionSetup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-block: 8px 16px;
+}
+.musicConnections .choosePlaylists {
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 650;
+}

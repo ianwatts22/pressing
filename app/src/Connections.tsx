@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useAction, useQuery } from 'convex/react'
+import { useAction, useMutation, useQuery } from 'convex/react'
 import { ConvexError } from 'convex/values'
 import type { FunctionReturnType } from 'convex/server'
 import { ChevronDown, Link2 } from 'lucide-react'
@@ -13,6 +13,7 @@ import {
 } from '../engine/connections'
 import { base64url, encryptGrant, musicKit } from './personal/auth'
 import { ServiceName } from './parts'
+import { SyncPicker } from './SyncPicker'
 import './connections.css'
 
 import { pendingKey, takeCallback } from './spotifyReturn'
@@ -51,20 +52,29 @@ const errors = {
   cleanup: 'Finish or dismiss your cleanup before reconnecting Apple Music.',
   changed: 'We couldn’t confirm the original playlist and its sharing settings.',
   expired: 'This sign-in expired. Reconnect in this tab.',
-  denied: 'Reconnect isn’t available for this account.',
+  denied: 'Music access isn’t available for this account.',
   permissions: 'Spotify didn’t confirm the required playlist permissions.',
 }
 function message(error: unknown) {
   const code = error instanceof ConvexError && error.data?.code
   if (typeof code === 'string' && Object.hasOwn(errors, code)) return errors[code as keyof typeof errors]
-  return 'We couldn’t verify the connection. Try again with the original music account.'
+  return 'We couldn’t verify the connection. Check your music account and try again.'
 }
 
-export function Connections() {
-  const enabled = useQuery(api.connectionData.availability)
-  const start = useAction(api.connections.start)
-  const finish = useAction(api.connections.finish)
-  const [open, setOpen] = useState(callback !== undefined)
+type Invitation = NonNullable<FunctionReturnType<typeof api.invitations.status>>
+export function Connections({ initial }: { initial?: Invitation }) {
+  const available = useQuery(api.connectionData.availability, initial ? 'skip' : {})
+  const enabled = initial
+    ? { spotify: !initial.spotify, apple: initial.spotify && !initial.apple }
+    : available
+  const start = useAction(initial ? api.firstSync.start : api.connections.start)
+  const finish = useAction(initial ? api.firstSync.finish : api.connections.finish)
+  const directory = useAction(api.firstSync.directory)
+  const preview = useAction(api.firstSync.preview)
+  const confirm = useMutation(api.invitations.confirm)
+  const cancel = useMutation(api.invitations.cancel)
+  const [picking, setPicking] = useState(false)
+  const [open, setOpen] = useState(!!initial || callback !== undefined)
   const details = useRef<HTMLDetailsElement>(null)
   const [rejected, setRejected] = useState<Apple['player']>()
   const [apple, setApple] = useState<Apple>()
@@ -84,7 +94,7 @@ export function Connections() {
     setBusy('spotify')
     void encryptGrant(pending.spki, pending.grant)
       .then((box) => finish({ service: 'spotify', box }))
-      .then(() => setNotice('Spotify reconnected.'))
+      .then(() => setNotice(initial ? '' : 'Spotify reconnected.'))
       .catch((reason) => setError(message(reason)))
       .finally(() => setBusy(undefined))
   }, [enabled, finish])
@@ -103,7 +113,7 @@ export function Connections() {
         if (!user) throw Error()
         const box = await encryptGrant(spki, { service, user, issuedAt, revision })
         await finish({ service, box })
-        setNotice('Apple Music reconnected.')
+        setNotice(initial ? '' : 'Apple Music reconnected.')
         return
       }
       const auth = await start({ service })
@@ -111,7 +121,11 @@ export function Connections() {
       const { spki, revision, issuedAt } = auth
       const player = await musicKit(auth.developerToken)
       setApple({ spki, revision, issuedAt, player })
-      setNotice('Continue to open Apple Music. Reconnecting clears pending previews.')
+      setNotice(
+        initial
+          ? 'Continue to approve Apple Music.'
+          : 'Continue to open Apple Music. Reconnecting clears pending previews.',
+      )
     } catch (error) {
       if (service === 'apple' && apple) setRejected(apple.player)
       setError(message(error))
@@ -120,7 +134,22 @@ export function Connections() {
     }
   }
 
-  if (!enabled || location.origin !== accountOrigin || (!enabled.apple && !enabled.spotify)) return null
+  if (!enabled || (!initial && !enabled.apple && !enabled.spotify)) return null
+  if (location.origin !== accountOrigin)
+    return initial ? <a href={accountOrigin + '/account'}>Connect on Pass the Set</a> : null
+  if (initial?.apple && picking)
+    return (
+      <SyncPicker
+        directory={() => directory({})}
+        preview={preview}
+        confirm={async (ticket) => {
+          await confirm({ ticket })
+        }}
+        close={() => setPicking(false)}
+      />
+    )
+  const action = initial ? 'Connect' : 'Reconnect'
+  const services: Service[] = initial ? ['spotify', 'apple'] : ['apple', 'spotify']
   return (
     <details
       ref={details}
@@ -130,11 +159,19 @@ export function Connections() {
     >
       <summary>
         <Link2 size={17} />
-        Music connections
+        {initial ? 'Connect your music' : 'Music connections'}
         <ChevronDown size={16} />
       </summary>
-      <p>Reconnect the same accounts for two-way syncs and library scans. Your playlists stay unchanged.</p>
-      {(['apple', 'spotify'] as const).map((service) => {
+      {initial ? (
+        <p>
+          {initial.apple
+            ? 'Choose two playlists to preview. Sync starts only after you confirm.'
+            : 'Link Spotify first, then Apple Music. You’ll choose exactly which playlists to sync.'}
+        </p>
+      ) : (
+        <p>Reconnect the same accounts for two-way syncs and library scans. Your playlists stay unchanged.</p>
+      )}
+      {services.map((service) => {
         const name = service === 'apple' ? 'Apple Music' : 'Spotify'
         return (
           <div className="connectionRow" key={service}>
@@ -144,16 +181,51 @@ export function Connections() {
                 type="button"
                 onClick={() => void connect(service)}
                 disabled={!!busy}
-                aria-label={service === 'apple' && apple ? 'Continue with Apple Music' : 'Reconnect ' + name}
+                aria-label={service === 'apple' && apple ? 'Continue with Apple Music' : action + ' ' + name}
               >
-                {busy === service ? 'Connecting…' : service === 'apple' && apple ? 'Continue' : 'Reconnect'}
+                {busy === service ? 'Connecting…' : service === 'apple' && apple ? 'Continue' : action}
               </button>
             ) : (
-              <span>Reconnect unavailable</span>
+              <span>{initial ? (initial[service] ? 'Connected' : 'Up next') : 'Reconnect unavailable'}</span>
             )}
           </div>
         )
       })}
+      {initial?.spotify && (
+        <div className="connectionSetup">
+          {initial.apple && (
+            <button
+              type="button"
+              className="choosePlaylists"
+              disabled={!!busy}
+              onClick={() => setPicking(true)}
+            >
+              Choose playlists
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!!busy}
+            onClick={async () => {
+              setBusy('spotify')
+              try {
+                await cancel({})
+                setNotice('')
+                setError('')
+                setApple(undefined)
+                setRejected(undefined)
+                setPicking(false)
+              } catch (e) {
+                setError(message(e))
+              } finally {
+                setBusy(undefined)
+              }
+            }}
+          >
+            Start over
+          </button>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       {rejected && enabled.apple && (
         <button

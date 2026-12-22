@@ -157,6 +157,7 @@ function AccountTools({ open }: { open: (tool: Panel) => void }) {
 
 function Profile() {
   const enabled = useQuery(api.users.connected)
+  const invitation = useQuery(api.invitations.status, enabled === false ? {} : 'skip')
   const directory = useAction(api.pairRunner.directory)
   const preview = useAction(api.pairRunner.preview)
   const confirm = useMutation(api.users.confirm)
@@ -192,7 +193,7 @@ function Profile() {
     <MusicHome panel={active} go={enabled ? select : undefined} profile={<UserButton />}>
       {status === 'failed' ? (
         <Retry />
-      ) : status === 'pending' || enabled === undefined ? (
+      ) : status === 'pending' || enabled === undefined || (!enabled && invitation === undefined) ? (
         <Pending />
       ) : active === 'sync' ? (
         <SyncPicker
@@ -212,7 +213,8 @@ function Profile() {
         <Cleanup />
       ) : (
         <>
-          {!enabled && (
+          {!enabled && invitation && <Connections initial={invitation} />}
+          {!enabled && !invitation && (
             <p className="accessNote">
               Music connections are in private beta. While your account is unlinked, you can try the demo or
               share a DJ tracklist.

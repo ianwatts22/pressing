@@ -153,6 +153,12 @@ Clerk handles sign-up, sign-in and account management. Convex stores only the ve
 3. Set `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_CONVEX_URL` for the same environment. Production Vercel builds also require `VITE_ACCOUNT_ORIGIN`, the canonical HTTPS app origin without a trailing slash. A build without a public key omits the account page and links. Never add a Clerk secret to the client.
 4. On the verified app domain, open `/account`, sign up, reload, sign out and sign back in. Confirm a single Convex user row for this identity. The studio remains available without signing in.
 
+### Invite-only first connection
+
+Use the production Spotify callback and the same public client ID as the app. After the friend signs in at `/account` and has Spotify app access, the operator can run internal `invitations:allow` with the exact Clerk `subject` and public Spotify `client` ID. No email lookup or linking to another user's account. Only invite approved testers. To withdraw an outstanding invitation use `invitations:revoke` with that subject. This does not disable an already confirmed sync.
+
+Invitations last seven days. The friend connects Spotify and Apple Music and chooses two playlists they own. The encrypted setup session expires after 20 minutes and the preview after 10 minutes at most. Starting over discards setup credentials. Confirming creates a separate managed daily pair and enables connected tools using that person's grants. A fresh check must still pass before any additions.
+
 ### Vercel-hosted Clerk domain
 
 For a production origin ending in `.vercel.app`, configure Clerk’s proxy URL as the exact app origin followed by `/__clerk`. Set `CLERK_SECRET_KEY` as a sensitive production variable on Vercel only. The server function forwards same-host requests with Clerk's SDK. Leave the secret out of all Vite variables and preview builds.
