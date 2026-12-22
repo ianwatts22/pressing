@@ -330,7 +330,8 @@ export async function spotifyMatches(
   const isrc = code(source)
   let incomplete = false
   async function lookup(q: string) {
-    const cached = searches.get(q)
+    const key = recordingOnly === 'complete' ? 'complete:' + q : q
+    const cached = searches.get(key)
     if (cached) return cached
     const found: Track[] = []
     const params = new URLSearchParams({ q, type: 'track', limit: '10' })
@@ -357,20 +358,31 @@ export async function spotifyMatches(
         (!track ||
           !/^[a-zA-Z0-9]{22}$/.test(track.id) ||
           found.some((t) => t.id === track.id) ||
-          (q.startsWith('isrc:') && code(track) !== isrc) ||
-          (code(track) === isrc &&
-            (track.explicit === null || !track.seconds || !track.album || !track.albumArtist)))
+          (q.startsWith('isrc:') && code(track) !== isrc))
       ) {
         incomplete = true
         return []
       }
       if (track) found.push(track)
     }
-    searches.set(q, found)
+    searches.set(key, found)
     return found
   }
   async function search(q: string) {
-    for (const track of await lookup(q)) {
+    const results = await lookup(q)
+    // A cached title search can serve multiple recordings. Validate each against this source.
+    if (
+      recordingOnly === 'complete' &&
+      results.some(
+        (track) =>
+          code(track) === isrc &&
+          (track.explicit === null || !track.seconds || !track.album || !track.albumArtist),
+      )
+    ) {
+      incomplete = true
+      return
+    }
+    for (const track of results) {
       if (candidates.has(track.id)) continue
       if (
         !track.available &&
@@ -389,6 +401,7 @@ export async function spotifyMatches(
     const sameRecording = () => [...candidates.values()].filter((t) => isrc && code(t) === isrc)
     if (isrc && !sameRecording().length && title && artist)
       await search('track:' + title + ' artist:' + artist)
+    if (incomplete) return []
     if (alternatives) {
       const ep = /\s[-–—]\sEP$/i
       if (ep.test(source.album) && /\bremix$/.test(title) && sameRecording().length) {

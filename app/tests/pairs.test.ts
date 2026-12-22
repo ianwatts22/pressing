@@ -977,3 +977,33 @@ it('shares an Apple rate limit from a pair run with all account reads', async ()
   vi.advanceTimersByTime(123457)
   await expect(viewer.mutation(internal.users.beginRead, { scan: true })).resolves.toMatchObject({ id })
 })
+
+it('persists the actual remaining holds after only Apple confirms', async () => {
+  const { provider, run, t, id, lists } = await setup()
+  const extra = demo().source[4]!
+  lists.spotify.push(extra)
+  await t.run(async (ctx) => ctx.db.patch(id, { anchor: await anchorFor(lists) }))
+  const holds = [{ side: 'apple', reason: 'Duration differs', count: 1 }]
+  const plan = {
+    additions: { apple: [lists.spotify[0]!], spotify: [lists.apple[1]!] },
+    held: 1,
+    deferred: 0,
+    holds,
+  }
+  provider.plan.mockResolvedValueOnce(plan)
+  provider.append
+    .mockImplementationOnce(async (side, items) => {
+      lists[side].push(...items)
+    })
+    .mockRejectedValueOnce(new WriteDeclined(429))
+  await run()
+  const row = await t.run((ctx) => ctx.db.get(id))
+  expect(row).toMatchObject({
+    phase: 'cooldown',
+    addedApple: 1,
+    addedSpotify: 0,
+    held: 1,
+    deferred: 1,
+    holds,
+  })
+})

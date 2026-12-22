@@ -195,3 +195,10 @@ it('removes newly blocked title collisions from the cursor before resuming', asy
   )
   expect(second.additions.spotify).toEqual([apple[2]])
 })
+
+it('does not resolve a missing rating with an unrelated album in either direction', () => {
+  const a = track(1, { album: 'Sunrise', explicit: null })
+  const b = { ...a, id: 'different', album: 'Unrelated', explicit: false }
+  expect(verifiedCandidate(a, [b])).toBeUndefined()
+  expect(verifiedCandidate(b, [a])).toBeUndefined()
+})

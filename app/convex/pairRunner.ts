@@ -171,18 +171,23 @@ export const run = internalAction({
         lists,
         unchanged && row.matcherRevision === matcherRevision ? (row.cursor ?? 0) : 0,
       )
+      const summarize = (current: Parameters<typeof summarizePairHolds>[0], outstanding: number) => {
+        const summary = summarizePairHolds(current, { ...plan, deferred: plan.deferred + outstanding })
+        result.held = summary.held
+        result.deferred = summary.deferred
+        details.holds = summary.holds
+      }
+      summarize(lists, plan.additions.apple.length + plan.additions.spotify.length)
       const after = await applyPair(lists, plan.additions, {
         read: provider.read,
         confirmed: async (side, current) => {
           awaitingConfirmation = false
           result.anchor = await anchorFor(current)
           details.snapshot = await pairSnapshot(current)
-          details.holds = []
           if (side === 'apple') result.addedApple = plan.additions.apple.length
           else result.addedSpotify = plan.additions.spotify.length
           result.cursor = 0
-          result.deferred =
-            plan.deferred + (plan.backlog ?? 0) + (side === 'apple' ? plan.additions.spotify.length : 0)
+          summarize(current, side === 'apple' ? plan.additions.spotify.length : 0)
           await ctx.runMutation(internal.pairs.checkpoint, { ...ticket, pending: false })
         },
         append: async (side, items) => {
@@ -192,12 +197,8 @@ export const run = internalAction({
           await provider.append(side, items)
         },
       })
-      const summary = summarizePairHolds(after, plan)
       if (plan.retryAt) details.retryAt = plan.retryAt
-      result.deferred = summary.deferred
       result.cursor = plan.cursor ?? 0
-      result.held = summary.held
-      details.holds = summary.holds
       details.snapshot ??= await pairSnapshot(after)
       result.anchor = await anchorFor(after)
       result.addedApple = plan.additions.apple.length

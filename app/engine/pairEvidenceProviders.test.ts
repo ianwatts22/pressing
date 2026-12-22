@@ -131,3 +131,24 @@ it('shares Spotify append cooldowns with search and distinguishes provider quota
     })
   }
 })
+
+it('validates a cached title hit under each source code even when the earlier lookup used a different code', async () => {
+  const other = { ...apple, id: '1235', isrc: 'ZZTST2600002', explicit: false }
+  const rated = { ...apple, explicit: false }
+  for (const input of [
+    [other, rated],
+    [rated, other],
+  ]) {
+    const { provider } = start()
+    const request = vi.fn(async (input: string | URL) => {
+      const query = new URL(input).searchParams.get('q')!
+      const items = query.startsWith('isrc:') ? [] : [{ ...song, explicit: undefined }]
+      return Response.json({ tracks: { items, total: items.length, next: null } })
+    })
+    vi.stubGlobal('fetch', request)
+    const plan = await provider.plan({ apple: input, spotify: [] })
+    expect(plan.additions.spotify).toEqual([])
+    expect(plan.held).toBe(2)
+    expect(request).toHaveBeenCalledTimes(3)
+  }
+})

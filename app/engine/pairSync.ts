@@ -143,7 +143,9 @@ function decide(source: Track, picks: Track[]): Decision {
 
   // Apple omits ratings on many ordinary releases. Compare an unrated candidate only
   // against a non-explicit source on the same album and return the original metadata.
-  const releases = timed.filter((t) => t.explicit !== null || (album(t) && album(t) === album(source)))
+  const releases = timed.filter(
+    (t) => (source.explicit !== null && t.explicit !== null) || (album(t) && album(t) === album(source)),
+  )
   if (!releases.length) return { reason: 'Rating conflict' }
   const viable = releases.filter(
     (t) =>

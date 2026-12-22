@@ -82,6 +82,7 @@ export function Connections() {
   const finish = useAction(api.connections.finish)
   const [open, setOpen] = useState(callback !== undefined)
   const details = useRef<HTMLDetailsElement>(null)
+  const [rejected, setRejected] = useState<Apple['player']>()
   const [apple, setApple] = useState<Apple>()
   const [busy, setBusy] = useState<Service>()
   const [notice, setNotice] = useState('')
@@ -109,6 +110,7 @@ export function Connections() {
     setBusy(service)
     setError('')
     setNotice('')
+    setRejected(undefined)
     setApple(undefined)
     try {
       if (service === 'apple' && apple) {
@@ -127,6 +129,7 @@ export function Connections() {
       setApple({ spki, revision, issuedAt, player })
       setNotice('Continue to open Apple Music. Reconnecting clears pending previews.')
     } catch (error) {
+      if (service === 'apple' && apple) setRejected(apple.player)
       setError(message(error))
     } finally {
       setBusy(undefined)
@@ -168,6 +171,26 @@ export function Connections() {
         )
       })}
       {error && <p role="alert">{error}</p>}
+      {rejected && enabled.apple && (
+        <button
+          disabled={!!busy}
+          onClick={async () => {
+            setBusy('apple')
+            try {
+              await rejected.unauthorize()
+              setError('')
+              setNotice('Reconnect Apple Music with your original account.')
+              setRejected(undefined)
+            } catch {
+              setError('Couldn’t sign out of Apple Music. Try again in a new browser session.')
+            } finally {
+              setBusy(undefined)
+            }
+          }}
+        >
+          Sign out of Apple Music in this browser
+        </button>
+      )}
       {notice && <p role="status">{notice}</p>}
     </details>
   )
