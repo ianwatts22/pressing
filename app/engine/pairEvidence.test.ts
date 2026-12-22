@@ -220,7 +220,7 @@ it('separates covered repeats from same-code conflicts and alternate codes witho
     apple: [a, b, x],
     spotify: [
       a,
-      { ...a, id: 'repeat', seconds: 211 },
+      { ...a, id: 'repeat', seconds: 210 },
       { ...b, title: 'Song 2 (Dub)' },
       { ...x, isrc: track(4).isrc },
     ],
@@ -247,4 +247,16 @@ it('guards the existing match count against wrong credits, versions and ratings'
     expect(pairDiff({ apple: [a], spotify: [{ ...a, ...fields }] }).shared).toBe(0)
   }
   expect(pairDiff({ apple: [{ ...a, explicit: null }], spotify: [{ ...a, explicit: true }] }).shared).toBe(0)
+})
+
+it('does not chain duration tolerances or ignore live versions named on albums', () => {
+  const a = track(1)
+  const s = track(1, { seconds: 213 })
+  expect(pairCoverage({ apple: [a], spotify: [s, { ...s, seconds: 214 }] })).toMatchObject({
+    shared: 1,
+    spotifyRepeats: 0,
+  })
+  const live = track(1, { album: 'Signal (Live)' })
+  expect(pairDiff({ apple: [a], spotify: [live] }).shared).toBe(0)
+  expect(pairCoverage({ apple: [a], spotify: [a, live] }).spotifyRepeats).toBe(0)
 })

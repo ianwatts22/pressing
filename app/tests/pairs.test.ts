@@ -1290,3 +1290,28 @@ it('refreshes coverage when metadata changes under stable IDs without an additio
   expect(provider.plan).toHaveBeenCalledTimes(1)
   expect(provider.append).toHaveBeenCalledTimes(2)
 })
+
+it('drops catalog decisions when the eligible track changes behind stable playlist IDs', async () => {
+  const { t, id, provider, run, lists } = await setup()
+  const old = lists.apple[1]!
+  lists.apple[0] = { ...lists.apple[0]!, isrc: '' }
+  const held = {
+    additions: { apple: [], spotify: [] },
+    held: 2,
+    deferred: 0,
+    holds: [{ side: 'spotify', reason: 'Credits differ', count: 1 }],
+  }
+  provider.plan.mockResolvedValue(held)
+  await run()
+  expect((await t.run((ctx) => ctx.db.get(id)))!.holds?.some((h) => h.reason === 'Credits differ')).toBe(true)
+  lists.apple[1] = { ...old, isrc: '' }
+  lists.apple[0] = { ...lists.apple[0]!, title: 'Fresh', isrc: 'USABC1234567' }
+  vi.advanceTimersByTime(86400000)
+  await t.mutation(api.tick, {})
+  await run()
+  const row = await t.run((ctx) => ctx.db.get(id))
+  expect(row?.holds).toContainEqual({ side: 'spotify', reason: 'Needs recheck', count: 1 })
+  expect(row?.holds?.some((h) => h.reason === 'Credits differ')).toBe(false)
+  expect(row?.recheckAt).toBeGreaterThan(Date.now())
+  expect(provider.plan).toHaveBeenCalledTimes(1)
+})

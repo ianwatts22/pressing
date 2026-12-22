@@ -22,7 +22,7 @@ export const receipt = v.object({
 })
 export const holds = v.array(v.object({ side, reason: v.string(), count: v.number() }))
 const digest = v.object({ ordered: v.string(), multiset: v.string() })
-export const snapshot = v.object({ apple: digest, spotify: digest })
+export const snapshot = v.object({ apple: digest, spotify: digest, evidence: v.optional(v.string()) })
 export const changes = v.array(
   v.object({
     side,

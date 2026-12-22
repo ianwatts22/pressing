@@ -35,3 +35,11 @@ it('only marks lookup-eligible instances as seen and distinguishes missing ratin
   expect(report.apple.remaining).toEqual({ incomplete: 1, lookup: 1, repeat: 1, 'sameCode-ratingMissing': 1 })
   expect(report.spotify.remaining).toEqual({ 'sameCode-ratingMissing': 1 })
 })
+
+it('surfaces missing Apple ratings opposite explicit recordings', () => {
+  const a = demo().source[0]!
+  expect(
+    pairDiagnostics({ apple: [{ ...a, explicit: null }], spotify: [{ ...a, explicit: true }] }).apple
+      .remaining,
+  ).toEqual({ 'sameCode-ratingMissing': 1 })
+})

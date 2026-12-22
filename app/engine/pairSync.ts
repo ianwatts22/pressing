@@ -47,8 +47,8 @@ function sameEntry(a: Track, b: Track) {
     a.available &&
     b.available &&
     !!a.seconds &&
-    !!b.seconds &&
-    Math.abs(a.seconds - b.seconds) <= 1 &&
+    a.seconds === b.seconds &&
+    sameVersion(a, b) &&
     a.explicit === b.explicit &&
     !!words(a.title) &&
     words(a.title) === words(b.title) &&
@@ -143,6 +143,7 @@ export function pairPositions({ apple, spotify }: Lists) {
   return matchedPositions(apple, spotify, (a, b) => {
     if (!complete(a) || !complete(b) || (a.explicit === null && b.explicit === true)) return false
     if (
+      sameVersion(a, b) &&
       words(a.artist) === words(b.artist) &&
       words(a.title) === words(b.title) &&
       words(a.version) === words(b.version)

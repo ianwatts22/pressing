@@ -60,7 +60,7 @@ export function pairDiagnostics({ apple, spotify }: Lists) {
       const mismatch =
         !s.available || !t.available
           ? 'unavailable'
-          : a.explicit !== null && sp.explicit === null
+          : (a.explicit !== null && sp.explicit === null) || (a.explicit === null && sp.explicit === true)
             ? 'ratingMissing'
             : !complete(t) || !complete(s)
               ? 'incomplete'

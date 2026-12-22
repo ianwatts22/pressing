@@ -4,7 +4,7 @@ import type { Track } from './types'
 import { anchorFor, verifiedCandidate, pairDiff } from './pairSync'
 
 type Lists = { apple: Track[]; spotify: Track[] }
-type Snapshot = Awaited<ReturnType<typeof pairSnapshot>>
+type Snapshot = Pick<Awaited<ReturnType<typeof pairSnapshot>>, 'apple' | 'spotify'>
 
 // A pair of digests distinguishes order changes from changes in membership, including repeats.
 async function digest(tracks: Track[]) {
@@ -13,8 +13,23 @@ async function digest(tracks: Track[]) {
   return { ordered: await hash(tracks), multiset: await hash(sorted) }
 }
 
+// Compare aggregate matching inputs separately from playlist order. A catalog
+// correction can make a previously blocked row eligible without changing IDs.
+export async function matchingInputs(lists: Lists) {
+  const keys = (tracks: Track[]) =>
+    tracks.map((t) => ({
+      ...t,
+      id: JSON.stringify([identity(t), t.available, t.isSingle, t.releaseSlot, t.barcode, t.barcodeSlot]),
+    }))
+  return (await anchorFor({ apple: keys(lists.apple), spotify: keys(lists.spotify) })).digest
+}
+
 export async function pairSnapshot(lists: Lists) {
-  return { apple: await digest(lists.apple), spotify: await digest(lists.spotify) }
+  return {
+    apple: await digest(lists.apple),
+    spotify: await digest(lists.spotify),
+    evidence: await matchingInputs(lists),
+  }
 }
 
 export async function describeChanges(

@@ -4,6 +4,7 @@ import { matcherRevision, trigger } from './pairData'
 import { monitorSync, beginRequest } from '../engine/syncDiagnostics'
 import {
   prefixIdentity,
+  matchingInputs,
   inspectUnconfirmed,
   appendReceipt,
   describeChanges,
@@ -234,18 +235,22 @@ export const run = internalAction({
         details.changes = await describeChanges(previous, row.snapshot, lists)
         return 'changed'
       }
+      const stable = unchanged && row.snapshot?.evidence === (await matchingInputs(lists))
       if (incremental && unchanged) {
-        const summary = summarizePairHolds(lists, { holds: row.holds, deferred: row.deferred })
+        const summary = summarizePairHolds(lists, {
+          holds: stable ? row.holds : undefined,
+          deferred: row.deferred,
+        })
         result.held = summary.held
         result.deferred = summary.deferred
         details.holds = summary.holds
         details.coverage = pairCoverage(lists)
-        if (!row.snapshot) details.snapshot = await pairSnapshot(lists)
+        if (!stable) details.snapshot = await pairSnapshot(lists)
         return 'unchanged'
       }
       const plan = await provider.plan(
         lists,
-        unchanged && row.matcherRevision === matcherRevision ? (row.cursor ?? 0) : 0,
+        stable && row.matcherRevision === matcherRevision ? (row.cursor ?? 0) : 0,
       )
       const initial = summarizePairHolds(lists, {
         ...plan,
