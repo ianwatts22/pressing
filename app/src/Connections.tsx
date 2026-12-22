@@ -125,7 +125,7 @@ export function Connections() {
       const { spki, revision, issuedAt } = auth
       const player = await musicKit(auth.developerToken)
       setApple({ spki, revision, issuedAt, player })
-      setNotice('Continue in the Apple Music window. Reconnecting clears pending previews.')
+      setNotice('Continue to open Apple Music. Reconnecting clears pending previews.')
     } catch (error) {
       setError(message(error))
     } finally {

@@ -1,0 +1,48 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, expect, it, vi } from 'vitest'
+import { accountOrigin } from '../engine/connections'
+
+const enabled = vi.hoisted(() => vi.fn())
+vi.mock('convex/react', () => ({ useQuery: enabled, useAction: () => vi.fn() }))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.resetModules()
+  enabled.mockReset()
+})
+
+it('shows an action only for configured providers, in the authorized account on its canonical origin', async () => {
+  const { Connections } = await import('../src/Connections')
+  const render = () => renderToStaticMarkup(createElement(Connections))
+  enabled.mockReturnValue({ apple: true, spotify: false })
+  vi.stubGlobal('location', { origin: 'https://preview.test' })
+  expect(render()).toBe('')
+  vi.stubGlobal('location', { origin: accountOrigin })
+  expect(render()).toContain('Reconnect Apple Music')
+  expect(render()).not.toContain('Reconnect Spotify')
+  enabled.mockReturnValue({ apple: true, spotify: true })
+  expect(render()).toContain('Reconnect Spotify')
+  enabled.mockReturnValue(null)
+  expect(render()).toBe('')
+})
+
+it('scrubs the callback and consumes tab state before rendering any account UI', async () => {
+  const replaceState = vi.fn()
+  const removeItem = vi.fn()
+  vi.stubGlobal('window', {})
+  vi.stubGlobal('history', { replaceState, state: null })
+  vi.stubGlobal('location', {
+    origin: accountOrigin,
+    pathname: '/account',
+    search: '?tool=connect&code=private&state=unknown',
+  })
+  vi.stubGlobal('sessionStorage', { getItem: () => null, removeItem })
+  const { Connections } = await import('../src/Connections')
+  expect(replaceState).toHaveBeenCalledWith(null, '', '/account')
+  expect(removeItem).toHaveBeenCalledTimes(1)
+  enabled.mockReturnValue({ apple: true, spotify: true })
+  const html = renderToStaticMarkup(createElement(Connections))
+  expect(html).toContain('open=""')
+  expect(html).not.toContain('private')
+})

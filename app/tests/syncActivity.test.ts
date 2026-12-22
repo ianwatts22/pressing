@@ -3,7 +3,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { ActivityDetails } from '../src/SyncActivity'
 
-const base = { name: 'Dinner', checked: 0, state: 'verified', cadence: 'daily', held: 2, twoWay: true }
+const base = {
+  name: 'Dinner',
+  checkingUntil: undefined,
+  checked: 0,
+  state: 'verified',
+  cadence: 'daily',
+  held: 2,
+  twoWay: true,
+}
 it('labels the destination for each hold and distinguishes a retry from an addition', () => {
   const html = renderToStaticMarkup(
     createElement(ActivityDetails, {
