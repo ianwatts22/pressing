@@ -290,10 +290,16 @@ export const run = internalAction({
         if (!stable) details.snapshot = await pairSnapshot(lists)
         return 'unchanged'
       }
-      const plan = await provider.plan(
-        lists,
-        stable && row.matcherRevision === matcherRevision ? (row.cursor ?? 0) : 0,
-      )
+      const current = stable && row.matcherRevision === matcherRevision
+      const plan =
+        trigger === 'retry' &&
+        current &&
+        !row.deferred &&
+        !row.cursor &&
+        row.holds?.length &&
+        row.snapshot?.catalog
+          ? await provider.plan(lists, 0, { holds: row.holds, catalog: row.snapshot?.catalog })
+          : await provider.plan(lists, current ? (row.cursor ?? 0) : 0)
       const initial = summarizePairHolds(lists, {
         ...plan,
         deferred: plan.deferred + plan.additions.apple.length + plan.additions.spotify.length,
@@ -351,6 +357,18 @@ export const run = internalAction({
       if (plan.retryAt) details.retryAt = plan.retryAt
       result.cursor = plan.cursor ?? 0
       details.snapshot ??= await pairSnapshot(after)
+      if (plan.catalog && (plan.catalog.apple.length || plan.catalog.spotify.length)) {
+        const noWrites = !plan.additions.apple.length && !plan.additions.spotify.length
+        if (
+          noWrites ||
+          details.snapshot.evidence ===
+            (await matchingInputs({
+              apple: [...lists.apple, ...plan.additions.apple],
+              spotify: [...lists.spotify, ...plan.additions.spotify],
+            }))
+        )
+          details.snapshot.catalog = plan.catalog
+      }
       details.coverage = pairCoverage(after)
       result.anchor = await anchorFor(after)
       result.addedApple = plan.additions.apple.length
@@ -940,7 +958,7 @@ export const heldTracks = action({
       const lists = await provider.read()
       if ((await anchorFor(lists)).digest !== row.digest || (await matchingInputs(lists)) !== row.evidence)
         throw new ConvexError({ code: 'changed' })
-      const report = holdExamples(lists, row.holds)
+      const report = holdExamples(lists, row.holds, row.catalog)
       if (!report || report.total !== row.held) throw new ConvexError({ code: 'changed' })
       return report
     }),

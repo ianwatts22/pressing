@@ -1,3 +1,4 @@
+import { retryable } from '../engine/holdReasons'
 import { changes, holds, matcherRevision, pairRun, pairDetails, receipt, snapshot, trigger } from './pairData'
 import { disconnectedTools } from './maintenanceData'
 import { ConvexError, v } from 'convex/values'
@@ -416,9 +417,7 @@ export const finish = internalMutation({
       requests: requests ?? [],
       incidents: incidents ?? [],
     }
-    const transient = data.holds?.some((h) =>
-      ['No complete catalog result', 'Needs recheck'].includes(h.reason),
-    )
+    const transient = data.holds?.some((h) => retryable(h.reason))
     const earlierRetry = data.holds?.some((h) => h.reason === 'Previously reviewed')
       ? row.recheckAt
       : undefined

@@ -17,7 +17,7 @@ import type { Track } from './types'
 export type Lists = { apple: Track[]; spotify: Track[] }
 export type Side = keyof Lists
 
-import { localReasons } from './holdReasons'
+import { localReasons, local, retryable, type CatalogReasons, type Hold } from './holdReasons'
 export const pairHoldReasons = [
   ...localReasons,
   'Previously reviewed',
@@ -382,9 +382,36 @@ export function summarizePairHolds(
   return { held: holds.reduce((n, h) => n + h.count, 0), holds, deferred }
 }
 
-export async function planPair(lists: Lists, lookup: Lookup, limit = pairBatchSize, skip = 0) {
+// A previous result may only skip a search. It never authorizes an addition.
+// Reuse is scoped to identical matching inputs and a single matcher revision.
+export function priorReasons(side: Side, size: number, holds: Hold[], catalog?: CatalogReasons) {
+  const counts = new Map<string, number>()
+  for (const h of holds) {
+    if (h.side !== side || local(h.reason)) continue
+    if (!pairHoldReasons.some((r) => r === h.reason) || h.reason === 'Previously reviewed') return
+    counts.set(h.reason, (counts.get(h.reason) ?? 0) + h.count)
+  }
+  if (!size || size > 512 || [...counts.values()].reduce((n, c) => n + c, 0) !== size) return
+  const ordered = catalog?.[side]
+  if (!ordered || ordered.length !== size) return
+  for (const reason of ordered) {
+    const n = counts.get(reason)
+    if (!n) return
+    counts.set(reason, n - 1)
+  }
+  return ordered as PairHoldReason[]
+}
+export type RetryContext = { holds: Hold[]; catalog?: CatalogReasons }
+export async function planPair(
+  lists: Lists,
+  lookup: Lookup,
+  limit = pairBatchSize,
+  skip = 0,
+  retry?: RetryContext,
+) {
   if (!Number.isSafeInteger(limit) || limit < 0 || !Number.isSafeInteger(skip) || skip < 0)
     throw new RangeError('Invalid pair batch bounds')
+  if (skip) retry = undefined
   const diff = pairDiff(lists)
   const additions: Lists = { apple: [], spotify: [] }
   const results = new Map<Track, PairHoldReason | 'deferred' | 'backlog'>()
@@ -394,7 +421,13 @@ export async function planPair(lists: Lists, lookup: Lookup, limit = pairBatchSi
     const { eligible } = side === 'apple' ? diff.toApple : diff.toSpotify
     const used = new Set(lists[side].map((t) => t.id))
     const titles = new Set(lists[side].map(titleKey))
-    for (const t of eligible) {
+    const prior = retry && priorReasons(side, eligible.length, retry.holds, retry.catalog)
+    for (const [i, t] of eligible.entries()) {
+      const known = prior?.[i]
+      if (known && !retryable(known)) {
+        results.set(t, known)
+        continue
+      }
       if (skip-- > 0) {
         results.set(t, 'Previously reviewed')
         continue
@@ -435,6 +468,7 @@ export async function planPair(lists: Lists, lookup: Lookup, limit = pairBatchSi
           spotify: [...lists.spotify, ...additions.spotify],
         })
       : diff
+  const catalog: CatalogReasons = { apple: [], spotify: [] }
   const holds = intrinsicHolds(next)
   let deferred = 0,
     backlog = 0,
@@ -448,7 +482,8 @@ export async function planPair(lists: Lists, lookup: Lookup, limit = pairBatchSi
       else if (outcome === 'backlog') backlog++
       else {
         counts.set(outcome, (counts.get(outcome) ?? 0) + 1)
-        cursor++
+        catalog[side].push(outcome)
+        if (!deferred && !backlog) cursor++
       }
     }
     for (const [reason, count] of counts) holds.push({ side, reason, count })
@@ -462,6 +497,13 @@ export async function planPair(lists: Lists, lookup: Lookup, limit = pairBatchSi
     held: holds.reduce((n, h) => n + h.count, 0),
     deferred,
     backlog,
+    catalog:
+      !deferred &&
+      !backlog &&
+      catalog.apple.length + catalog.spotify.length <= 512 &&
+      [...catalog.apple, ...catalog.spotify].every((r) => r !== 'Previously reviewed' && !local(r))
+        ? catalog
+        : undefined,
     cursor: deferred || backlog ? cursor : 0,
     retryAt,
     shared: diff.shared,

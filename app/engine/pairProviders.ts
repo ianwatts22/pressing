@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { appleCandidates, appleTracks, createReadSession, spotifyTracks } from './readers'
 import { spotifyMatches } from './spotifySync'
-import { pairBatchSize, WriteDeclined, planPair, type Lists, type Side } from './pairSync'
+import { pairBatchSize, WriteDeclined, planPair, type RetryContext, type Lists, type Side } from './pairSync'
 import { retryDelay } from './operations'
 import { pauseSearch } from './searchGate'
 import { beginRequest, quotaExceeded } from './syncDiagnostics'
@@ -110,7 +110,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
     if (apple.skipped || spotify.skipped || apple.degradedCatalog) throw Error('Incomplete playlist')
     return { apple: apple.tracks, spotify: spotify.tracks }
   }
-  async function plan(lists: Lists, skip = 0) {
+  async function plan(lists: Lists, skip = 0, retry?: RetryContext) {
     const session = createReadSession(signal)
     const searches = new Map<string, Track[]>()
     return planPair(
@@ -122,6 +122,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
       },
       pairBatchSize,
       skip,
+      retry,
     )
   }
   async function append(side: Side, items: Track[]) {
