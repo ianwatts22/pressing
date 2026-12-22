@@ -241,6 +241,7 @@ export const reserveReport = internalMutation({
     return {
       digest: pair.anchor.digest,
       evidence: pair.snapshot.evidence,
+      catalog: pair.snapshot.catalog,
       holds: pair.holds,
       held: pair.held,
       grant: pair.grant,

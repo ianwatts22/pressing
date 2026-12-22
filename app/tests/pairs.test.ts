@@ -1567,3 +1567,33 @@ it.each(['snapshot', 'details', 'owner', 'checked', 'queue'])(
     expect(provider.append).not.toHaveBeenCalled()
   },
 )
+
+it('passes only stable current-revision decisions into a weekly retry, never explicit checks', async () => {
+  const { t, id, lists, run, provider } = await setup()
+  const plan = await planPair(lists, async (side) =>
+    side === 'apple' ? [] : [{ ...lists.apple[1]!, explicit: true }],
+  )
+  provider.plan.mockResolvedValue(plan)
+  await run()
+  const read = () => t.run((ctx) => ctx.db.get(id))
+  expect((await read())?.snapshot?.catalog).toEqual({
+    apple: ['No complete catalog result'],
+    spotify: ['Rating conflict'],
+  })
+  vi.advanceTimersByTime(86400000)
+  await t.mutation(api.tick, {})
+  await run()
+  expect(provider.plan).toHaveBeenCalledTimes(1)
+  vi.advanceTimersByTime(7 * 86400000)
+  await t.mutation(api.tick, {})
+  await run()
+  expect(provider.plan).toHaveBeenLastCalledWith(lists, 0, { holds: plan.holds, catalog: plan.catalog })
+  expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(true)
+  await run()
+  expect(provider.plan).toHaveBeenLastCalledWith(lists, 0)
+  lists.apple[1]!.title += ' (remix)'
+  vi.advanceTimersByTime(7 * 86400000)
+  await t.mutation(api.tick, {})
+  await run()
+  expect(provider.plan).toHaveBeenLastCalledWith(lists, 0)
+})

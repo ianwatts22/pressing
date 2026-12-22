@@ -29,3 +29,7 @@ export function holdSummary(holds: Hold[]) {
   for (const h of holds) summary[group(h.reason)] += h.count
   return summary
 }
+
+export type CatalogReasons = Record<Side, string[]>
+export const retryable = (reason: string) =>
+  reason === 'No complete catalog result' || reason === 'Needs recheck'

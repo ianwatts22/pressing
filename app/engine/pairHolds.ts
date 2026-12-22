@@ -1,9 +1,9 @@
-import { pairDiff, type Lists, type Side } from './pairSync'
-import { localReasons, group, type Hold, local } from './holdReasons'
+import { pairDiff, priorReasons, type Lists, type Side } from './pairSync'
+import { localReasons, group, type Hold, type CatalogReasons, local } from './holdReasons'
 import type { Track } from './types'
 // Rebuild the list from a fresh matching snapshot. Never persist track data or
 // infer which individual candidate caused a catalog result from aggregate counts.
-export function holdExamples(lists: Lists, holds: Hold[]) {
+export function holdExamples(lists: Lists, holds: Hold[], ordered?: CatalogReasons) {
   const rows: {
     from: Side
     position: number
@@ -35,10 +35,11 @@ export function holdExamples(lists: Lists, holds: Hold[]) {
       )
     )
       return null
-    const reason = 'Catalog review'
+    const prior = priorReasons(target, eligible.length, holds, ordered)
+    let index = 0
     const items = new Set(eligible)
     lists[from].forEach((t, i) => {
-      if (items.delete(t)) add(target, t, i + 1, reason)
+      if (items.delete(t)) add(target, t, i + 1, prior?.[index++] ?? 'Catalog review')
     })
   }
   const priority = { catalog: 0, incomplete: 1, overlap: 2 }
