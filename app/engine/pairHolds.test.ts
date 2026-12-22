@@ -43,3 +43,12 @@ it('caps the response without exposing provider ids or empty extra rows', async 
   expect(report?.rows[0]?.title).toHaveLength(180)
   expect(report?.rows[0]).not.toHaveProperty('id')
 })
+
+it('never infers a per-track reason from truncated counts or returns partial emoji', () => {
+  const title = 'x'.repeat(179) + '🌍'
+  const artist = 'y'.repeat(119) + '🎵'
+  const lists = { apple: [{ ...demo().source[0]!, title, artist, album: artist }], spotify: [] }
+  expect(
+    holdExamples(lists, [{ side: 'spotify', count: 1, reason: 'Rating conflict' }])?.rows[0],
+  ).toMatchObject({ title, artist, album: artist, reason: 'Catalog review' })
+})

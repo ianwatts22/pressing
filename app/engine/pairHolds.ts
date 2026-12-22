@@ -16,9 +16,9 @@ export function holdExamples(lists: Lists, holds: Hold[]) {
     rows.push({
       from: target === 'apple' ? 'spotify' : 'apple',
       position,
-      title: song.title.slice(0, 180),
-      artist: song.artist.slice(0, 120),
-      album: song.album.slice(0, 120),
+      title: Array.from(song.title).slice(0, 180).join(''),
+      artist: Array.from(song.artist).slice(0, 120).join(''),
+      album: Array.from(song.album).slice(0, 120).join(''),
       reason,
     })
   }
@@ -35,7 +35,7 @@ export function holdExamples(lists: Lists, holds: Hold[]) {
       )
     )
       return null
-    const reason = catalog.length === 1 ? catalog[0]!.reason : 'Catalog review'
+    const reason = 'Catalog review'
     const items = new Set(eligible)
     lists[from].forEach((t, i) => {
       if (items.delete(t)) add(target, t, i + 1, reason)
