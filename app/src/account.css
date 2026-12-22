@@ -211,3 +211,11 @@
   color: var(--gray);
   margin-top: 3px;
 }
+.heldTracks .activityItem {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.heldTracks button,
+.syncActivity > button {
+  min-height: 44px;
+}

@@ -2,7 +2,7 @@ import { previewLimit } from '../engine/cleanupLimits'
 import { disconnectedTools, record, recordScan, scanCounts } from './maintenanceData'
 import { linkedDuringCleanup, storedCleanup, batchView } from './cleanupData'
 import { internal } from './_generated/api'
-import { nextDispatch, pairDetails } from './pairData'
+import { matcherRevision, nextDispatch, pairDetails } from './pairData'
 import { reviewedReorder, cadence, changeCadence, enrollPair, release, requestSync } from './pairs'
 import { spotifyCooldown } from './searchBudget'
 import { ConvexError, v } from 'convex/values'
@@ -217,6 +217,38 @@ async function managedPair(ctx: QueryCtx, id: import('./_generated/dataModel').I
     throw new ConvexError({ code: 'denied' })
   return { root, pair }
 }
+
+export const reserveReport = internalMutation({
+  args: { id: v.id('playlistPairs'), checked: v.number(), until: v.number() },
+  handler: async (ctx, { id, checked, until }) => {
+    const { root, pair } = await managedPair(ctx, id)
+    const now = Date.now()
+    if (
+      root.reservedUntil !== until ||
+      until <= now ||
+      pair.checked !== checked ||
+      !['verified', 'unchanged'].includes(pair.phase) ||
+      !pair.held ||
+      !pair.holds?.length ||
+      pair.deferred ||
+      pair.matcherRevision !== matcherRevision ||
+      !pair.snapshot?.evidence
+    )
+      throw new ConvexError({ code: 'changed' })
+    if ((pair.retryAt ?? 0) > now || (pair.lastReport ?? 0) + 60000 > now)
+      throw new ConvexError({ code: 'cooldown' })
+    await ctx.db.patch(id, { lastReport: now })
+    return {
+      digest: pair.anchor.digest,
+      evidence: pair.snapshot.evidence,
+      holds: pair.holds,
+      held: pair.held,
+      grant: pair.grant,
+      apple: pair.apple,
+      spotify: pair.spotify,
+    }
+  },
+})
 
 export const schedule = mutation({
   args: { id: v.id('playlistPairs'), previous: cadence, value: cadence },

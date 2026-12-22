@@ -17,14 +17,7 @@ import type { Track } from './types'
 export type Lists = { apple: Track[]; spotify: Track[] }
 export type Side = keyof Lists
 
-const localReasons = [
-  'Missing recording code',
-  'Recording code already present or repeated',
-  'Incomplete track',
-  'Similar title already present',
-  'Same release details, recording code differs',
-  'Recording code matches, details differ',
-] as const
+import { localReasons } from './holdReasons'
 export const pairHoldReasons = [
   ...localReasons,
   'Previously reviewed',
@@ -84,7 +77,8 @@ export const complete = (t: Track) =>
   Number.isFinite(t.seconds) &&
   titleKey(t) &&
   words(t.artist)
-function candidates(source: Track[], other: Track[], covered: number[]) {
+type OnHold = (target: Side, source: Track, position: number, reason: PairHoldReason) => void
+function candidates(source: Track[], other: Track[], covered: number[], target: Side, onHold?: OnHold) {
   const positions = new Set(covered)
   const seen = new Set(other.map(code))
   const titles = new Set(other.map(titleKey))
@@ -123,6 +117,7 @@ function candidates(source: Track[], other: Track[], covered: number[]) {
                 : !complete(t)
                   ? 'Incomplete track'
                   : 'Similar title already present'
+      onHold?.(target, t, i + 1, why)
       holds[why] = (holds[why] ?? 0) + 1
       held++
       continue
@@ -224,13 +219,13 @@ export function pairPositions({ apple, spotify }: Lists) {
   strict.spotify.sort((a, b) => a - b)
   return strict
 }
-export function pairDiff(lists: Lists) {
+export function pairDiff(lists: Lists, onHold?: OnHold) {
   const { apple, spotify } = lists
   const { apple: a, spotify: s } = pairPositions(lists)
   return {
     shared: a.length,
-    toSpotify: candidates(apple, spotify, a),
-    toApple: candidates(spotify, apple, s),
+    toSpotify: candidates(apple, spotify, a, 'spotify', onHold),
+    toApple: candidates(spotify, apple, s, 'apple', onHold),
   }
 }
 
