@@ -1,4 +1,5 @@
 'use node'
+import { holdExamples } from '../engine/pairHolds'
 import { pairDiagnostics } from '../engine/pairDiagnostics'
 import { matcherRevision, trigger } from './pairData'
 import { monitorSync, beginRequest } from '../engine/syncDiagnostics'
@@ -895,6 +896,53 @@ export const playlistDuplicates = action({
       }
       const { tracks, skipped, degradedCatalog } = await read()
       return { count: tracks.length, rows: duplicateReview(tracks), skipped, degraded: degradedCatalog ?? 0 }
+    }),
+})
+
+export const heldTracks = action({
+  args: { id: v.id('playlistPairs'), checked: v.number() },
+  returns: v.object({
+    total: v.number(),
+    rows: v.array(
+      v.object({
+        from: v.union(v.literal('apple'), v.literal('spotify')),
+        position: v.number(),
+        title: v.string(),
+        artist: v.string(),
+        album: v.string(),
+        reason: v.string(),
+      }),
+    ),
+  }),
+  handler: async (ctx, { id, checked }): Promise<NonNullable<ReturnType<typeof holdExamples>>> =>
+    readConnected(ctx, 'read', async (data) => {
+      const row = await ctx.runMutation(internal.users.reserveReport, { id, checked, until: data.until })
+      const approval = approvalSchema.parse(unseal(row.grant))
+      if (
+        approval.owner !== data.grant.owner ||
+        approval.binding.apple !== row.apple ||
+        approval.binding.spotify !== row.spotify
+      )
+        throw new ConvexError({ code: 'changed' })
+      const token = await spotifyAccess(ctx, data)
+      const provider = pairProviders(
+        approval.binding,
+        { developer: data.developer, user: data.grant.user, token: token.access_token },
+        data.signal,
+      )
+      const owner = await provider.owners()
+      if (
+        owner.owner !== approval.owner ||
+        owner.public !== approval.public ||
+        owner.appleVisibility !== approval.appleVisibility
+      )
+        throw new ConvexError({ code: 'changed' })
+      const lists = await provider.read()
+      if ((await anchorFor(lists)).digest !== row.digest || (await matchingInputs(lists)) !== row.evidence)
+        throw new ConvexError({ code: 'changed' })
+      const report = holdExamples(lists, row.holds)
+      if (!report || report.total !== row.held) throw new ConvexError({ code: 'changed' })
+      return report
     }),
 })
 

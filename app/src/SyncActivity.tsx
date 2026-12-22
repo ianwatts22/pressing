@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { useMutation } from 'convex/react'
+import { holdSummary } from '../engine/holdReasons'
+import { ConvexError } from 'convex/values'
+import { useAction, useMutation } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { History, RefreshCw } from 'lucide-react'
 import { api } from '../convex/_generated/api'
@@ -58,7 +60,79 @@ function outcome(entry: Entry) {
   return updates.join(' · ') || 'No additions'
 }
 
-export function ActivityDetails({ row }: { row: Row }) {
+function HeldTracks({ row }: { row: Row }) {
+  const fetchReport = useAction(api.pairRunner.heldTracks)
+  const [report, setReport] = useState<FunctionReturnType<typeof api.pairRunner.heldTracks>>()
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [limit, setLimit] = useState(10)
+  async function load() {
+    if (!row.pairId || loading) return
+    setLoading(true)
+    setError('')
+    try {
+      setReport(await fetchReport({ id: row.pairId, checked: row.checked }))
+    } catch (e) {
+      const code = e instanceof ConvexError ? e.data?.code : ''
+      setError(
+        code === 'changed'
+          ? 'The last check is out of date. Run Sync now to refresh it.'
+          : code === 'cooldown'
+            ? 'This check is temporarily limited. Try again later.'
+            : code === 'busy'
+              ? 'A check is running. Try again when it finishes.'
+              : code === 'reconnect'
+                ? 'Reconnect your music accounts to see these tracks.'
+                : 'Couldn’t load tracks. Try again later.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+  if (!report)
+    return (
+      <>
+        <button type="button" className="bare" disabled={loading} onClick={() => void load()}>
+          {loading ? 'Checking playlists…' : 'Show held tracks'}
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </>
+    )
+  return (
+    <div className="heldTracks">
+      {report.total > report.rows.length && (
+        <small>
+          First {report.rows.length} of {report.total} entries available.
+        </small>
+      )}
+      {report.rows.slice(0, limit).map((track) => (
+        <div className="activityItem" key={track.from + track.position}>
+          <div>
+            <small>
+              {providers[track.from]} · #{track.position}
+            </small>
+            <strong>{track.title || 'Unknown track'}</strong>
+            <small>{[track.artist, track.album].filter(Boolean).join(' · ')}</small>
+            {track.reason}
+          </div>
+        </div>
+      ))}
+      {report.rows.length > limit && (
+        <button className="bare" type="button" onClick={() => setLimit((n) => n + 10)}>
+          {limit === 0 ? 'Show held tracks' : 'Show more'}
+        </button>
+      )}
+      {limit > 0 && (
+        <button className="bare" type="button" onClick={() => setLimit(0)}>
+          Collapse list
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function ActivityDetails({ row, children }: { row: Row; children?: React.ReactNode }) {
+  const summary = holdSummary(row.holds ?? [])
   const latest = row.history?.[0]
   const coverage = row.coverage
   return (
@@ -176,22 +250,36 @@ export function ActivityDetails({ row }: { row: Row }) {
       {row.state === 'reconnect' && <p>Check your music connections before retrying.</p>}
       {row.holds?.length ? (
         <>
-          <h3>Held back</h3>
-          {(['apple', 'spotify'] as const).map((side) => {
-            const items = row.holds!.filter((h) => h.side === side)
-            if (!items.length) return null
-            return (
-              <div key={side}>
-                <strong>To {providers[side]}</strong>
-                {items.map((item) => (
-                  <div className="activityItem" key={item.reason}>
-                    <span>{item.reason}</span>
-                    <b>{item.count}</b>
-                  </div>
-                ))}
-              </div>
-            )
-          })}
+          <h3>
+            {row.held} {row.held === 1 ? 'entry' : 'entries'} held back
+          </h3>
+          {summary.overlap > 0 && (
+            <p>
+              {summary.overlap} possible {summary.overlap === 1 ? 'overlap' : 'overlaps'}. A song can count
+              once on each service.
+            </p>
+          )}
+          {summary.incomplete > 0 && <p>{summary.incomplete} with incomplete track details</p>}
+          {summary.catalog > 0 && <p>{summary.catalog} without a verified catalog match</p>}
+          {children}
+          <details>
+            <summary>Reasons by destination</summary>
+            {(['apple', 'spotify'] as const).map((side) => {
+              const items = row.holds!.filter((h) => h.side === side)
+              if (!items.length) return null
+              return (
+                <div key={side}>
+                  <strong>To {providers[side]}</strong>
+                  {items.map((item) => (
+                    <div className="activityItem" key={item.reason}>
+                      <span>{item.reason}</span>
+                      <b>{item.count}</b>
+                    </div>
+                  ))}
+                </div>
+              )
+            })}
+          </details>
         </>
       ) : null}
       {row.waiting ? <p>{row.waiting} still queued for matching.</p> : null}
@@ -358,7 +446,11 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
       {open && (
         <Modal title={row.name} close={() => setOpen(false)}>
           <Schedule row={row} checking={checking} />
-          <ActivityDetails row={row} />
+          <ActivityDetails row={row}>
+            {row.pairId && !checking && !row.waiting && row.coverage && (
+              <HeldTracks key={row.pairId + ':' + row.checked} row={row} />
+            )}
+          </ActivityDetails>
         </Modal>
       )}
     </div>

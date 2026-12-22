@@ -96,7 +96,14 @@ function SyncCard({ row }: { row: SyncRow }) {
               ? 'Checked'
               : (states[state] ?? 'Check incomplete')}
           {row.waiting && <strong> · {row.waiting} to check later</strong>}
-          {held > 0 && <strong> · {held} held back</strong>}
+          {row.coverage ? (
+            <strong>
+              {' '}
+              · {row.coverage.shared} {row.coverage.shared === 1 ? 'match' : 'matches'}
+            </strong>
+          ) : (
+            held > 0 && <strong> · {held} held back</strong>
+          )}
         </p>
         {checked > 0 && (
           <small>

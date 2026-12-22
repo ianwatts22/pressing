@@ -1517,3 +1517,53 @@ it.each(['removed', 'replaced', 'repeat', 'laterOrder', 'during', 'metadata', 'u
     expect(provider.append).not.toHaveBeenCalled()
   },
 )
+
+import { pairSnapshot } from '../engine/pairChanges'
+import { matcherRevision } from '../convex/pairData'
+async function heldFixture() {
+  const data = await managed()
+  const { t, id, lists } = data
+  const { held, holds } = await planPair(lists, async () => [])
+  const checked = Date.now()
+  await t.run(async (ctx) =>
+    ctx.db.patch(id, {
+      checked,
+      anchor: await anchorFor(lists),
+      snapshot: await pairSnapshot(lists),
+      matcherRevision,
+      held,
+      holds,
+    }),
+  )
+  return { ...data, args: { id, checked } }
+}
+it('shows only the owner the fresh held entries without running searches, writes or storing names', async () => {
+  const { t, viewer, stranger, args, provider, lists } = await heldFixture()
+  await expect(stranger.action(client.pairRunner.heldTracks, args)).rejects.toThrow()
+  await expect(viewer.action(client.pairRunner.heldTracks, args)).resolves.toMatchObject({
+    total: 2,
+    rows: [
+      { from: 'apple', position: 2, title: lists.apple[1]!.title },
+      { from: 'spotify', position: 1, title: lists.spotify[0]!.title },
+    ],
+  })
+  await expect(viewer.action(client.pairRunner.heldTracks, args)).rejects.toThrow()
+  expect(provider.read).toHaveBeenCalledTimes(1)
+  expect(provider.plan).not.toHaveBeenCalled()
+  expect(provider.append).not.toHaveBeenCalled()
+  expect(JSON.stringify(await t.run((ctx) => ctx.db.get(args.id)))).not.toContain(lists.apple[1]!.title)
+})
+it.each(['snapshot', 'details', 'owner', 'checked', 'queue'])(
+  'holds back stale reports on %s changes',
+  async (what) => {
+    const { viewer, args, provider, lists, t } = await heldFixture()
+    if (what === 'snapshot') lists.apple.reverse()
+    if (what === 'details') lists.spotify[0]!.title += ' (remix)'
+    if (what === 'owner')
+      provider.owners.mockResolvedValueOnce({ owner: 'another', public: true, appleVisibility: 'private' })
+    if (what === 'checked') args.checked--
+    if (what === 'queue') await t.run((ctx) => ctx.db.patch(args.id, { deferred: 1 }))
+    await expect(viewer.action(client.pairRunner.heldTracks, args)).rejects.toThrow()
+    expect(provider.append).not.toHaveBeenCalled()
+  },
+)

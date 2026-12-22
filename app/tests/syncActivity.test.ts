@@ -127,3 +127,24 @@ it('lets the listener review a reorder without first restoring the playlist', ()
   expect(html).toContain('Choose Check changes')
   expect(html).not.toContain('Restore the original')
 })
+
+it('counts held playlist entries separately from missing songs', () => {
+  const html = renderToStaticMarkup(
+    createElement(ActivityDetails, {
+      row: {
+        ...base,
+        held: 61,
+        holds: [
+          { side: 'apple', count: 39, reason: 'Recording code matches, details differ' },
+          { side: 'spotify', count: 16, reason: 'Similar title already present' },
+          { side: 'spotify', count: 4, reason: 'Missing recording code' },
+          { side: 'apple', count: 2, reason: 'No matching code' },
+        ],
+      },
+    }),
+  )
+  expect(html).toContain('55 possible overlaps')
+  expect(html).toContain('4 with incomplete track details')
+  expect(html).toContain('2 without a verified catalog match')
+  expect(html).not.toContain('61 missing')
+})

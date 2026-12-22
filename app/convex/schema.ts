@@ -77,6 +77,7 @@ export default defineSchema({
     snapshot: v.optional(snapshot),
     matcherRevision: v.optional(v.number()),
     lastManual: v.optional(v.number()),
+    lastReport: v.optional(v.number()),
     manager: v.optional(v.id('users')),
     parent: v.optional(v.id('playlistPairs')),
     label: v.optional(v.string()),
