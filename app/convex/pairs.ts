@@ -200,6 +200,7 @@ export const list = internalQuery({
         checked,
         addedApple,
         addedSpotify,
+        coverage,
         held,
         deferred,
       }) => ({
@@ -216,6 +217,7 @@ export const list = internalQuery({
         checked,
         addedApple,
         addedSpotify,
+        coverage: ['verified', 'unchanged'].includes(phase) ? coverage : undefined,
         held,
         deferred,
       }),
@@ -330,6 +332,7 @@ export const finish = internalMutation({
     requests: v.optional(pairRun.fields.requests),
     incidents: v.optional(pairRun.fields.incidents),
     snapshot: v.optional(snapshot),
+    coverage: pairDetails.coverage,
     verification: pairDetails.verification,
     changes: v.optional(changes),
     holds: v.optional(holds),
@@ -377,6 +380,7 @@ export const finish = internalMutation({
       verification: phase === 'pending' ? data.verification : undefined,
       history: [entry, ...(row.history ?? [])].slice(0, 10),
       retryAt: data.retryAt && data.retryAt > now ? data.retryAt : undefined,
+      ...(phase === 'unchanged' && !row.recheckAt && transient ? { recheckAt: nextCheck('weekly') } : {}),
       ...(phase === 'verified' && revision !== undefined
         ? {
             matcherRevision: trigger === 'verify' || trigger === 'reconcile' ? row.matcherRevision : revision,

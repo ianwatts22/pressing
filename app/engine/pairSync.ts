@@ -21,6 +21,8 @@ const localReasons = [
   'Recording code already present or repeated',
   'Incomplete track',
   'Similar title already present',
+  'Same release details, recording code differs',
+  'Recording code matches, details differ',
 ] as const
 export const pairHoldReasons = [
   ...localReasons,
@@ -45,7 +47,8 @@ function sameEntry(a: Track, b: Track) {
     a.available &&
     b.available &&
     !!a.seconds &&
-    a.seconds === b.seconds &&
+    !!b.seconds &&
+    Math.abs(a.seconds - b.seconds) <= 1 &&
     a.explicit === b.explicit &&
     !!words(a.title) &&
     words(a.title) === words(b.title) &&
@@ -83,6 +86,15 @@ function candidates(source: Track[], other: Track[], covered: number[]) {
   const positions = new Set(covered)
   const seen = new Set(other.map(code))
   const titles = new Set(other.map(titleKey))
+  const destination = new Set(seen)
+  const editions = new Map<string, Track[]>()
+  for (const t of other) {
+    const key = editionKey(t)
+    if (!key) continue
+    const group = editions.get(key) ?? []
+    group.push(t)
+    editions.set(key, group)
+  }
   const eligible: Track[] = []
   const holds: Record<string, number> = {}
   let held = 0
@@ -91,13 +103,24 @@ function candidates(source: Track[], other: Track[], covered: number[]) {
     if (positions.has(i + 1) || repeats.has(i + 1)) continue
     const id = code(t)
     if (!id || seen.has(id) || !complete(t) || titles.has(titleKey(t))) {
-      const why = !id
-        ? 'Missing recording code'
-        : seen.has(id)
-          ? 'Recording code already present or repeated'
-          : !complete(t)
-            ? 'Incomplete track'
-            : 'Similar title already present'
+      const edition = editions.get(editionKey(t))
+      const why =
+        destination.has(id) && id
+          ? 'Recording code matches, details differ'
+          : edition?.length === 1 &&
+              code(t) &&
+              code(edition[0]!) &&
+              code(t) !== code(edition[0]!) &&
+              Math.abs(t.seconds! - edition[0]!.seconds!) <= 1 &&
+              t.explicit === edition[0]!.explicit
+            ? 'Same release details, recording code differs'
+            : !id
+              ? 'Missing recording code'
+              : seen.has(id)
+                ? 'Recording code already present or repeated'
+                : !complete(t)
+                  ? 'Incomplete track'
+                  : 'Similar title already present'
       holds[why] = (holds[why] ?? 0) + 1
       held++
       continue
@@ -108,12 +131,43 @@ function candidates(source: Track[], other: Track[], covered: number[]) {
   return { eligible, held, holds, repeats: repeats.size }
 }
 
+function editionKey(t: Track) {
+  return complete(t) && album(t)
+    ? JSON.stringify([words(t.artist), words(t.title), words(t.version), album(t)])
+    : ''
+}
+
+// An ISRC can be reused on conflicting edits. Existing entries still need
+// corroborating credits and version evidence before they count as shared.
+export function pairPositions({ apple, spotify }: Lists) {
+  return matchedPositions(apple, spotify, (a, b) => {
+    if (!complete(a) || !complete(b) || (a.explicit === null && b.explicit === true)) return false
+    if (
+      words(a.artist) === words(b.artist) &&
+      words(a.title) === words(b.title) &&
+      words(a.version) === words(b.version)
+    )
+      return true
+    return !!verifiedCandidate(a, [b]) || !!verifiedCandidate(b, [a])
+  })
+}
 export function pairDiff({ apple, spotify }: Lists) {
-  const { apple: a, spotify: s } = matchedPositions(apple, spotify)
+  const { apple: a, spotify: s } = pairPositions({ apple, spotify })
   return {
     shared: a.length,
     toSpotify: candidates(apple, spotify, a),
     toApple: candidates(spotify, apple, s),
+  }
+}
+
+export function pairCoverage(lists: Lists) {
+  const { shared, toApple, toSpotify } = pairDiff(lists)
+  return {
+    apple: lists.apple.length,
+    spotify: lists.spotify.length,
+    shared,
+    appleRepeats: toSpotify.repeats,
+    spotifyRepeats: toApple.repeats,
   }
 }
 

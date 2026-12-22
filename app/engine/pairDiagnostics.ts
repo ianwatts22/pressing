@@ -1,9 +1,8 @@
-import { matchedPositions } from './coverage'
 import { code, words } from './matcher'
-import { complete, titleKey, coveredRepeats, type Lists } from './pairSync'
+import { pairPositions, complete, titleKey, coveredRepeats, type Lists } from './pairSync'
 
 export function pairDiagnostics({ apple, spotify }: Lists) {
-  const covered = matchedPositions(apple, spotify)
+  const covered = pairPositions({ apple, spotify })
   const sides = { apple, spotify }
   function report(side: keyof Lists) {
     const other = side === 'apple' ? 'spotify' : 'apple'

@@ -44,6 +44,7 @@ import {
   anchorFor,
   applyPair,
   pairDiff,
+  pairCoverage,
   WriteDeclined,
   summarizePairHolds,
 } from '../engine/pairSync'
@@ -121,7 +122,7 @@ export const run = internalAction({
     let appleRetryAt = 0
     let awaitingConfirmation = false
     const stats = monitorSync(signal)
-    const details: Pick<Job, 'snapshot' | 'changes' | 'holds' | 'retryAt' | 'verification'> = {}
+    const details: Pick<Job, 'coverage' | 'snapshot' | 'changes' | 'holds' | 'retryAt' | 'verification'> = {}
     const result = {
       addedApple: 0,
       addedSpotify: 0,
@@ -204,6 +205,7 @@ export const run = internalAction({
           details.changes = []
           result.anchor = await anchorFor(lists)
           result.cursor = 0
+          details.coverage = pairCoverage(lists)
           return 'verified'
         }
         if ((await prefixIdentity(before)) !== receipt.prefix) {
@@ -223,6 +225,7 @@ export const run = internalAction({
         details.snapshot = await pairSnapshot(lists)
         result.anchor = await anchorFor(lists)
         result.cursor = 0
+        details.coverage = pairCoverage(lists)
         if (receipt.side === 'apple') result.addedApple = receipt.count
         else result.addedSpotify = receipt.count
         return 'verified'
@@ -232,6 +235,11 @@ export const run = internalAction({
         return 'changed'
       }
       if (incremental && unchanged) {
+        const summary = summarizePairHolds(lists, { holds: row.holds, deferred: row.deferred })
+        result.held = summary.held
+        result.deferred = summary.deferred
+        details.holds = summary.holds
+        details.coverage = pairCoverage(lists)
         if (!row.snapshot) details.snapshot = await pairSnapshot(lists)
         return 'unchanged'
       }
@@ -296,6 +304,7 @@ export const run = internalAction({
       if (plan.retryAt) details.retryAt = plan.retryAt
       result.cursor = plan.cursor ?? 0
       details.snapshot ??= await pairSnapshot(after)
+      details.coverage = pairCoverage(after)
       result.anchor = await anchorFor(after)
       result.addedApple = plan.additions.apple.length
       result.addedSpotify = plan.additions.spotify.length

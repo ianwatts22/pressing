@@ -83,6 +83,7 @@ async function summary(ctx: QueryCtx, token: string) {
         ? {
             pairId: item._id,
             history: item.history,
+            coverage: ['verified', 'unchanged'].includes(item.phase) ? item.coverage : undefined,
             verification: item.verification,
             holds: item.holds,
             changes: item.changes,

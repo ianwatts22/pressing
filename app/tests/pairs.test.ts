@@ -76,11 +76,16 @@ it('serializes triggers, isolates bindings and skips searches on unchanged daily
   expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(false)
   await expect(t.mutation(api.enroll, { ...input, apple: 'p.other' })).rejects.toThrow()
   expect(await t.mutation(internal.daily.reserve, { target: input.spotify })).toBeNull()
-  expect(await run()).toMatchObject({ phase: 'verified', addedApple: 1, addedSpotify: 1 })
+  expect(await run()).toMatchObject({
+    phase: 'verified',
+    addedApple: 1,
+    addedSpotify: 1,
+    coverage: { apple: 3, spotify: 3, shared: 3, appleRepeats: 0, spotifyRepeats: 0 },
+  })
   expect(provider.append).toHaveBeenCalledTimes(2)
   vi.advanceTimersByTime(86400000)
   await t.mutation(api.tick, {})
-  expect(await run()).toMatchObject({ phase: 'unchanged' })
+  expect(await run()).toMatchObject({ phase: 'unchanged', coverage: { shared: 3 } })
   expect(provider.plan).toHaveBeenCalledTimes(1)
   lists.apple.pop()
   expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(true)
@@ -216,6 +221,7 @@ it('previews without writes or search, consumes the ticket once and shares a sin
   expect((await viewer.query(client.users.syncStatus)).at(-1)).toMatchObject({
     name: 'Night drive',
     state: 'verified',
+    coverage: { shared: 3, apple: 3, spotify: 3 },
   })
   expect(await stranger.query(client.users.syncStatus)).toEqual([])
   const rows = await t.run((ctx) => ctx.db.query('playlistPairs').collect())
@@ -1272,4 +1278,15 @@ it('requires separate consent for pairs with two unlisted content ratings and ve
     includeUnrated: true,
   })
   expect(await status()).toMatchObject({ phase: 'ready', items: [{ unrated: true }] })
+})
+
+it('refreshes coverage when metadata changes under stable IDs without an additional search', async () => {
+  const { t, provider, run, lists } = await setup()
+  await run()
+  lists.apple[0] = { ...lists.apple[0]!, version: 'Live' }
+  vi.advanceTimersByTime(86400000)
+  await t.mutation(api.tick, {})
+  expect(await run()).toMatchObject({ phase: 'unchanged', coverage: { shared: 2 }, held: 2 })
+  expect(provider.plan).toHaveBeenCalledTimes(1)
+  expect(provider.append).toHaveBeenCalledTimes(2)
 })
