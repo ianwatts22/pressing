@@ -197,3 +197,17 @@
     text-align: left;
   }
 }
+.pairSchedule select {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+}
+.pairSchedule small {
+  display: block;
+  color: var(--gray);
+  margin-top: 3px;
+}

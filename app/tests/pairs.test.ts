@@ -1413,3 +1413,41 @@ it.each(['failed', 'changed', 'cooldown'])(
     expect(provider.plan).not.toHaveBeenCalled()
   },
 )
+
+it('lets only the manager schedule checks without running one or accepting stale schedules', async () => {
+  const { id, t, viewer, stranger, provider } = await managed()
+  const row = async () => t.run((ctx) => ctx.db.get(id))
+  const previous = (await row())!.cadence
+  const value = previous === 'weekly' ? ('daily' as const) : ('weekly' as const)
+  const args = { id, previous, value }
+  await expect(stranger.mutation(client.users.schedule, args)).rejects.toThrow()
+  expect(await viewer.mutation(client.users.schedule, args)).toBe(true)
+  const saved = (await row())!
+  expect(saved.due).toBeGreaterThan(Date.now())
+  expect(saved.cadence).toBe(value)
+  expect((await viewer.query(client.users.syncStatus, {})).find((r) => r.pairId === id)?.nextCheck).toBe(
+    saved.due + 600000,
+  )
+  expect(await viewer.mutation(client.users.schedule, { ...args, value: 'manual' })).toBe(false)
+  expect(await viewer.mutation(client.users.schedule, { id, previous: value, value: 'manual' })).toBe(true)
+  expect((await row())!.due).toBe(Number.MAX_SAFE_INTEGER)
+  expect(provider.read).not.toHaveBeenCalled()
+})
+it('never resumes a paused, pending or running pair by changing its schedule', async () => {
+  const { id, t, viewer } = await managed()
+  for (const phase of ['changed', 'pending', 'checking', 'reconnect'] as const) {
+    await t.run((ctx) => ctx.db.patch(id, { phase, cadence: 'manual', due: Number.MAX_SAFE_INTEGER }))
+    expect(await viewer.mutation(client.users.schedule, { id, previous: 'manual', value: 'daily' })).toBe(
+      false,
+    )
+    expect((await t.run((ctx) => ctx.db.get(id)))?.cadence).toBe('manual')
+  }
+})
+it('reports the next dispatch when a cooldown ends after the check window', async () => {
+  const { t, viewer, id } = await managed()
+  const day = 86400000
+  const slot = (Math.floor(Date.now() / day) + 1) * day + 18 * 3600000 + 10 * 60000
+  await t.run((ctx) => ctx.db.patch(id, { due: slot + 1, cadence: 'daily' }))
+  const rows = await viewer.query(client.users.syncStatus, {})
+  expect(rows.find((r) => r.pairId === id)?.nextCheck).toBe(slot + day)
+})

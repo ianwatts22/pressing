@@ -8,7 +8,7 @@ import type { Doc } from './_generated/dataModel'
 import { spotifyCooldown } from './searchBudget'
 
 const anchor = v.object({ apple: v.number(), spotify: v.number(), digest: v.string() })
-const cadence = v.union(v.literal('daily'), v.literal('weekly'), v.literal('manual'))
+export const cadence = v.union(v.literal('daily'), v.literal('weekly'), v.literal('manual'))
 const id = v.id('playlistPairs')
 const ticket = { id, generation: v.number() }
 const never = Number.MAX_SAFE_INTEGER
@@ -237,6 +237,15 @@ export const list = internalQuery({
     )
   },
 })
+export async function changeCadence(ctx: MutationCtx, row: Pair, value: Pair['cadence']) {
+  if (row.until > Date.now() || row.phase === 'pending' || row.phase === 'changed') return false
+  await ctx.db.patch(row._id, {
+    cadence: value,
+    due: value === 'manual' ? never : Math.max(nextCheck(value), row.retryAt ?? 0),
+  })
+  return true
+}
+
 export const control = internalMutation({
   args: {
     id,
@@ -278,12 +287,7 @@ export const control = internalMutation({
     }
     if (command === 'verify') return start(ctx, row, 'verify')
     if (command === 'sync') return start(ctx, row, 'manual')
-    if (row.phase === 'pending' || row.phase === 'changed') return false
-    await ctx.db.patch(id, {
-      cadence: command,
-      due: command === 'manual' ? never : nextCheck(command),
-    })
-    return true
+    return changeCadence(ctx, row, command)
   },
 })
 export const load = internalQuery({

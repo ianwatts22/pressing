@@ -218,6 +218,60 @@ export function ActivityDetails({ row }: { row: Row }) {
   )
 }
 
+type Cadence = 'weekly' | 'daily' | 'manual'
+function Schedule({ row, checking }: { row: Row; checking: boolean }) {
+  const change = useMutation(api.users.schedule)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const previous = row.cadence
+  const id = row.pairId
+  if (
+    !id ||
+    !['daily', 'weekly', 'manual'].includes(previous) ||
+    row.state === 'reconnect' ||
+    row.state === 'interrupted' ||
+    (!row.checked && row.state === 'ready')
+  )
+    return null
+  async function update(value: Cadence) {
+    if (!id || checking || saving || previous === value) return
+    setSaving(true)
+    setError('')
+    try {
+      if (!(await change({ id, previous: previous as Cadence, value })))
+        setError('Sync changed. Try again once it finishes.')
+    } catch {
+      setError('Couldn’t change the schedule. Try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <>
+      <label className="activityItem pairSchedule">
+        <span>
+          Check for additions
+          {previous === 'manual' ? (
+            <small>Only when you choose Sync now</small>
+          ) : row.nextCheck ? (
+            <small>Next check around {date(row.nextCheck)}</small>
+          ) : null}
+        </span>
+        <select
+          value={previous}
+          disabled={checking || saving}
+          onChange={(event) => void update(event.currentTarget.value as Cadence)}
+        >
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="manual">Manual</option>
+        </select>
+      </label>
+      {error && <p role="alert">{error}</p>}
+    </>
+  )
+}
+
 export function SyncActivity({ row, checking }: { row: Row; checking: boolean }) {
   const sync = useMutation(api.users.syncNow)
   const [open, setOpen] = useState(false)
@@ -260,6 +314,7 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
       {message && <small role="status">{message}</small>}
       {open && (
         <Modal title={row.name} close={() => setOpen(false)}>
+          <Schedule row={row} checking={checking} />
           <ActivityDetails row={row} />
         </Modal>
       )}
