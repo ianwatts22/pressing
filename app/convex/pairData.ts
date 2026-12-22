@@ -4,6 +4,7 @@ import { syncRun } from './dialData'
 // Increment only for changes that could resolve previously held entries.
 export const matcherRevision = 1
 export const trigger = v.union(
+  v.literal('verify'),
   v.literal('initial'),
   v.literal('scheduled'),
   v.literal('manual'),
@@ -12,6 +13,7 @@ export const trigger = v.union(
   v.literal('matcher'),
 )
 const side = v.union(v.literal('apple'), v.literal('spotify'))
+export const receipt = v.object({ side, count: v.number(), digest: v.string() })
 export const holds = v.array(v.object({ side, reason: v.string(), count: v.number() }))
 const digest = v.object({ ordered: v.string(), multiset: v.string() })
 export const snapshot = v.object({ apple: digest, spotify: digest })
@@ -41,6 +43,9 @@ export const pairRun = v.object({
   incidents: syncRun.fields.incidents,
 })
 export const pairDetails = {
+  verification: v.optional(
+    v.union(v.literal('unchanged'), v.literal('prefix'), v.literal('mismatch'), v.literal('unavailable')),
+  ),
   history: v.optional(v.array(pairRun)),
   holds: v.optional(holds),
   changes: v.optional(changes),

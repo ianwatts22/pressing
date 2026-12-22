@@ -1,3 +1,5 @@
+import { code } from './matcher'
+import type { Side } from './pairSync'
 import type { Track } from './types'
 import { anchorFor } from './pairSync'
 
@@ -40,4 +42,22 @@ export async function describeChanges(
     changes.push({ side, before, now, kind } as const)
   }
   return changes
+}
+
+export async function appendReceipt(side: Side, tracks: Track[]) {
+  const keys = tracks.map((track) => ({ ...track, id: JSON.stringify([side, track.id, code(track)]) }))
+  return { side, count: tracks.length, digest: (await anchorFor({ apple: keys, spotify: [] })).digest }
+}
+
+export async function verifyTail(
+  previous: { apple: number; spotify: number; digest: string },
+  lists: Lists,
+  expected: Awaited<ReturnType<typeof appendReceipt>>,
+) {
+  const other = expected.side === 'apple' ? 'spotify' : 'apple'
+  if (previous[other] !== lists[other].length || !expected.count) return false
+  const tail = lists[expected.side].slice(previous[expected.side])
+  if (tail.length !== expected.count || tail.some((t) => !t.available || !code(t))) return false
+  const actual = await appendReceipt(expected.side, tail)
+  return actual.digest === expected.digest
 }

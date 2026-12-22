@@ -221,7 +221,7 @@ function intrinsicHolds(diff: ReturnType<typeof pairDiff>): PairHold[] {
 
 export function summarizePairHolds(
   after: Lists,
-  plan: { holds?: PairHold[]; deferred: number; backlog?: number },
+  plan: { holds?: { side: Side; reason: string; count: number }[]; deferred: number; backlog?: number },
 ) {
   const diff = pairDiff(after)
   const holds = intrinsicHolds(diff)
@@ -232,7 +232,8 @@ export function summarizePairHolds(
     for (const hold of plan.holds ?? []) {
       if (hold.side !== side || localReasons.some((r) => r === hold.reason)) continue
       const count = Math.min(eligible, hold.count)
-      if (count) holds.push({ ...hold, count })
+      const reason = pairHoldReasons.find((text) => text === hold.reason) ?? 'Needs recheck'
+      if (count) holds.push({ side, reason, count })
       eligible -= count
     }
     const pending = Math.min(remaining, eligible)

@@ -1007,3 +1007,68 @@ it('persists the actual remaining holds after only Apple confirms', async () => 
     holds,
   })
 })
+
+it.each([
+  'exact',
+  'unconfirmed',
+  'wrong-id',
+  'changed-prefix',
+  'wrong-code',
+  'unavailable',
+  'second-service',
+])('verifies a lost write response without resending it (%s)', async (scenario) => {
+  const { provider, run, t, id, lists } = await setup()
+  const append = provider.append.getMockImplementation()!
+  const second = scenario === 'second-service'
+  if (second) provider.append.mockImplementationOnce(append)
+  provider.append.mockImplementationOnce(async (side, items) => {
+    if (scenario !== 'unconfirmed') await append(side, items)
+    throw Error('lost response')
+  })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  const tail = lists.apple.at(-1)!
+  if (scenario === 'wrong-id') lists.apple[2] = { ...tail, id: 'wrong' }
+  if (scenario === 'wrong-code') lists.apple[2] = { ...tail, isrc: 'ZZABC9900000' }
+  if (scenario === 'unavailable') lists.apple[2] = { ...tail, available: false }
+  if (scenario === 'changed-prefix') lists.apple.reverse()
+  expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(false)
+  expect(await t.mutation(api.control, { id, command: 'verify' })).toBe(true)
+  expect(await t.mutation(api.control, { id, command: 'verify' })).toBe(false)
+  const success = scenario === 'exact' || second
+  expect(await run()).toMatchObject({ phase: success ? 'verified' : 'pending' })
+  expect(provider.append).toHaveBeenCalledTimes(second ? 2 : 1)
+  expect(provider.plan).toHaveBeenCalledTimes(1)
+  const row = await t.run((ctx) => ctx.db.get(id))
+  expect(!!row?.receipt).toBe(!success)
+  if (success) {
+    expect(row?.anchor).toEqual(await anchorFor(lists))
+    expect(row?.history?.[0]).toMatchObject({
+      trigger: 'verify',
+      addedApple: second ? 0 : 1,
+      addedSpotify: second ? 1 : 0,
+    })
+    expect(await t.mutation(api.control, { id, command: 'verify' })).toBe(false)
+  }
+})
+it('only reconciles a legacy write when a replay of the same single append reproduces its exact tail', async () => {
+  const { t, id, provider, run, lists } = await setup()
+  provider.append.mockImplementationOnce(async (side, items) => {
+    lists[side].push(...items)
+    throw Error('lost response')
+  })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  await t.run(async (ctx) => {
+    const row = await ctx.db.get(id)
+    const history = row!.history!
+    history[0]!.requests.push({ provider: 'Apple Music', endpoint: 'append', count: 1 })
+    await ctx.db.patch(id, { receipt: undefined, history })
+  })
+  const tail = lists.apple[2]!
+  lists.apple[2] = { ...tail, id: 'another edition' }
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  lists.apple[2] = tail
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'verified', addedApple: 1, addedSpotify: 0, deferred: 1 })
+  expect(provider.append).toHaveBeenCalledTimes(1)
+})

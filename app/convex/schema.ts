@@ -1,4 +1,4 @@
-import { pairDetails, snapshot } from './pairData'
+import { pairDetails, receipt, snapshot } from './pairData'
 import { maintenanceFields } from './maintenanceData'
 import { storedCleanup } from './cleanupData'
 import { coverage, plan, syncRun } from './dialData'
@@ -47,6 +47,7 @@ export default defineSchema({
   browserWrite: defineTable({ until: v.number() }),
   playlistPairs: defineTable({
     ...pairDetails,
+    receipt: v.optional(receipt),
     snapshot: v.optional(snapshot),
     matcherRevision: v.optional(v.number()),
     lastManual: v.optional(v.number()),

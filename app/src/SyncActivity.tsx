@@ -16,6 +16,7 @@ const feedback = {
   started: '',
 }
 const runLabels = {
+  verify: 'Readback',
   manual: 'Manual',
   initial: 'First sync',
   scheduled: 'Scheduled',
@@ -72,7 +73,21 @@ export function ActivityDetails({ row }: { row: Row }) {
         </>
       )}
       {row.state === 'pending' && (
-        <p>A service didn’t confirm the last addition. Sync is paused to avoid duplicates.</p>
+        <>
+          <p>Sync is paused to avoid duplicates. Verify only checks both playlists without adding tracks.</p>
+          {row.verification && (
+            <p>
+              {
+                {
+                  unchanged: 'The addition hasn’t appeared yet.',
+                  prefix: 'The original playlist order or membership has changed.',
+                  mismatch: 'The new entries don’t match the requested versions.',
+                  unavailable: 'We couldn’t confirm exactly which tracks were added.',
+                }[row.verification]
+              }
+            </p>
+          )}
+        </>
       )}
       {row.state === 'reconnect' && <p>Check your music connections before retrying.</p>}
       {row.holds?.length ? (
@@ -146,7 +161,7 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
     setStarting(true)
     setMessage('')
     try {
-      setMessage(feedback[await sync({ id: row.pairId })])
+      setMessage(feedback[await sync({ id: row.pairId, verify: row.state === 'pending' })])
     } catch {
       setMessage('Couldn’t start a check. Refresh and try again.')
     } finally {
@@ -158,9 +173,10 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
       <button type="button" className="bare" onClick={() => setOpen(true)}>
         <History size={16} /> {paused ? 'View pause' : 'Activity'}
       </button>
-      {!paused && (
+      {row.state !== 'changed' && (
         <button type="button" disabled={checking || starting} onClick={start}>
-          <RefreshCw size={15} /> {checking || starting ? 'Checking…' : 'Sync now'}
+          <RefreshCw size={15} />{' '}
+          {checking || starting ? 'Checking…' : row.state === 'pending' ? 'Verify only' : 'Sync now'}
         </button>
       )}
       {message && <small role="status">{message}</small>}

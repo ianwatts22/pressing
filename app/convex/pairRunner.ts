@@ -1,7 +1,7 @@
 'use node'
 import { matcherRevision, trigger } from './pairData'
 import { monitorSync, beginRequest } from '../engine/syncDiagnostics'
-import { describeChanges, pairSnapshot } from '../engine/pairChanges'
+import { appendReceipt, describeChanges, pairSnapshot, verifyTail } from '../engine/pairChanges'
 import { scanSummary } from './maintenanceSummary'
 import {
   breakdown,
@@ -100,7 +100,10 @@ export const run = internalAction({
   },
   returns: v.null(),
   handler: async (ctx, { incremental, trigger, ...ticket }): Promise<null> => {
-    const row: Job | null = await ctx.runQuery(internal.pairs.load, ticket)
+    const row: Job | null = await ctx.runQuery(internal.pairs.load, {
+      ...ticket,
+      verify: trigger === 'verify',
+    })
     if (!row) return null
     const signal = AbortSignal.timeout(240000)
     governSearch(signal, {
@@ -110,7 +113,7 @@ export const run = internalAction({
     let appleRetryAt = 0
     let awaitingConfirmation = false
     const stats = monitorSync(signal)
-    const details: Pick<Job, 'snapshot' | 'changes' | 'holds' | 'retryAt'> = {}
+    const details: Pick<Job, 'snapshot' | 'changes' | 'holds' | 'retryAt' | 'verification'> = {}
     const result = {
       addedApple: 0,
       addedSpotify: 0,
@@ -154,11 +157,52 @@ export const run = internalAction({
       await check()
       const lists = await provider.read()
       const previous = row.anchor
-      const prefix = await anchorFor({
+      const before = {
         apple: lists.apple.slice(0, previous.apple),
         spotify: lists.spotify.slice(0, previous.spotify),
-      })
+      }
+      const prefix = await anchorFor(before)
       const unchanged = lists.apple.length === previous.apple && lists.spotify.length === previous.spotify
+      if (trigger === 'verify') {
+        details.changes = await describeChanges(previous, row.snapshot, lists)
+        if (prefix.digest !== previous.digest || unchanged) {
+          details.verification = prefix.digest !== previous.digest ? 'prefix' : 'unchanged'
+          return 'pending'
+        }
+        details.verification = 'unavailable'
+        let receipt = row.receipt
+        let remaining = row.deferred
+        // Older jobs lack a receipt. Only accept an exact replay of a single recorded request.
+        if (!receipt) {
+          const last = row.history?.find((run) => run.trigger !== 'verify')
+          const writes = last?.requests.filter((request) => request.endpoint === 'append') ?? []
+          if (last?.outcome !== 'pending' || writes.length !== 1 || writes[0]!.count !== 1) return 'pending'
+          const side = writes[0]!.provider === 'Apple Music' ? 'apple' : 'spotify'
+          const prior = await provider.plan(before, row.cursor ?? 0)
+          receipt = await appendReceipt(side, prior.additions[side])
+          remaining =
+            prior.deferred +
+            (prior.backlog ?? 0) +
+            prior.additions[side === 'apple' ? 'spotify' : 'apple'].length
+        } else {
+          remaining = Math.max(0, remaining - receipt.count)
+        }
+        if (!(await verifyTail(previous, lists, receipt))) {
+          details.verification = 'mismatch'
+          return 'pending'
+        }
+        const summary = summarizePairHolds(lists, { holds: row.holds, deferred: remaining })
+        result.held = summary.held
+        result.deferred = summary.deferred
+        details.holds = summary.holds
+        details.changes = []
+        details.snapshot = await pairSnapshot(lists)
+        result.anchor = await anchorFor(lists)
+        result.cursor = 0
+        if (receipt.side === 'apple') result.addedApple = receipt.count
+        else result.addedSpotify = receipt.count
+        return 'verified'
+      }
       if (prefix.digest !== previous.digest || (!row.checked && !unchanged)) {
         details.changes = await describeChanges(previous, row.snapshot, lists)
         return 'changed'
@@ -188,11 +232,19 @@ export const run = internalAction({
           else result.addedSpotify = plan.additions.spotify.length
           result.cursor = 0
           summarize(current, side === 'apple' ? plan.additions.spotify.length : 0)
-          await ctx.runMutation(internal.pairs.checkpoint, { ...ticket, pending: false })
+          await ctx.runMutation(internal.pairs.checkpoint, {
+            ...ticket,
+            pending: false,
+            confirmed: result.anchor,
+          })
         },
         append: async (side, items) => {
           await check()
-          await ctx.runMutation(internal.pairs.checkpoint, { ...ticket, pending: true })
+          await ctx.runMutation(internal.pairs.checkpoint, {
+            ...ticket,
+            pending: true,
+            receipt: await appendReceipt(side, items),
+          })
           awaitingConfirmation = true
           await provider.append(side, items)
         },
