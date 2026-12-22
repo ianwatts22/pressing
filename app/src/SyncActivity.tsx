@@ -51,8 +51,33 @@ function outcome(entry: Entry) {
 
 export function ActivityDetails({ row }: { row: Row }) {
   const latest = row.history?.[0]
+  const coverage = row.coverage
   return (
     <div className="syncActivity">
+      {coverage && (
+        <>
+          <h3>
+            {coverage.shared} {coverage.shared === 1 ? 'match' : 'matches'} across both playlists
+          </h3>
+          {(['apple', 'spotify'] as const).map((side) => {
+            const repeats = side === 'apple' ? coverage.appleRepeats : coverage.spotifyRepeats
+            return (
+              <div key={side} className="activityItem">
+                <span>{providers[side]}</span>
+                <b>
+                  {coverage[side]} entries
+                  {repeats ? ' · ' + repeats + (repeats === 1 ? ' repeat' : ' repeats') : ''}
+                </b>
+              </div>
+            )
+          })}
+          {!!row.held && (
+            <p>
+              Some held tracks may already be on both playlists under different credits or recording codes.
+            </p>
+          )}
+        </>
+      )}
       {row.state === 'changed' && (
         <>
           <h3>Sync paused</h3>

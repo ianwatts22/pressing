@@ -4,6 +4,7 @@ import { matcherRevision, trigger } from './pairData'
 import { monitorSync, beginRequest } from '../engine/syncDiagnostics'
 import {
   prefixIdentity,
+  matchingInputs,
   inspectUnconfirmed,
   appendReceipt,
   describeChanges,
@@ -44,6 +45,7 @@ import {
   anchorFor,
   applyPair,
   pairDiff,
+  pairCoverage,
   WriteDeclined,
   summarizePairHolds,
 } from '../engine/pairSync'
@@ -121,7 +123,7 @@ export const run = internalAction({
     let appleRetryAt = 0
     let awaitingConfirmation = false
     const stats = monitorSync(signal)
-    const details: Pick<Job, 'snapshot' | 'changes' | 'holds' | 'retryAt' | 'verification'> = {}
+    const details: Pick<Job, 'coverage' | 'snapshot' | 'changes' | 'holds' | 'retryAt' | 'verification'> = {}
     const result = {
       addedApple: 0,
       addedSpotify: 0,
@@ -204,6 +206,7 @@ export const run = internalAction({
           details.changes = []
           result.anchor = await anchorFor(lists)
           result.cursor = 0
+          details.coverage = pairCoverage(lists)
           return 'verified'
         }
         if ((await prefixIdentity(before)) !== receipt.prefix) {
@@ -223,6 +226,7 @@ export const run = internalAction({
         details.snapshot = await pairSnapshot(lists)
         result.anchor = await anchorFor(lists)
         result.cursor = 0
+        details.coverage = pairCoverage(lists)
         if (receipt.side === 'apple') result.addedApple = receipt.count
         else result.addedSpotify = receipt.count
         return 'verified'
@@ -231,13 +235,22 @@ export const run = internalAction({
         details.changes = await describeChanges(previous, row.snapshot, lists)
         return 'changed'
       }
+      const stable = unchanged && row.snapshot?.evidence === (await matchingInputs(lists))
       if (incremental && unchanged) {
-        if (!row.snapshot) details.snapshot = await pairSnapshot(lists)
+        const summary = summarizePairHolds(lists, {
+          holds: stable ? row.holds : undefined,
+          deferred: row.deferred,
+        })
+        result.held = summary.held
+        result.deferred = summary.deferred
+        details.holds = summary.holds
+        details.coverage = pairCoverage(lists)
+        if (!stable) details.snapshot = await pairSnapshot(lists)
         return 'unchanged'
       }
       const plan = await provider.plan(
         lists,
-        unchanged && row.matcherRevision === matcherRevision ? (row.cursor ?? 0) : 0,
+        stable && row.matcherRevision === matcherRevision ? (row.cursor ?? 0) : 0,
       )
       const initial = summarizePairHolds(lists, {
         ...plan,
@@ -296,6 +309,7 @@ export const run = internalAction({
       if (plan.retryAt) details.retryAt = plan.retryAt
       result.cursor = plan.cursor ?? 0
       details.snapshot ??= await pairSnapshot(after)
+      details.coverage = pairCoverage(after)
       result.anchor = await anchorFor(after)
       result.addedApple = plan.additions.apple.length
       result.addedSpotify = plan.additions.spotify.length

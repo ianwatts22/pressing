@@ -1,7 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { trials } from '../decisions/trials'
 import { demo } from './sample'
-import { pairDiff, planPair, summarizePairHolds, verifiedCandidate, type Lists } from './pairSync'
+import {
+  pairCoverage,
+  pairDiff,
+  planPair,
+  summarizePairHolds,
+  verifiedCandidate,
+  type Lists,
+} from './pairSync'
 import { SearchPaused } from './searchGate'
 import type { Track } from './types'
 
@@ -186,7 +193,9 @@ it('removes newly blocked title collisions from the cursor before resuming', asy
   const apple = [track(1), track(2, { title: 'Song 1' }), track(3)]
   const first = await planPair({ apple, spotify: [] }, async (_, t) => (t.id === 'a1' ? [] : [t]), 2)
   expect(first.cursor).toBe(0)
-  expect(first.holds).toEqual([{ side: 'spotify', reason: 'Similar title already present', count: 1 }])
+  expect(first.holds).toEqual([
+    { side: 'spotify', reason: 'Same release details, recording code differs', count: 1 },
+  ])
   const second = await planPair(
     { apple, spotify: first.additions.spotify },
     async (_, t) => [t],
@@ -201,4 +210,53 @@ it('does not resolve a missing rating with an unrelated album in either directio
   const b = { ...a, id: 'different', album: 'Unrelated', explicit: false }
   expect(verifiedCandidate(a, [b])).toBeUndefined()
   expect(verifiedCandidate(b, [a])).toBeUndefined()
+})
+
+it('separates covered repeats from same-code conflicts and alternate codes without searching or appending', async () => {
+  const a = track(1)
+  const b = track(2)
+  const x = track(3)
+  const input = {
+    apple: [a, b, x],
+    spotify: [
+      a,
+      { ...a, id: 'repeat', seconds: 210 },
+      { ...b, title: 'Song 2 (Dub)' },
+      { ...x, isrc: track(4).isrc },
+    ],
+  }
+  const lookup = vi.fn(async () => [])
+  const plan = await planPair(input, lookup)
+  expect(lookup).not.toHaveBeenCalled()
+  expect(plan.additions).toEqual({ apple: [], spotify: [] })
+  expect(plan.reasons).toEqual({
+    'Recording code matches, details differ': 2,
+    'Same release details, recording code differs': 2,
+  })
+  expect(pairCoverage(input)).toEqual({ shared: 1, apple: 3, spotify: 4, appleRepeats: 0, spotifyRepeats: 1 })
+})
+it('guards the existing match count against wrong credits, versions and ratings', () => {
+  const a = track(1)
+  for (const fields of [
+    { title: 'New Song' },
+    { artist: 'Another artist' },
+    { version: 'Clean edit' },
+    { explicit: true },
+    { available: false },
+  ]) {
+    expect(pairDiff({ apple: [a], spotify: [{ ...a, ...fields }] }).shared).toBe(0)
+  }
+  expect(pairDiff({ apple: [{ ...a, explicit: null }], spotify: [{ ...a, explicit: true }] }).shared).toBe(0)
+})
+
+it('does not chain duration tolerances or ignore live versions named on albums', () => {
+  const a = track(1)
+  const s = track(1, { seconds: 213 })
+  expect(pairCoverage({ apple: [a], spotify: [s, { ...s, seconds: 214 }] })).toMatchObject({
+    shared: 1,
+    spotifyRepeats: 0,
+  })
+  const live = track(1, { album: 'Signal (Live)' })
+  expect(pairDiff({ apple: [a], spotify: [live] }).shared).toBe(0)
+  expect(pairCoverage({ apple: [a], spotify: [a, live] }).spotifyRepeats).toBe(0)
 })

@@ -3,7 +3,11 @@ import { code } from './matcher'
 
 // One Spotify occurrence can cover only one Apple occurrence. Reassign an
 // earlier match when it would otherwise consume another entry's only option.
-export function matchedPositions(apple: Track[], spotify: Track[]) {
+export function matchedPositions(
+  apple: Track[],
+  spotify: Track[],
+  agrees?: (apple: Track, spotify: Track) => boolean,
+) {
   const groups = new Map<string, number[]>()
   for (const [index, item] of spotify.entries()) {
     if (!code(item) || !item.available || !item.seconds) continue
@@ -20,7 +24,8 @@ export function matchedPositions(apple: Track[], spotify: Track[]) {
       if (
         visited.has(j) ||
         Math.abs(t.seconds - s.seconds!) > 3 ||
-        (t.explicit !== null && s.explicit !== t.explicit)
+        (t.explicit !== null && s.explicit !== t.explicit) ||
+        (agrees && !agrees(t, s))
       )
         continue
       visited.add(j)
