@@ -271,3 +271,66 @@ it.each([
     advice: { choice: 'prefer' },
   })
 })
+
+it.each([
+  ['Aurora - Single', undefined],
+  ['Sunrise - EP', false],
+] as const)('suggests a deluxe album over %s without authorizing a catalog write', (album, isSingle) => {
+  const shorter = { ...artist, id: '202', album, isSingle, library: false }
+  const regular = { ...artist, library: false }
+  const deluxe = { ...regular, id: '203', album: 'Polar (Deluxe Version)' }
+  for (const options of [
+    [shorter, regular, deluxe],
+    [deluxe, regular, shorter],
+  ]) {
+    expect(compilationReview([hits], [], '', options)[0]).toMatchObject({
+      target: null,
+      reviewOrigin: 'catalog',
+      reviewTarget: deluxe,
+      advice: { choice: 'prefer' },
+    })
+  }
+})
+
+it.each([
+  ['Dawn & Jade', 'Jade & Dawn'],
+  ['Jade', 'Dawn, Jade & River'],
+  ['Jade & Dawn', 'Jade'],
+])('reviews a verified joint credit for %s on %s without promoting the match', (artistName, albumArtist) => {
+  const source = { ...hits, artist: artistName! }
+  const target = { ...artist, artist: artistName!, albumArtist: albumArtist!, library: false }
+  expect(compilationReview([source], [], '', [target])[0]).toMatchObject({
+    target: null,
+    reviewTarget: target,
+    advice: { choice: 'prefer' },
+  })
+})
+
+it.each([{ album: 'Aurora' }, { album: 'Aurora - Single', isSingle: false }, { album: 'Other' }])(
+  'keeps competing artist albums ambiguous for %j',
+  (patch) => {
+    const other = { ...artist, id: '202', ...patch }
+    expect(compilationReview([hits], [], '', [artist, other])[0]).toMatchObject({
+      status: 'ambiguous',
+      target: null,
+      reviewTarget: null,
+    })
+  },
+)
+
+it.each([
+  { artist: 'Jade & River' },
+  { albumArtist: 'Moon' },
+  { album: 'Festival 2019' },
+  { album: 'Polar (Remastered)' },
+  { title: 'Aurora (Live)' },
+  { title: 'Aurora (feat. River)' },
+  { seconds: 228 },
+  { explicit: false },
+  { available: false },
+  { isrc: 'ZZABC2600002' },
+])('rejects a joint credit with conflicting evidence %j', (patch) => {
+  const source = { ...hits, artist: 'Jade & Dawn' }
+  const target = { ...artist, artist: source.artist, ...patch }
+  expect(compilationReview([source], [], '', [target])[0]).toMatchObject({ target: null, reviewTarget: null })
+})

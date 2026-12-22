@@ -1,11 +1,42 @@
-import { choosePlaylistSync } from './sync'
+import { reviewMatch, resolveEdition } from './reviewMatch'
+import { artistRemix, barcodeCheck } from './barcode'
 import { SearchPaused } from './searchGate'
 import { matchedPositions } from './coverage'
-import { identity, code, words, isCompilation, sameFeature } from './matcher'
+import {
+  identity,
+  code,
+  words,
+  isCompilation,
+  sameFeature,
+  compareCatalogRelease,
+  songCredits,
+} from './matcher'
 import type { Track } from './types'
 
 export type Lists = { apple: Track[]; spotify: Track[] }
 export type Side = keyof Lists
+
+const localReasons = [
+  'Missing recording code',
+  'Recording code already present or repeated',
+  'Incomplete track',
+  'Similar title already present',
+] as const
+export const pairHoldReasons = [
+  ...localReasons,
+  'Previously reviewed',
+  'No complete catalog result',
+  'No matching code',
+  'Rating conflict',
+  'Version differs',
+  'Credits differ',
+  'Duration differs',
+  'Ambiguous release',
+  'Already in playlist',
+  'Needs recheck',
+] as const
+export type PairHoldReason = (typeof pairHoldReasons)[number]
+export type PairHold = { side: Side; reason: PairHoldReason; count: number }
 
 function sameEntry(a: Track, b: Track) {
   return (
@@ -36,7 +67,18 @@ export function coveredRepeats(tracks: Track[], positions: number[]) {
   )
 }
 
-const titleKey = (t: Track) => words(t.title.replace(/\s*[(\[]feat\.?\s+.*$/i, ''))
+const titleKey = (t: Track) =>
+  songCredits(t)
+    .title.replace(/ original mix$/, '')
+    .replaceAll('œ', 'oe')
+const complete = (t: Track) =>
+  t.id &&
+  t.available &&
+  t.seconds &&
+  t.seconds > 0 &&
+  Number.isFinite(t.seconds) &&
+  titleKey(t) &&
+  words(t.artist)
 function candidates(source: Track[], other: Track[], covered: number[]) {
   const positions = new Set(covered)
   const seen = new Set(other.map(code))
@@ -48,12 +90,12 @@ function candidates(source: Track[], other: Track[], covered: number[]) {
   for (const [i, t] of source.entries()) {
     if (positions.has(i + 1) || repeats.has(i + 1)) continue
     const id = code(t)
-    if (!id || seen.has(id) || !t.available || !t.seconds || !titleKey(t) || titles.has(titleKey(t))) {
+    if (!id || seen.has(id) || !complete(t) || titles.has(titleKey(t))) {
       const why = !id
         ? 'Missing recording code'
         : seen.has(id)
           ? 'Recording code already present or repeated'
-          : !t.available || !t.seconds || !titleKey(t)
+          : !complete(t)
             ? 'Incomplete track'
             : 'Similar title already present'
       holds[why] = (holds[why] ?? 0) + 1
@@ -75,111 +117,216 @@ export function pairDiff({ apple, spotify }: Lists) {
   }
 }
 
-const album = (t: Track) => words(t.album.replace(/\s+-\s+(?:single|ep)$/i, ''))
-function compatible(t: Track, p: Track) {
-  if (
-    !code(t) ||
-    code(t) !== code(p) ||
-    !t.available ||
-    !p.available ||
-    !t.seconds ||
-    !p.seconds ||
-    Math.abs(t.seconds - p.seconds) > 3
-  )
-    return false
-  if (words(t.version) !== words(p.version) || !words(t.title) || !words(t.artist)) return false
-  if ((words(t.title) !== words(p.title) || words(t.artist) !== words(p.artist)) && !sameFeature(t, p))
-    return false
-  if (
-    t.explicit !== p.explicit &&
-    (t.explicit || p.explicit || !album(t) || album(t) !== album(p) || Math.abs(t.seconds - p.seconds) > 1)
-  )
-    return false
-  return true
-}
-export function verifiedCandidate(t: Track, picks: Track[]) {
-  if (t.explicit === null) return choosePlaylistSync(t, picks)
-  if (picks.some((p) => code(p) === code(t) && p.explicit !== null && p.explicit !== t.explicit)) return
+const album = (t: Track) => words(t.album.replace(/\s+[-–—]\s+(?:single|ep)$/i, ''))
+const sameVersion = (a: Track, b: Track) =>
+  !compareCatalogRelease(a, b).reasons.includes('Title or version differs')
 
-  const candidates = picks.filter((p) => compatible(t, p))
-  const exact = candidates.filter((p) => !!album(t) && album(t) === album(p))
-  if (exact.length === 1) return exact[0]
-  if (candidates.length === 1 && !isCompilation(candidates[0]!)) return candidates[0]
+type Decision = { pick: Track } | { reason: PairHoldReason }
+
+function decide(source: Track, picks: Track[]): Decision {
+  if (!picks.length) return { reason: 'No complete catalog result' }
+  const exact = picks.filter((t) => code(source) && code(source) === code(t))
+  if (!exact.length) return { reason: 'No matching code' }
+  if (exact.some((t) => t.explicit !== null && t.explicit !== (source.explicit ?? false)))
+    return { reason: 'Rating conflict' }
+  if (new Set(exact.map((t) => t.id)).size !== exact.length) return { reason: 'Ambiguous release' }
+  if (!complete(source)) return { reason: 'Incomplete track' }
+  const available = exact.filter(complete)
+  if (!available.length) return { reason: 'No complete catalog result' }
+  const rated = available.filter((t) => t.explicit !== null || source.explicit === false)
+  if (!rated.length) return { reason: 'Rating conflict' }
+  const timed = rated.filter(
+    (t) =>
+      Math.abs(t.seconds! - source.seconds!) <= (source.explicit === null || t.explicit === null ? 1 : 3),
+  )
+  if (!timed.length) return { reason: 'Duration differs' }
+
+  // Apple omits ratings on many ordinary releases. Compare an unrated candidate only
+  // against a non-explicit source on the same album and return the original metadata.
+  const releases = timed.filter(
+    (t) => (source.explicit !== null && t.explicit !== null) || (album(t) && album(t) === album(source)),
+  )
+  if (!releases.length) return { reason: 'Rating conflict' }
+  const viable = releases.filter(
+    (t) =>
+      (source.explicit !== null && t.explicit !== null) ||
+      (album(source) && album(t) && words(source.albumArtist) && words(t.albumArtist)),
+  )
+  if (!viable.length) return { reason: 'No complete catalog result' }
+  const comparisons = viable.map((t) => (t.explicit === null ? { ...t, explicit: false } : t))
+  const reviewed = reviewMatch(source, comparisons)
+  if (reviewed.ambiguous) return { reason: 'Ambiguous release' }
+  const resolution =
+    reviewed.pick ?? artistRemix(source, comparisons) ?? resolveEdition(source, comparisons).pick
+  if (resolution) {
+    const candidate = viable[comparisons.indexOf(resolution)]!
+    if (
+      reviewed.pick ||
+      (source.explicit !== null && candidate.explicit !== null) ||
+      words(source.albumArtist) === words(candidate.albumArtist)
+    )
+      return { pick: candidate }
+  }
+
+  const versions = viable.filter((t) => sameVersion(source, t))
+  if (!versions.length) return { reason: 'Version differs' }
+  if (versions.length === 1 && barcodeCheck(source, versions[0]!) === 'verified')
+    return { pick: versions[0]! }
+  const credits = versions.filter(
+    (t) =>
+      (words(t.artist) === words(source.artist) && words(t.title) === words(source.title)) ||
+      sameFeature(source, t),
+  )
+  if (!credits.length) return { reason: 'Credits differ' }
+  // Keep exact, known-rating matches within the playlist's 3s tolerance. Edition
+  // or credit changes need the stronger evidence from the shared review rules.
+  const exactAlbum = credits.filter(
+    (t) =>
+      source.explicit !== null &&
+      t.explicit === source.explicit &&
+      album(source) &&
+      album(source) === album(t) &&
+      words(t.albumArtist) === words(source.albumArtist) &&
+      !isCompilation(t),
+  )
+  if (exactAlbum.length === 1 && credits.length === 1) return { pick: exactAlbum[0]! }
+  if (
+    credits.length === 1 &&
+    album(credits[0]!) === album(source) &&
+    words(credits[0]!.albumArtist) !== words(source.albumArtist)
+  )
+    return { reason: 'Credits differ' }
+  return { reason: 'Ambiguous release' }
 }
+
+export function verifiedCandidate(t: Track, picks: Track[]) {
+  const decision = decide(t, picks)
+  return 'pick' in decision ? decision.pick : undefined
+}
+
 export const pairBatchSize = 40
 export type Lookup = (side: Side, t: Track) => Promise<Track[]>
-export async function planPair(lists: Lists, lookup: Lookup, limit = pairBatchSize, skip = 0) {
-  const { toApple, toSpotify, shared } = pairDiff(lists)
-  const additions: Lists = { apple: [], spotify: [] }
-  const reasons: Record<string, number> = {}
-  const hold = (why: string, count = 1) => {
-    reasons[why] = (reasons[why] ?? 0) + count
-  }
-  for (const side of [toApple, toSpotify])
-    for (const [why, count] of Object.entries(side.holds)) hold(why, count)
-  let cursor = 0,
-    backlog = 0
-  let deferred = 0,
-    retryAt = 0
-  let held = toApple.held + toSpotify.held
+
+function intrinsicHolds(diff: ReturnType<typeof pairDiff>): PairHold[] {
+  const holds: PairHold[] = []
   for (const side of ['apple', 'spotify'] as const) {
-    const { eligible } = side === 'apple' ? toApple : toSpotify
+    const data = side === 'apple' ? diff.toApple : diff.toSpotify
+    for (const reason of localReasons) {
+      const count = data.holds[reason]
+      if (count) holds.push({ side, reason, count })
+    }
+  }
+  return holds
+}
+
+export function summarizePairHolds(
+  after: Lists,
+  plan: { holds?: PairHold[]; deferred: number; backlog?: number },
+) {
+  const diff = pairDiff(after)
+  const holds = intrinsicHolds(diff)
+  let remaining = plan.deferred + (plan.backlog ?? 0)
+  let deferred = 0
+  for (const side of ['apple', 'spotify'] as const) {
+    let eligible = (side === 'apple' ? diff.toApple : diff.toSpotify).eligible.length
+    for (const hold of plan.holds ?? []) {
+      if (hold.side !== side || localReasons.some((r) => r === hold.reason)) continue
+      const count = Math.min(eligible, hold.count)
+      if (count) holds.push({ ...hold, count })
+      eligible -= count
+    }
+    const pending = Math.min(remaining, eligible)
+    remaining -= pending
+    deferred += pending
+    if (eligible > pending) holds.push({ side, reason: 'Needs recheck', count: eligible - pending })
+  }
+  return { held: holds.reduce((n, h) => n + h.count, 0), holds, deferred }
+}
+
+export async function planPair(lists: Lists, lookup: Lookup, limit = pairBatchSize, skip = 0) {
+  if (!Number.isSafeInteger(limit) || limit < 0 || !Number.isSafeInteger(skip) || skip < 0)
+    throw new RangeError('Invalid pair batch bounds')
+  const diff = pairDiff(lists)
+  const additions: Lists = { apple: [], spotify: [] }
+  const results = new Map<Track, PairHoldReason | 'deferred' | 'backlog'>()
+  let retryAt = 0
+  limit = Math.min(pairBatchSize, limit)
+  for (const side of ['apple', 'spotify'] as const) {
+    const { eligible } = side === 'apple' ? diff.toApple : diff.toSpotify
     const used = new Set(lists[side].map((t) => t.id))
+    const titles = new Set(lists[side].map(titleKey))
     for (const t of eligible) {
       if (skip-- > 0) {
-        cursor++
-        held++
-        hold('Previously reviewed')
+        results.set(t, 'Previously reviewed')
         continue
       }
       if (limit-- <= 0) {
-        backlog++
+        results.set(t, 'backlog')
         continue
       }
       if (retryAt && side === 'spotify') {
-        deferred++
+        results.set(t, 'deferred')
         continue
       }
-      let pick
+      let decision: Decision
       try {
-        const picks = await lookup(side, t)
-        pick = verifiedCandidate(t, picks)
-        if (!pick)
-          hold(
-            !picks.length
-              ? 'No complete catalog result'
-              : !picks.some((p) => code(p) === code(t))
-                ? 'No matching code'
-                : !picks.some((p) => compatible(t, p))
-                  ? 'Version, credits, rating or length differ'
-                  : 'Ambiguous release',
-          )
-        else if (used.has(pick.id)) hold('Already in playlist')
+        decision = decide(t, await lookup(side, t))
       } catch (e) {
         if (side !== 'spotify' || !(e instanceof SearchPaused)) throw e
         retryAt = e.until
-        deferred++
+        results.set(t, 'deferred')
         continue
       }
-      if (!pick || used.has(pick.id)) {
-        cursor++
-        held++
-        continue
+      if ('reason' in decision) results.set(t, decision.reason)
+      else if (used.has(decision.pick.id)) results.set(t, 'Already in playlist')
+      else if (titles.has(titleKey(decision.pick))) results.set(t, 'Similar title already present')
+      else {
+        additions[side].push(decision.pick)
+        used.add(decision.pick.id)
+        titles.add(titleKey(decision.pick))
       }
-      additions[side].push(pick)
-      used.add(pick.id)
     }
   }
+  // Adding a track can cover a repeat or turn a different recording into a
+  // title collision. Advance only over reviewed rows that are still eligible.
+  const next =
+    additions.apple.length || additions.spotify.length
+      ? pairDiff({
+          apple: [...lists.apple, ...additions.apple],
+          spotify: [...lists.spotify, ...additions.spotify],
+        })
+      : diff
+  const holds = intrinsicHolds(next)
+  let deferred = 0,
+    backlog = 0,
+    cursor = 0
+  for (const side of ['apple', 'spotify'] as const) {
+    const { eligible } = side === 'apple' ? next.toApple : next.toSpotify
+    const counts = new Map<PairHoldReason, number>()
+    for (const t of eligible) {
+      const outcome = results.get(t) ?? 'Needs recheck'
+      if (outcome === 'deferred') deferred++
+      else if (outcome === 'backlog') backlog++
+      else {
+        counts.set(outcome, (counts.get(outcome) ?? 0) + 1)
+        cursor++
+      }
+    }
+    for (const [reason, count] of counts) holds.push({ side, reason, count })
+  }
+  const reasons: Record<string, number> = {}
+  for (const { reason, count } of holds) reasons[reason] = (reasons[reason] ?? 0) + count
   return {
     additions,
     reasons,
-    held,
+    holds,
+    held: holds.reduce((n, h) => n + h.count, 0),
     deferred,
     backlog,
     cursor: deferred || backlog ? cursor : 0,
     retryAt,
-    shared,
-    repeats: toApple.repeats + toSpotify.repeats,
+    shared: diff.shared,
+    repeats: diff.toApple.repeats + diff.toSpotify.repeats,
   }
 }
 

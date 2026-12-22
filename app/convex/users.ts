@@ -1,7 +1,8 @@
 import { disconnectedTools, record, recordScan, scanCounts } from './maintenanceData'
 import { linkedDuringCleanup, storedCleanup, batchView } from './cleanupData'
 import { internal } from './_generated/api'
-import { enrollPair, release } from './pairs'
+import { pairDetails } from './pairData'
+import { enrollPair, release, requestSync } from './pairs'
 import { spotifyCooldown } from './searchBudget'
 import { ConvexError, v } from 'convex/values'
 import { env, internalMutation, mutation, query, type QueryCtx } from './_generated/server'
@@ -38,6 +39,8 @@ export const current = query({
 
 const status = v.array(
   v.object({
+    ...pairDetails,
+    pairId: v.optional(v.id('playlistPairs')),
     name: v.string(),
     twoWay: v.boolean(),
     cadence: v.string(),
@@ -76,6 +79,16 @@ async function summary(ctx: QueryCtx, token: string) {
   for (const item of [pair, ...children]) {
     if (!item || (item.parent && item.manager !== viewer._id)) continue
     rows.push({
+      ...(viewer.connectedTools && pair?.manager === viewer._id && item.manager === viewer._id
+        ? {
+            pairId: item._id,
+            history: item.history,
+            holds: item.holds,
+            changes: item.changes,
+            retryAt: item.retryAt,
+            recheckAt: item.recheckAt,
+          }
+        : {}),
       name: item.label ?? links.pairName,
       twoWay: true,
       cadence:
@@ -180,6 +193,25 @@ async function authorized(ctx: QueryCtx) {
   if (!session) throw new ConvexError({ code: 'denied' })
   return session
 }
+export const syncNow = mutation({
+  args: { id: v.id('playlistPairs') },
+  returns: v.union(
+    v.literal('started'),
+    v.literal('busy'),
+    v.literal('recent'),
+    v.literal('paused'),
+    v.literal('cooldown'),
+  ),
+  handler: async (ctx, { id }) => {
+    const { viewer, root } = await authorized(ctx)
+    const pair = id === root._id ? root : await ctx.db.get(id)
+    if (!pair || pair.manager !== viewer._id || (pair.parent ?? pair._id) !== root._id)
+      throw new ConvexError({ code: 'denied' })
+    if (root.waiting?.length || (root.reservedUntil ?? 0) > Date.now()) return 'busy' as const
+    return requestSync(ctx, pair)
+  },
+})
+
 export const beginRead = internalMutation({
   args: {
     scan: v.boolean(),

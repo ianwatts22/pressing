@@ -4,6 +4,7 @@ import { spotifyMatches } from './spotifySync'
 import { pairBatchSize, WriteDeclined, planPair, type Lists, type Side } from './pairSync'
 import { retryDelay } from './operations'
 import { pauseSearch } from './searchGate'
+import { beginRequest, quotaExceeded } from './syncDiagnostics'
 import type { Track } from './types'
 
 export const pairBinding = z.object({
@@ -15,60 +16,90 @@ export const pairBinding = z.object({
 export type Binding = z.infer<typeof pairBinding>
 export type Access = { developer: string; user: string; token: string }
 
+function appleTarget(pair: Binding, developer: string, user: string) {
+  return {
+    appleURL: 'https://api.music.apple.com/v1/me/library/playlists/' + pair.apple,
+    appleHeaders: { Authorization: 'Bearer ' + developer, 'Music-User-Token': user },
+  }
+}
+function spotifyTarget(pair: Binding, token: string) {
+  return {
+    spotifyURL: 'https://api.spotify.com/v1/playlists/' + pair.spotify,
+    spotifyHeaders: { Authorization: 'Bearer ' + token },
+  }
+}
+
+export async function applePlaylistOwner(
+  pair: Binding,
+  developer: string,
+  user: string,
+  signal: AbortSignal,
+) {
+  const { appleURL, appleHeaders } = appleTarget(pairBinding.parse(pair), developer, user)
+  const a = await createReadSession(signal).apple.request(new URL(appleURL), appleHeaders)
+  const attrs = z
+    .object({
+      data: z
+        .array(
+          z.object({
+            id: z.literal(pair.apple),
+            attributes: z.object({
+              name: z.literal(pair.appleName),
+              playParams: z.object({ globalId: z.string().optional() }).nullish(),
+              canEdit: z.literal(true),
+              isPublic: z.boolean().optional(),
+              isCollaborative: z.literal(false).optional(),
+            }),
+          }),
+        )
+        .length(1),
+    })
+    .safeParse(a)
+  if (!attrs.success) throw Error('Apple Music did not confirm an editable personal playlist.')
+
+  const visible = attrs.data.data[0]!.attributes.isPublic
+  return {
+    sharedId: attrs.data.data[0]!.attributes.playParams?.globalId,
+    appleVisibility: visible === undefined ? 'unknown' : visible ? 'public' : 'private',
+  }
+}
+
+export async function spotifyPlaylistOwner(pair: Binding, token: string, signal: AbortSignal) {
+  const { spotifyURL, spotifyHeaders } = spotifyTarget(pairBinding.parse(pair), token)
+  const session = createReadSession(signal)
+  const [s, me] = await Promise.all([
+    session.spotify.request(
+      new URL(spotifyURL + '?fields=id,name,owner(id),public,collaborative'),
+      spotifyHeaders,
+    ),
+    session.spotify.request(new URL('https://api.spotify.com/v1/me'), spotifyHeaders),
+  ])
+  const owned = z
+    .object({
+      id: z.literal(pair.spotify),
+      name: z.literal(pair.spotifyName),
+      owner: z.object({ id: z.string().min(1) }),
+      public: z.boolean(),
+      collaborative: z.literal(false),
+    })
+    .safeParse(s)
+  if (!owned.success || owned.data.owner.id !== me.id)
+    throw Error('Spotify did not confirm a playlist you own.')
+
+  return { owner: owned.data.owner.id, public: owned.data.public }
+}
+
 export function pairProviders(binding: Binding, access: Access, signal: AbortSignal) {
   const pair = pairBinding.parse(binding)
   const { developer, user, token } = access
-  const appleHeaders = { Authorization: 'Bearer ' + developer, 'Music-User-Token': user }
-  const spotifyHeaders = { Authorization: 'Bearer ' + token }
-  const appleURL = 'https://api.music.apple.com/v1/me/library/playlists/' + pair.apple
-  const spotifyURL = 'https://api.spotify.com/v1/playlists/' + pair.spotify
+  const { appleURL, appleHeaders } = appleTarget(pair, developer, user)
+  const { spotifyURL, spotifyHeaders } = spotifyTarget(pair, token)
   async function owners() {
-    const session = createReadSession(signal)
-    const [a, s, me] = await Promise.all([
-      session.apple.request(new URL(appleURL), appleHeaders),
-      session.spotify.request(
-        new URL(spotifyURL + '?fields=id,name,owner(id),public,collaborative'),
-        spotifyHeaders,
-      ),
-      session.spotify.request(new URL('https://api.spotify.com/v1/me'), spotifyHeaders),
+    const [apple, spotify] = await Promise.all([
+      applePlaylistOwner(pair, developer, user, signal),
+      spotifyPlaylistOwner(pair, token, signal),
     ])
-    const attrs = z
-      .object({
-        data: z
-          .array(
-            z.object({
-              id: z.literal(pair.apple),
-              attributes: z.object({
-                name: z.literal(pair.appleName),
-                playParams: z.object({ globalId: z.string().optional() }).nullish(),
-                canEdit: z.literal(true),
-                isPublic: z.boolean().optional(),
-                isCollaborative: z.literal(false).optional(),
-              }),
-            }),
-          )
-          .length(1),
-      })
-      .safeParse(a)
-    if (!attrs.success) throw Error('Apple Music did not confirm an editable personal playlist.')
-    const owned = z
-      .object({
-        id: z.literal(pair.spotify),
-        name: z.literal(pair.spotifyName),
-        owner: z.object({ id: z.string().min(1) }),
-        public: z.boolean(),
-        collaborative: z.literal(false),
-      })
-      .safeParse(s)
-    if (!owned.success || owned.data.owner.id !== me.id)
-      throw Error('Spotify did not confirm a playlist you own.')
-    const visible = attrs.data.data[0]!.attributes.isPublic
-    return {
-      sharedId: attrs.data.data[0]!.attributes.playParams?.globalId,
-      owner: owned.data.owner.id,
-      public: owned.data.public,
-      appleVisibility: visible === undefined ? 'unknown' : visible ? 'public' : 'private',
-    }
+    return { ...apple, ...spotify }
   }
   async function read(): Promise<Lists> {
     const session = createReadSession(signal)
@@ -81,10 +112,11 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
   }
   async function plan(lists: Lists, skip = 0) {
     const session = createReadSession(signal)
+    const searches = new Map<string, Track[]>()
     return planPair(
       lists,
       async (side, t) => {
-        if (side === 'spotify') return spotifyMatches(token, t, signal, true, new Map(), true)
+        if (side === 'spotify') return spotifyMatches(token, t, signal, true, searches, 'complete')
         const result = await appleCandidates(t, developer, user, session)
         return result.incomplete ? [] : result.tracks
       },
@@ -100,6 +132,7 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
       items.some((t) => !(apple ? /^\d+$/ : /^[a-zA-Z0-9]{22}$/).test(t.id))
     )
       throw Error('Invalid additions')
+    const incident = beginRequest(signal, apple ? 'Apple Music' : 'Spotify', 'append')
     const response = await fetch(apple ? appleURL + '/tracks' : spotifyURL + '/items', {
       method: 'POST',
       signal,
@@ -110,10 +143,24 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
           ? { data: items.map((t) => ({ id: t.id, type: 'songs' })) }
           : { uris: items.map((t) => 'spotify:track:' + t.id) },
       ),
+    }).catch((error) => {
+      incident?.(null, 'network')
+      throw error
     })
-    if (!apple && response.status === 429) await pauseSearch(signal, retryDelay(response, 60000))
-    if ([401, 403, 429].includes(response.status)) throw new WriteDeclined(response.status)
-    if (!response.ok) throw Error('Unconfirmed append')
+    if (response.ok) return
+    if (response.status === 429) {
+      const quota = await quotaExceeded(response)
+      const delay = Math.max(quota ? 60000 : 1000, retryDelay(response, 60000))
+      incident?.(response, quota ? 'quota' : 'rate_limit', delay)
+      if (!apple) await pauseSearch(signal, delay)
+      throw new WriteDeclined(response.status)
+    }
+    if (response.status === 401 || response.status === 403) {
+      incident?.(response, 'denied')
+      throw new WriteDeclined(response.status)
+    }
+    incident?.(response, response.status >= 500 ? 'server' : 'invalid')
+    throw Error('Unconfirmed append')
   }
   return { owners, read, plan, append }
 }

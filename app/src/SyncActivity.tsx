@@ -1,0 +1,174 @@
+import { useState } from 'react'
+import { useMutation } from 'convex/react'
+import type { FunctionReturnType } from 'convex/server'
+import { History, RefreshCw } from 'lucide-react'
+import { api } from '../convex/_generated/api'
+import { Modal } from './parts'
+
+type Row = FunctionReturnType<typeof api.users.syncStatus>[number]
+type Entry = NonNullable<Row['history']>[number]
+const providers = { apple: 'Apple Music', spotify: 'Spotify' }
+const feedback = {
+  busy: 'Another check is running. Try again when it finishes.',
+  recent: 'Wait five minutes between manual checks.',
+  cooldown: 'Waiting for the service to allow more requests.',
+  paused: 'Resolve this pause before syncing again.',
+  started: '',
+}
+const runLabels = {
+  manual: 'Manual',
+  initial: 'First sync',
+  scheduled: 'Scheduled',
+  retry: 'Catalog retry',
+  backlog: 'Continued',
+  matcher: 'Updated matching',
+}
+function date(time: number) {
+  return new Date(time).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+function outcome(entry: Entry) {
+  const updates = [
+    entry.addedApple && '+' + entry.addedApple + ' Apple Music',
+    entry.addedSpotify && '+' + entry.addedSpotify + ' Spotify',
+  ].filter(Boolean)
+  const state: Record<string, string> = {
+    changed: 'Paused for changes',
+    pending: 'Write unconfirmed',
+    cooldown: 'Service limit',
+    failed: 'Check failed',
+    reconnect: 'Reconnect required',
+  }
+  if (state[entry.outcome]) updates.push(state[entry.outcome]!)
+  return updates.join(' · ') || 'No additions'
+}
+
+export function ActivityDetails({ row }: { row: Row }) {
+  const latest = row.history?.[0]
+  return (
+    <div className="syncActivity">
+      {row.state === 'changed' && (
+        <>
+          <h3>Sync paused</h3>
+          {row.changes?.map((c) => (
+            <p key={c.side}>
+              {providers[c.side]} ·{' '}
+              {
+                {
+                  reordered: 'Same entries in a different order',
+                  shorter: c.before - c.now + ' fewer entries',
+                  edited: 'Playlist contents changed',
+                  added: c.now - c.before + ' more entries',
+                  unknown: 'Previous order unavailable',
+                }[c.kind]
+              }
+            </p>
+          ))}
+          <p>Compare both playlists before continuing. No removals were copied.</p>
+        </>
+      )}
+      {row.state === 'pending' && (
+        <p>A service didn’t confirm the last addition. Sync is paused to avoid duplicates.</p>
+      )}
+      {row.state === 'reconnect' && <p>Check your music connections before retrying.</p>}
+      {row.holds?.length ? (
+        <>
+          <h3>Held back</h3>
+          {(['apple', 'spotify'] as const).map((side) => {
+            const items = row.holds!.filter((h) => h.side === side)
+            if (!items.length) return null
+            return (
+              <div key={side}>
+                <strong>To {providers[side]}</strong>
+                {items.map((item) => (
+                  <div className="activityItem" key={item.reason}>
+                    <span>{item.reason}</span>
+                    <b>{item.count}</b>
+                  </div>
+                ))}
+              </div>
+            )
+          })}
+        </>
+      ) : null}
+      {row.waiting ? <p>{row.waiting} still queued for matching.</p> : null}
+      {row.cadence !== 'paused' && row.cadence !== 'manual' && row.recheckAt && (
+        <p>Incomplete results get another check on or after {date(row.recheckAt)}.</p>
+      )}
+      {row.retryAt && row.retryAt > Date.now() && <p>Service requests paused until {date(row.retryAt)}.</p>}
+      <h3>Recent checks</h3>
+      {!latest && <p>History starts with the next check.</p>}
+      {row.history?.map((entry, i) => (
+        <div className="activityItem" key={i}>
+          <div>
+            <strong>{outcome(entry)}</strong>
+            <small>
+              {runLabels[entry.trigger]} · {date(entry.at)}
+            </small>
+          </div>
+          {entry.held > 0 && <small>{entry.held} held</small>}
+        </div>
+      ))}
+      {latest && (
+        <details>
+          <summary>Last check details</summary>
+          {latest.requests.map((r) => (
+            <div className="activityItem" key={r.provider + r.endpoint}>
+              <span>
+                {r.provider} · {r.endpoint}
+              </span>
+              <b>{r.count}</b>
+            </div>
+          ))}
+          {latest.incidents.map((r, i) => (
+            <p key={i}>
+              {r.provider} · {r.status ?? 'Offline'} · {r.reason.replace('_', ' ')}
+            </p>
+          ))}
+        </details>
+      )}
+    </div>
+  )
+}
+
+export function SyncActivity({ row, checking }: { row: Row; checking: boolean }) {
+  const sync = useMutation(api.users.syncNow)
+  const [open, setOpen] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [message, setMessage] = useState('')
+  const paused = ['pending', 'changed'].includes(row.state)
+  async function start() {
+    if (starting || checking || !row.pairId) return
+    setStarting(true)
+    setMessage('')
+    try {
+      setMessage(feedback[await sync({ id: row.pairId })])
+    } catch {
+      setMessage('Couldn’t start a check. Refresh and try again.')
+    } finally {
+      setStarting(false)
+    }
+  }
+  return (
+    <div className="syncActions">
+      <button type="button" className="bare" onClick={() => setOpen(true)}>
+        <History size={16} /> {paused ? 'View pause' : 'Activity'}
+      </button>
+      {!paused && (
+        <button type="button" disabled={checking || starting} onClick={start}>
+          <RefreshCw size={15} /> {checking || starting ? 'Checking…' : 'Sync now'}
+        </button>
+      )}
+      {message && <small role="status">{message}</small>}
+      {open && (
+        <Modal title={row.name} close={() => setOpen(false)}>
+          <ActivityDetails row={row} />
+        </Modal>
+      )}
+    </div>
+  )
+}

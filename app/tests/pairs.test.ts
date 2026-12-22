@@ -793,3 +793,217 @@ it.each(['recover', 'collision', 'changed'] as const)(
     expect(posts.includes('/playlists/p.stage/tracks')).toBe(lostCreate === 'recover')
   },
 )
+
+it('rechecks unchanged holds once per matcher revision and retains bounded aggregate history', async () => {
+  const { t, id, provider, run } = await setup()
+  const empty = {
+    additions: { apple: [], spotify: [] },
+    held: 2,
+    deferred: 0,
+    holds: [
+      { side: 'apple', reason: 'Credits differ', count: 1 },
+      { side: 'spotify', reason: 'Duration differs', count: 1 },
+    ],
+  }
+  provider.plan.mockResolvedValue(empty)
+  await run()
+  const get = () => t.run((ctx) => ctx.db.get(id))
+  const daily = async () => {
+    vi.advanceTimersByTime(86400000)
+    await t.mutation(api.tick, {})
+    await run()
+  }
+  expect((await get())?.holds).toEqual(empty.holds)
+  await t.run((ctx) => ctx.db.patch(id, { matcherRevision: undefined }))
+  await daily()
+  expect((await get())?.history?.[0]).toMatchObject({ trigger: 'matcher', outcome: 'verified', held: 2 })
+  for (let i = 0; i < 11; i++) await daily()
+  expect(provider.plan).toHaveBeenCalledTimes(2)
+  expect(provider.append).not.toHaveBeenCalled()
+  const pair = await get()
+  expect(pair?.history).toHaveLength(10)
+  expect(pair?.history?.[0]?.outcome).toBe('unchanged')
+  expect(pair?.holds).toEqual(empty.holds)
+  expect(JSON.stringify(pair?.history)).not.toContain('rotated')
+})
+
+it('schedules a weekly recheck for incomplete catalog data without daily searches', async () => {
+  const { t, id, provider, run } = await setup()
+  const plan = {
+    additions: { apple: [], spotify: [] },
+    held: 2,
+    deferred: 0,
+    holds: [
+      { side: 'apple', reason: 'No complete catalog result', count: 1 },
+      { side: 'spotify', reason: 'Duration differs', count: 1 },
+    ],
+  }
+  provider.plan.mockResolvedValueOnce(plan)
+  await run()
+  for (let day = 1; day <= 7; day++) {
+    vi.advanceTimersByTime(86400000)
+    await t.mutation(api.tick, {})
+    await run()
+    expect(provider.plan).toHaveBeenCalledTimes(day < 7 ? 1 : 2)
+  }
+  const row = await t.run((ctx) => ctx.db.get(id))
+  expect(row?.recheckAt).toBeUndefined()
+  expect(row?.history?.[0]).toMatchObject({ trigger: 'retry', addedApple: 1, addedSpotify: 1, held: 0 })
+})
+
+it('lets only the active manager retry, coalesces clicks and pauses on net removals', async () => {
+  const { viewer, stranger, t, id, toggle, run, provider } = await managed()
+  for (const actor of [stranger, t])
+    await expect(actor.mutation(client.users.syncNow, { id })).rejects.toThrow()
+  const [first, second] = await Promise.all([
+    viewer.mutation(client.users.syncNow, { id }),
+    viewer.mutation(client.users.syncNow, { id }),
+  ])
+  expect([first, second].sort()).toEqual(['busy', 'started'])
+  await run()
+  expect(provider.append).not.toHaveBeenCalled()
+  const status = (await viewer.query(client.users.syncStatus, {})).find((row) => row.twoWay)
+  expect(status?.changes).toEqual(
+    ['apple', 'spotify'].map((side) => ({ side, before: 3, now: 2, kind: 'shorter' })),
+  )
+  expect(status?.history?.[0]).toMatchObject({ trigger: 'manual', outcome: 'changed' })
+  expect(await viewer.mutation(client.users.syncNow, { id })).toBe('paused')
+  await toggle(false)
+  await expect(viewer.mutation(client.users.syncNow, { id })).rejects.toThrow()
+  expect((await viewer.query(client.users.syncStatus, {})).find((row) => row.twoWay)).not.toHaveProperty(
+    'history',
+  )
+})
+
+it('detects reordering separately from replacements and never propagates either', async () => {
+  const { t, id, provider, run, lists } = await setup()
+  await run()
+  lists.apple.reverse()
+  lists.spotify[0] = { ...lists.spotify[0]!, id: 'different' }
+  await t.mutation(api.control, { id, command: 'sync' })
+  await run()
+  expect((await t.run((ctx) => ctx.db.get(id)))?.changes).toMatchObject([
+    { side: 'apple', kind: 'reordered' },
+    { side: 'spotify', kind: 'edited' },
+  ])
+  expect(provider.append).toHaveBeenCalledTimes(2)
+})
+
+it('respects Apple cooldown, rejects unrelated pairs and bounds manual rechecks', async () => {
+  const { t, viewer, id, run, lists, provider, input } = await managed()
+  await t.run(async (ctx) => {
+    const row = await ctx.db.get(id)
+    await ctx.db.patch(row!.manager!, { appleRetryAt: Date.now() + 60000 })
+    await ctx.db.patch(id, { anchor: await anchorFor(lists) })
+  })
+  const other = await t.run(async (ctx) => {
+    const { _id, _creationTime, manager, ...data } = (await ctx.db.get(id))!
+    return ctx.db.insert('playlistPairs', {
+      ...data,
+      apple: 'p.other',
+      spotify: 'y'.repeat(22),
+      grant: input.grant,
+    })
+  })
+  await expect(viewer.mutation(client.users.syncNow, { id: other })).rejects.toThrow()
+  expect(await viewer.mutation(client.users.syncNow, { id })).toBe('cooldown')
+  expect(provider.plan).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(60001)
+  expect(await viewer.mutation(client.users.syncNow, { id })).toBe('started')
+  await run()
+  expect(await viewer.mutation(client.users.syncNow, { id })).toBe('recent')
+  expect(provider.plan).toHaveBeenCalledTimes(1)
+})
+
+it('never retries an accepted write after a rate-limited verification read', async () => {
+  const { AppleReadLimited } = await import('../engine/readers')
+  const { provider, t, id, run } = await setup()
+  const append = provider.append.getMockImplementation()!
+  provider.append.mockImplementationOnce(async (...args) => {
+    await append(...args)
+    provider.read.mockRejectedValueOnce(new AppleReadLimited(60000))
+  })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  vi.advanceTimersByTime(86400000)
+  expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(false)
+  expect(provider.append).toHaveBeenCalledTimes(1)
+})
+
+it('preserves a weekly retry across continuation pages and resets a stale manual cursor', async () => {
+  const { provider, t, id, run, lists } = await setup()
+  const plan = {
+    additions: { apple: [], spotify: [] },
+    held: 1,
+    cursor: 1,
+    deferred: 1,
+    holds: [{ side: 'apple', count: 1, reason: 'No complete catalog result' }],
+  }
+  provider.plan.mockResolvedValueOnce(plan)
+  await run()
+  const read = () => t.run((ctx) => ctx.db.get(id))
+  const recheckAt = (await read())?.recheckAt
+  expect(recheckAt).toBeGreaterThan(Date.now())
+  const next = {
+    ...plan,
+    deferred: 0,
+    cursor: 0,
+    held: 2,
+    holds: [
+      { side: 'apple', count: 1, reason: 'Previously reviewed' },
+      { side: 'spotify', count: 1, reason: 'Duration differs' },
+    ],
+  }
+  provider.plan.mockResolvedValueOnce(next)
+  vi.advanceTimersByTime(86400000)
+  await t.mutation(api.tick, {})
+  await run()
+  expect(provider.plan).toHaveBeenLastCalledWith(lists, 1)
+  expect((await read())?.recheckAt).toBe(recheckAt)
+  await t.run((ctx) => ctx.db.patch(id, { matcherRevision: 0, cursor: 1, deferred: 1 }))
+  await t.mutation(api.control, { id, command: 'sync' })
+  await run()
+  expect(provider.plan).toHaveBeenLastCalledWith(expect.anything(), 0)
+  expect((await read())?.recheckAt).toBeUndefined()
+})
+
+it('shares an Apple rate limit from a pair run with all account reads', async () => {
+  const { AppleReadLimited } = await import('../engine/readers')
+  const { provider, t, viewer, id, run } = await managed()
+  provider.owners.mockRejectedValueOnce(new AppleReadLimited(123456))
+  await viewer.mutation(client.users.syncNow, { id })
+  await run()
+  expect((await t.run((ctx) => ctx.db.get(id)))?.phase).toBe('cooldown')
+  await expect(viewer.mutation(internal.users.beginRead, { scan: true })).rejects.toThrow(/cooldown/)
+  vi.advanceTimersByTime(123457)
+  await expect(viewer.mutation(internal.users.beginRead, { scan: true })).resolves.toMatchObject({ id })
+})
+
+it('persists the actual remaining holds after only Apple confirms', async () => {
+  const { provider, run, t, id, lists } = await setup()
+  const extra = demo().source[4]!
+  lists.spotify.push(extra)
+  await t.run(async (ctx) => ctx.db.patch(id, { anchor: await anchorFor(lists) }))
+  const holds = [{ side: 'apple', reason: 'Duration differs', count: 1 }]
+  const plan = {
+    additions: { apple: [lists.spotify[0]!], spotify: [lists.apple[1]!] },
+    held: 1,
+    deferred: 0,
+    holds,
+  }
+  provider.plan.mockResolvedValueOnce(plan)
+  provider.append
+    .mockImplementationOnce(async (side, items) => {
+      lists[side].push(...items)
+    })
+    .mockRejectedValueOnce(new WriteDeclined(429))
+  await run()
+  const row = await t.run((ctx) => ctx.db.get(id))
+  expect(row).toMatchObject({
+    phase: 'cooldown',
+    addedApple: 1,
+    addedSpotify: 0,
+    held: 1,
+    deferred: 1,
+    holds,
+  })
+})

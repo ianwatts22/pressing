@@ -1,0 +1,59 @@
+.musicConnections {
+  border-block: 1px solid var(--line);
+  margin-top: 24px;
+}
+.musicConnections summary,
+.musicConnections .connectionRow,
+.musicConnections .serviceName {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.musicConnections summary {
+  font-weight: 650;
+  cursor: pointer;
+  padding-block: 17px;
+}
+.musicConnections summary::-webkit-details-marker {
+  display: none;
+}
+.musicConnections summary svg:last-child {
+  margin-left: auto;
+}
+.musicConnections[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.musicConnections .connectionRow {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.musicConnections p,
+.musicConnections .connectionRow > span:not(.serviceName) {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--gray);
+  max-width: 56ch;
+  margin: 0 0 15px;
+}
+.musicConnections .connectionRow > span:not(.serviceName) {
+  margin: 0;
+}
+.musicConnections p[role='alert'] {
+  color: var(--ink);
+}
+.musicConnections p[role='status'] {
+  color: var(--accent);
+}
+.musicConnections button {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  padding: 0 14px;
+  min-height: 44px;
+}
+.musicConnections button:hover {
+  border-color: var(--accent);
+}

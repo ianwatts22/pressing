@@ -1,3 +1,4 @@
+import { changes, holds, matcherRevision, pairRun, snapshot, trigger } from './pairData'
 import { disconnectedTools } from './maintenanceData'
 import { ConvexError, v } from 'convex/values'
 import { protectedByCleanup } from './cleanupData'
@@ -18,14 +19,28 @@ function nextCheck(cadence: string) {
 }
 type Pair = Doc<'playlistPairs'>
 
+function checkReason(row: Pair, manual: boolean, now: number) {
+  if (!row.checked) return 'initial'
+  if (manual) return 'manual'
+  if ((row.held || row.deferred) && (row.matcherRevision ?? 0) < matcherRevision) return 'matcher'
+  if (row.deferred) return 'backlog'
+  if (row.recheckAt && row.recheckAt <= now) return 'retry'
+  return 'scheduled'
+}
+
 async function start(ctx: MutationCtx, row: Pair, manual = false) {
   const now = Date.now()
   if (row.until > now || row.phase === 'pending' || row.phase === 'changed' || (!manual && row.due > now))
     return false
   if ((await ctx.db.query('dailySync').unique())?.target === row.spotify) throw Error('Already linked')
-  const ready = await spotifyCooldown(ctx)
+  const manager = row.manager ? await ctx.db.get(row.manager) : null
+  const ready = Math.max(await spotifyCooldown(ctx), manager?.appleRetryAt ?? 0, row.retryAt ?? 0)
   if (ready > now) {
-    await ctx.db.patch(row._id, { phase: 'cooldown', due: row.cadence === 'manual' ? never : ready })
+    await ctx.db.patch(row._id, {
+      phase: 'cooldown',
+      retryAt: ready,
+      due: row.cadence === 'manual' ? never : ready,
+    })
     return false
   }
   const root = await ctx.db.get(row.parent ?? row._id)
@@ -47,6 +62,7 @@ async function start(ctx: MutationCtx, row: Pair, manual = false) {
     await ctx.db.patch(root._id, { reservedUntil: now + 6 * 60000 })
   }
   const generation = row.generation + 1
+  const reason = checkReason(row, manual, now)
   await ctx.db.patch(row._id, {
     generation,
     phase: 'checking',
@@ -56,9 +72,21 @@ async function start(ctx: MutationCtx, row: Pair, manual = false) {
   await ctx.scheduler.runAfter(0, internal.pairRunner.run, {
     id: row._id,
     generation,
-    incremental: !manual && ['verified', 'unchanged'].includes(row.phase) && !row.deferred,
+    trigger: reason,
+    incremental: reason === 'scheduled' && ['verified', 'unchanged'].includes(row.phase) && !row.deferred,
   })
   return true
+}
+
+export async function requestSync(ctx: MutationCtx, row: Pair) {
+  if (['pending', 'changed'].includes(row.phase)) return 'paused' as const
+  if (row.until > Date.now()) return 'busy' as const
+  if ((row.lastManual ?? 0) + 300000 > Date.now()) return 'recent' as const
+  if (!(await start(ctx, row, true))) {
+    return (await ctx.db.get(row._id))?.phase === 'cooldown' ? ('cooldown' as const) : ('busy' as const)
+  }
+  await ctx.db.patch(row._id, { lastManual: Date.now() })
+  return 'started' as const
 }
 
 export const enroll = internalMutation({
@@ -264,8 +292,17 @@ export const finish = internalMutation({
     held: v.number(),
     deferred: v.number(),
     cursor: v.number(),
+    trigger: v.optional(trigger),
+    requests: v.optional(pairRun.fields.requests),
+    incidents: v.optional(pairRun.fields.incidents),
+    snapshot: v.optional(snapshot),
+    changes: v.optional(changes),
+    holds: v.optional(holds),
+    revision: v.optional(v.number()),
+    appleRetryAt: v.optional(v.number()),
+    retryAt: v.optional(v.number()),
   },
-  handler: async (ctx, { id, generation, ...data }) => {
+  handler: async (ctx, { id, generation, trigger, requests, incidents, revision, appleRetryAt, ...data }) => {
     const row = await ctx.db.get(id)
     if (!row || row.generation !== generation || !row.until) return
     const phase =
@@ -273,9 +310,40 @@ export const finish = internalMutation({
         ? 'pending'
         : data.phase
     const paused = ['changed', 'pending', 'reconnect'].includes(phase) || row.cadence === 'manual'
-    const due = paused ? never : nextCheck(row.cadence)
+    const now = Date.now()
+    const due = paused ? never : Math.max(nextCheck(row.cadence), data.retryAt ?? 0)
+    const entry = {
+      at: now,
+      trigger: trigger ?? ('scheduled' as const),
+      outcome: phase,
+      addedApple: data.addedApple,
+      addedSpotify: data.addedSpotify,
+      held: data.held,
+      deferred: data.deferred,
+      requests: requests ?? [],
+      incidents: incidents ?? [],
+    }
+    const transient = data.holds?.some((h) =>
+      ['No complete catalog result', 'Needs recheck'].includes(h.reason),
+    )
+    const earlierRetry = data.holds?.some((h) => h.reason === 'Previously reviewed')
+      ? row.recheckAt
+      : undefined
+    if (row.manager && appleRetryAt && appleRetryAt > now) {
+      const manager = await ctx.db.get(row.manager)
+      if (manager && (manager.appleRetryAt ?? 0) < appleRetryAt)
+        await ctx.db.patch(manager._id, { appleRetryAt })
+    }
     await ctx.db.patch(id, {
       ...data,
+      history: [entry, ...(row.history ?? [])].slice(0, 10),
+      retryAt: data.retryAt && data.retryAt > now ? data.retryAt : undefined,
+      ...(phase === 'verified' && revision !== undefined
+        ? {
+            matcherRevision: revision,
+            recheckAt: earlierRetry ?? (transient ? nextCheck('weekly') : undefined),
+          }
+        : {}),
       anchor: data.anchor ?? row.anchor,
       phase,
       due,

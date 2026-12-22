@@ -1,4 +1,7 @@
 'use node'
+import { matcherRevision, trigger } from './pairData'
+import { monitorSync, beginRequest } from '../engine/syncDiagnostics'
+import { describeChanges, pairSnapshot } from '../engine/pairChanges'
 import { scanSummary } from './maintenanceSummary'
 import {
   breakdown,
@@ -28,7 +31,14 @@ import { action, internalAction, type ActionCtx } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { pairBinding, pairProviders } from '../engine/pairProviders'
-import { pairBatchSize, anchorFor, applyPair, pairDiff, WriteDeclined } from '../engine/pairSync'
+import {
+  pairBatchSize,
+  anchorFor,
+  applyPair,
+  pairDiff,
+  WriteDeclined,
+  summarizePairHolds,
+} from '../engine/pairSync'
 import { seal, unseal } from '../engine/privateGrant'
 import { governSearch, pauseSearch } from '../engine/searchGate'
 import { retryDelay } from '../engine/operations'
@@ -54,6 +64,7 @@ export const approvalSchema = grantSchema
 type Job = Doc<'playlistPairs'> & { credentials?: string }
 type Grant = z.infer<typeof grantSchema>
 async function refresh(grant: Grant, signal: AbortSignal) {
+  const record = beginRequest(signal, 'Spotify', 'token')
   const response = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
     redirect: 'error',
@@ -65,9 +76,11 @@ async function refresh(grant: Grant, signal: AbortSignal) {
     }),
   })
   if (response.status === 429) {
+    record?.(response, 'rate_limit', retryDelay(response, 60000))
     await pauseSearch(signal, retryDelay(response, 60000))
     return 'cooldown' as const
   }
+  if (!response.ok) record?.(response, response.status >= 500 ? 'server' : 'denied')
   if (!response.ok) return response.status >= 500 ? ('failed' as const) : ('reconnect' as const)
   const token = z
     .object({
@@ -79,9 +92,14 @@ async function refresh(grant: Grant, signal: AbortSignal) {
   return token
 }
 export const run = internalAction({
-  args: { id: v.id('playlistPairs'), generation: v.number(), incremental: v.boolean() },
+  args: {
+    id: v.id('playlistPairs'),
+    generation: v.number(),
+    incremental: v.boolean(),
+    trigger: v.optional(trigger),
+  },
   returns: v.null(),
-  handler: async (ctx, { incremental, ...ticket }): Promise<null> => {
+  handler: async (ctx, { incremental, trigger, ...ticket }): Promise<null> => {
     const row: Job | null = await ctx.runQuery(internal.pairs.load, ticket)
     if (!row) return null
     const signal = AbortSignal.timeout(240000)
@@ -89,6 +107,10 @@ export const run = internalAction({
       claim: () => ctx.runMutation(internal.searchBudget.claim, {}),
       block: (delayMs) => ctx.runMutation(internal.searchBudget.block, { delayMs }),
     })
+    let appleRetryAt = 0
+    let awaitingConfirmation = false
+    const stats = monitorSync(signal)
+    const details: Pick<Job, 'snapshot' | 'changes' | 'holds' | 'retryAt'> = {}
     const result = {
       addedApple: 0,
       addedSpotify: 0,
@@ -136,53 +158,78 @@ export const run = internalAction({
         apple: lists.apple.slice(0, previous.apple),
         spotify: lists.spotify.slice(0, previous.spotify),
       })
-      if (prefix.digest !== previous.digest) return 'changed'
-      if (
-        !row.checked &&
-        (lists.apple.length !== previous.apple || lists.spotify.length !== previous.spotify)
-      )
-        return 'changed'
-      if (incremental && lists.apple.length === previous.apple && lists.spotify.length === previous.spotify)
-        return 'unchanged'
       const unchanged = lists.apple.length === previous.apple && lists.spotify.length === previous.spotify
-      const plan = await provider.plan(lists, unchanged ? (row.cursor ?? 0) : 0)
+      if (prefix.digest !== previous.digest || (!row.checked && !unchanged)) {
+        details.changes = await describeChanges(previous, row.snapshot, lists)
+        return 'changed'
+      }
+      if (incremental && unchanged) {
+        if (!row.snapshot) details.snapshot = await pairSnapshot(lists)
+        return 'unchanged'
+      }
+      const plan = await provider.plan(
+        lists,
+        unchanged && row.matcherRevision === matcherRevision ? (row.cursor ?? 0) : 0,
+      )
+      const summarize = (current: Parameters<typeof summarizePairHolds>[0], outstanding: number) => {
+        const summary = summarizePairHolds(current, { ...plan, deferred: plan.deferred + outstanding })
+        result.held = summary.held
+        result.deferred = summary.deferred
+        details.holds = summary.holds
+      }
+      summarize(lists, plan.additions.apple.length + plan.additions.spotify.length)
       const after = await applyPair(lists, plan.additions, {
         read: provider.read,
         confirmed: async (side, current) => {
+          awaitingConfirmation = false
           result.anchor = await anchorFor(current)
+          details.snapshot = await pairSnapshot(current)
           if (side === 'apple') result.addedApple = plan.additions.apple.length
           else result.addedSpotify = plan.additions.spotify.length
           result.cursor = 0
-          result.deferred =
-            plan.deferred + (plan.backlog ?? 0) + (side === 'apple' ? plan.additions.spotify.length : 0)
+          summarize(current, side === 'apple' ? plan.additions.spotify.length : 0)
           await ctx.runMutation(internal.pairs.checkpoint, { ...ticket, pending: false })
         },
         append: async (side, items) => {
           await check()
           await ctx.runMutation(internal.pairs.checkpoint, { ...ticket, pending: true })
+          awaitingConfirmation = true
           await provider.append(side, items)
         },
       })
-      result.deferred = plan.deferred + (plan.backlog ?? 0)
+      if (plan.retryAt) details.retryAt = plan.retryAt
       result.cursor = plan.cursor ?? 0
-      const diff = pairDiff(after)
-      result.held = Math.max(
-        0,
-        diff.toApple.held +
-          diff.toApple.eligible.length +
-          diff.toSpotify.held +
-          diff.toSpotify.eligible.length -
-          result.deferred,
-      )
+      details.snapshot ??= await pairSnapshot(after)
       result.anchor = await anchorFor(after)
       result.addedApple = plan.additions.apple.length
       result.addedSpotify = plan.additions.spotify.length
       return 'verified'
     }
-    const phase = await execute(row).catch((e) =>
-      e instanceof WriteDeclined ? (e.status === 429 ? 'cooldown' : 'reconnect') : 'failed',
-    )
-    await ctx.runMutation(internal.pairs.finish, { ...ticket, ...result, phase })
+    const phase = await execute(row).catch((e) => {
+      if (e instanceof AppleReadLimited) appleRetryAt = Date.now() + e.retryAfterMs
+      if (awaitingConfirmation && !(e instanceof WriteDeclined)) return 'pending'
+      if (e instanceof AppleReadLimited) return 'cooldown'
+      if (e instanceof WriteDeclined) return e.status === 429 ? 'cooldown' : 'reconnect'
+      if (stats.denied) return 'reconnect'
+      return 'failed'
+    })
+    for (const incident of stats.incidents) {
+      if (incident.provider === 'Apple Music' && !incident.retry && incident.delayMs > 0)
+        appleRetryAt = Math.max(appleRetryAt, incident.at + incident.delayMs)
+    }
+    if (stats.retryAt || appleRetryAt)
+      details.retryAt = Math.max(details.retryAt ?? 0, stats.retryAt, appleRetryAt)
+    await ctx.runMutation(internal.pairs.finish, {
+      ...ticket,
+      ...result,
+      ...details,
+      phase,
+      trigger,
+      revision: matcherRevision,
+      appleRetryAt,
+      requests: stats.requests,
+      incidents: stats.incidents,
+    })
     return null
   },
 })

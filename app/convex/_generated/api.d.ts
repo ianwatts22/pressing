@@ -13,6 +13,8 @@ import type * as audd from '../audd.js'
 import type * as catalog from '../catalog.js'
 import type * as catalogData from '../catalogData.js'
 import type * as cleanupData from '../cleanupData.js'
+import type * as connectionData from '../connectionData.js'
+import type * as connections from '../connections.js'
 import type * as crons from '../crons.js'
 import type * as daily from '../daily.js'
 import type * as dialData from '../dialData.js'
@@ -27,6 +29,7 @@ import type * as maintenanceSummary from '../maintenanceSummary.js'
 import type * as mcp from '../mcp.js'
 import type * as mcpTools from '../mcpTools.js'
 import type * as musicKit from '../musicKit.js'
+import type * as pairData from '../pairData.js'
 import type * as pairRunner from '../pairRunner.js'
 import type * as pairs from '../pairs.js'
 import type * as preferences from '../preferences.js'
@@ -44,6 +47,8 @@ declare const fullApi: ApiFromModules<{
   catalog: typeof catalog
   catalogData: typeof catalogData
   cleanupData: typeof cleanupData
+  connectionData: typeof connectionData
+  connections: typeof connections
   crons: typeof crons
   daily: typeof daily
   dialData: typeof dialData
@@ -58,6 +63,7 @@ declare const fullApi: ApiFromModules<{
   mcp: typeof mcp
   mcpTools: typeof mcpTools
   musicKit: typeof musicKit
+  pairData: typeof pairData
   pairRunner: typeof pairRunner
   pairs: typeof pairs
   preferences: typeof preferences

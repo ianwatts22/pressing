@@ -1,0 +1,60 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it } from 'vitest'
+import { ActivityDetails } from '../src/SyncActivity'
+
+const base = {
+  name: 'Dinner',
+  checkingUntil: undefined,
+  checked: 0,
+  state: 'verified',
+  cadence: 'daily',
+  held: 2,
+  twoWay: true,
+}
+it('labels the destination for each hold and distinguishes a retry from an addition', () => {
+  const html = renderToStaticMarkup(
+    createElement(ActivityDetails, {
+      row: {
+        ...base,
+        holds: [
+          { side: 'apple', count: 1, reason: 'Credits differ' },
+          { side: 'spotify', count: 1, reason: 'Duration differs' },
+        ],
+        history: [
+          {
+            at: 1,
+            trigger: 'matcher',
+            addedApple: 0,
+            addedSpotify: 0,
+            held: 2,
+            deferred: 0,
+            outcome: 'verified',
+            requests: [],
+            incidents: [],
+          },
+        ],
+      },
+    }),
+  )
+  expect(html).toMatch(/To Apple Music.*Credits differ.*To Spotify.*Duration differs/)
+  expect(html).toContain('Updated matching')
+  expect(html).toContain('No additions')
+})
+it('does not claim to know why a playlist is shorter', () => {
+  const html = renderToStaticMarkup(
+    createElement(ActivityDetails, {
+      row: {
+        ...base,
+        state: 'changed',
+        changes: [
+          { side: 'apple', kind: 'shorter', before: 14, now: 12 },
+          { side: 'spotify', kind: 'reordered', before: 9, now: 9 },
+        ],
+      },
+    }),
+  )
+  expect(html).toContain('2 fewer entries')
+  expect(html).toContain('Same entries in a different order')
+  expect(html).toContain('No removals were copied')
+})

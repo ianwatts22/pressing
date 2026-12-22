@@ -410,20 +410,22 @@ function spotifyEntry(song: RecordData, wrapper: RecordData): Track | string {
     return 'missing artists'
   // Playlist track objects can carry a boolean track flag. Only pass actual track fields to the importer.
   const { name, artists, album, explicit, external_ids, duration_ms, is_playable, restrictions } = song
-  return (
-    normalize({
-      id: song.id,
-      type: 'track',
-      name,
-      artists,
-      album,
-      explicit,
-      external_ids,
-      duration_ms,
-      is_playable,
-      restrictions,
-    }) ?? 'invalid track fields'
-  )
+  const track = normalize({
+    id: song.id,
+    type: 'track',
+    name,
+    artists,
+    album,
+    explicit,
+    external_ids,
+    duration_ms,
+    is_playable,
+    restrictions,
+  })
+  if (!track) return 'invalid track fields'
+  const slot = releaseSlot(object(album).release_date, song.disc_number, song.track_number)
+  if (slot) track.releaseSlot = slot
+  return track
 }
 
 export async function spotifyTracks(
