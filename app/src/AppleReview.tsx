@@ -143,7 +143,7 @@ function Result({ row, compilation }: { row: Match; compilation: boolean }) {
 }
 
 function Breakdown({ result }: { result: Audit['coverageBreakdown'] }) {
-  if (!result || !(result.groups || result.catalog || result.unrated)) return null
+  if (!result || !(result.groups || result.catalog || result.unrated || result.unratedLater)) return null
   const { groups, eligible, planned, excluded, catalog } = result
   return (
     <details className="appleCoverage appleImpact batchBreakdown">
@@ -175,6 +175,12 @@ function Breakdown({ result }: { result: Audit['coverageBreakdown'] }) {
       {!!result.unrated && (
         <p>
           {result.unrated} additional pairs have no content rating on either copy. Select these individually.
+        </p>
+      )}
+      {!!result.unratedLater && (
+        <p>
+          {result.unratedLater} more unrated pairs didn’t fit this preview. Scan again after finishing a
+          batch.
         </p>
       )}
       {catalog > 0 && (

@@ -43,3 +43,29 @@ it('surfaces missing Apple ratings opposite explicit recordings', () => {
       .remaining,
   ).toEqual({ 'sameCode-ratingMissing': 1 })
 })
+
+it('quantifies code-only coverage and evidence gaps without emitting account metadata', () => {
+  const a = demo().source[0]!
+  const b = { ...a, artist: 'Different headliner' }
+  const report = pairDiagnostics({ apple: [a], spotify: [b] })
+  expect(report.codePairs).toBe(1)
+  expect(report.apple.covered).toBe(0)
+  expect(Object.values(report.gaps)).toEqual([1])
+  for (const detail of [a.title, a.artist, a.isrc, b.artist])
+    expect(JSON.stringify(report)).not.toContain(detail)
+})
+
+it('reserves the verified occurrence before assessing code-only alternatives in either order', () => {
+  const a = demo().source[0]!
+  const b = { ...a, artist: 'Another group' }
+  for (const apple of [
+    [a, b],
+    [b, a],
+  ]) {
+    expect(pairDiagnostics({ apple, spotify: [a] })).toMatchObject({
+      codePairs: 1,
+      apple: { covered: 1 },
+      gaps: {},
+    })
+  }
+})

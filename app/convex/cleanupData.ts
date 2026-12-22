@@ -11,6 +11,7 @@ export const batchView = v.object({
       overlaps: v.number(),
       catalog: v.number(),
       unrated: v.optional(v.number()),
+      unratedLater: v.optional(v.number()),
       excluded: v.array(v.object({ reason: v.string(), count: v.number() })),
     }),
   ),
