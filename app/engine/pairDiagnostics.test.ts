@@ -25,3 +25,13 @@ it('breaks down unmatched entries without confusing repeats for missed songs or 
   })
   expect(JSON.stringify(report)).not.toContain(a.title)
 })
+
+it('only marks lookup-eligible instances as seen and distinguishes missing rating evidence', () => {
+  const [a, b] = demo().source
+  const report = pairDiagnostics({
+    apple: [{ ...a!, available: false }, a!, a!, b!],
+    spotify: [{ ...b!, explicit: null }],
+  })
+  expect(report.apple.remaining).toEqual({ incomplete: 1, lookup: 1, repeat: 1, 'sameCode-ratingMissing': 1 })
+  expect(report.spotify.remaining).toEqual({ 'sameCode-ratingMissing': 1 })
+})

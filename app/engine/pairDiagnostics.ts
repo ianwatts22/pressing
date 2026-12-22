@@ -1,6 +1,6 @@
 import { matchedPositions } from './coverage'
 import { code, words } from './matcher'
-import { titleKey, coveredRepeats, type Lists } from './pairSync'
+import { complete, titleKey, coveredRepeats, type Lists } from './pairSync'
 
 export function pairDiagnostics({ apple, spotify }: Lists) {
   const covered = matchedPositions(apple, spotify)
@@ -40,10 +40,12 @@ export function pairDiagnostics({ apple, spotify }: Lists) {
           ? 'sameCode'
           : keys.has(code(t))
             ? 'repeat'
-            : sameTitle.length
-              ? 'sameTitle'
-              : 'lookup'
-      keys.add(code(t))
+            : !complete(t)
+              ? 'incomplete'
+              : sameTitle.length
+                ? 'sameTitle'
+                : 'lookup'
+      if (reason === 'lookup') keys.add(code(t))
       if (!picks.length) {
         bump(reason)
         continue
@@ -54,24 +56,30 @@ export function pairDiagnostics({ apple, spotify }: Lists) {
       }
       const s = picks[0]!
       const delta = t.seconds && s.seconds ? Math.abs(t.seconds - s.seconds) : Infinity
+      const a = side === 'apple' ? t : s
+      const sp = side === 'apple' ? s : t
       const mismatch =
         !s.available || !t.available
           ? 'unavailable'
-          : t.explicit !== null && s.explicit !== null && t.explicit !== s.explicit
-            ? 'rating'
-            : delta > 3
-              ? 'duration'
-              : delta > 1
-                ? 'closeDuration'
-                : !words(s.artist) || words(s.artist) !== words(t.artist)
-                  ? 'credit'
-                  : !words(s.title) ||
-                      words(t.title) !== words(s.title) ||
-                      words(t.version) !== words(s.version)
-                    ? 'version'
-                    : !words(s.album) || words(s.album) !== words(t.album)
-                      ? 'release'
-                      : 'aligned'
+          : a.explicit !== null && sp.explicit === null
+            ? 'ratingMissing'
+            : !complete(t) || !complete(s)
+              ? 'incomplete'
+              : t.explicit !== null && s.explicit !== null && t.explicit !== s.explicit
+                ? 'rating'
+                : delta > 3
+                  ? 'duration'
+                  : delta > 1
+                    ? 'closeDuration'
+                    : !words(s.artist) || words(s.artist) !== words(t.artist)
+                      ? 'credit'
+                      : !words(s.title) ||
+                          words(t.title) !== words(s.title) ||
+                          words(t.version) !== words(s.version)
+                        ? 'version'
+                        : !words(s.album) || words(s.album) !== words(t.album)
+                          ? 'release'
+                          : 'aligned'
       bump(reason + '-' + mismatch)
     }
     return {

@@ -377,6 +377,21 @@ export async function auditApple(
             : undefined
       if (reason) {
         const mismatch = (a: Track, b: Track) => {
+          if (!a.available || !b.available) return 'unavailable'
+          if (
+            [a, b].some(
+              (t) =>
+                !t.seconds ||
+                !Number.isFinite(t.seconds) ||
+                t.seconds < 0 ||
+                !words(t.artist) ||
+                !words(t.title) ||
+                !words(t.album) ||
+                !code(t) ||
+                t.explicit === null,
+            )
+          )
+            return 'incomplete'
           if (a.id !== b.id) return 'id'
           if (code(a) !== code(b)) return 'recording'
           if (a.explicit !== b.explicit) return 'rating'
