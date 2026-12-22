@@ -189,3 +189,9 @@ The linked owner can use **Activity** and **Sync now** on two-way pairs. Other a
 The last ten checks store timestamps, aggregate request counts, sanitized incidents, additions and hold counts. The latest breakdown groups holds by destination. Scheduled checks skip matching on unchanged playlists unless there is a backlog, an incomplete result due for its weekly check, or a new `matcherRevision` in `convex/pairData.ts`. Increment the revision only after validating a matching change that can resolve existing holds. Each pass considers at most 40 candidates.
 
 Ordered and sorted playlist digests distinguish reorders from membership changes without a track log. A changed prefix or uncertain write pauses sync. A shorter list alone cannot tell us why an entry disappeared. The activity view only reports observations. Never propagate removals.
+
+**Verify only** checks the saved pre-write state and a digest of ordered additions. A successful check records the confirmed count without resending the write. A legacy request without a receipt stays paused. When exactly one new entry verifies independently against the other playlist, an operator can use the internal reconcile command after readback. It confirms the current playlists twice and records zero new writes.
+
+**Always keep the current copy** protects an Apple catalog edition for this account. Only the account-scoped digest is retained after the preview expires. Disabling connected tools clears these choices. Resetting kept copies applies to future scans.
+
+For a managed personal root, the internal `pairRunner:diagnostics` action accepts its pair ID and scope `pair` or `cleanup`. It shares the normal lease and cooldowns and returns aggregate evidence without modifying an active plan. The pair check does no catalog searches on Spotify. The cleanup check runs a full Apple scan. Its counts describe all matches before personal keep choices. A match in these counts does not authorize any write.
