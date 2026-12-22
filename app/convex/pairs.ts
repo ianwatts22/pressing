@@ -277,9 +277,12 @@ export const checkpoint = internalMutation({
     grant: v.optional(v.string()),
     pending: v.optional(v.boolean()),
     receipt: v.optional(receipt),
+    progress: v.optional(
+      v.object({ anchor, snapshot, held: v.number(), deferred: v.number(), holds: v.optional(holds) }),
+    ),
     confirmed: v.optional(anchor),
   },
-  handler: async (ctx, { id, generation, grant, pending, receipt, confirmed }) => {
+  handler: async (ctx, { id, generation, grant, pending, receipt, progress, confirmed }) => {
     const row = await ctx.db.get(id)
     if (
       !row ||
@@ -289,9 +292,10 @@ export const checkpoint = internalMutation({
     )
       throw Error('Inactive')
     if (grant) await ctx.db.patch(row.parent ?? id, { grant })
-    if (pending) await ctx.db.patch(id, { phase: 'pending', due: never, receipt })
+    if (pending) await ctx.db.patch(id, { ...progress, phase: 'pending', due: never, receipt })
     if (pending === false)
       await ctx.db.patch(id, {
+        ...progress,
         phase: 'checking',
         receipt: undefined,
         anchor: confirmed ?? row.anchor,

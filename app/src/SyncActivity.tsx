@@ -82,6 +82,15 @@ export function ActivityDetails({ row }: { row: Row }) {
                   unchanged: 'The addition hasn’t appeared yet.',
                   prefix: 'The original playlist order or membership has changed.',
                   mismatch: 'The new entries don’t match the requested versions.',
+                  aligned:
+                    'The new track matches the other playlist. The original request is missing, so sync is still paused.',
+                  alternate:
+                    'The new track matches a recording on a different release. Sync is still paused.',
+                  unplayable: 'The new entry isn’t playable.',
+                  noCode: 'The new entry has no recording code to check.',
+                  unpaired: 'No recording code matches the new track on the other service.',
+                  repeated: 'More than one entry could be the added track.',
+                  edition: 'The recording code matches, but the edition needs review.',
                   unavailable: 'We couldn’t confirm exactly which tracks were added.',
                 }[row.verification]
               }

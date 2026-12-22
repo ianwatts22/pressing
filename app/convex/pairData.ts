@@ -13,7 +13,12 @@ export const trigger = v.union(
   v.literal('matcher'),
 )
 const side = v.union(v.literal('apple'), v.literal('spotify'))
-export const receipt = v.object({ side, count: v.number(), digest: v.string() })
+export const receipt = v.object({
+  side,
+  count: v.number(),
+  digest: v.string(),
+  prefix: v.optional(v.string()),
+})
 export const holds = v.array(v.object({ side, reason: v.string(), count: v.number() }))
 const digest = v.object({ ordered: v.string(), multiset: v.string() })
 export const snapshot = v.object({ apple: digest, spotify: digest })
@@ -44,7 +49,19 @@ export const pairRun = v.object({
 })
 export const pairDetails = {
   verification: v.optional(
-    v.union(v.literal('unchanged'), v.literal('prefix'), v.literal('mismatch'), v.literal('unavailable')),
+    v.union(
+      v.literal('unchanged'),
+      v.literal('prefix'),
+      v.literal('mismatch'),
+      v.literal('unavailable'),
+      v.literal('unplayable'),
+      v.literal('noCode'),
+      v.literal('unpaired'),
+      v.literal('repeated'),
+      v.literal('edition'),
+      v.literal('aligned'),
+      v.literal('alternate'),
+    ),
   ),
   history: v.optional(v.array(pairRun)),
   holds: v.optional(holds),

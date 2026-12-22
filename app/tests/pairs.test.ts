@@ -1013,6 +1013,7 @@ it.each([
   'unconfirmed',
   'wrong-id',
   'changed-prefix',
+  'same-id-drift',
   'wrong-code',
   'unavailable',
   'second-service',
@@ -1030,6 +1031,7 @@ it.each([
   if (scenario === 'wrong-id') lists.apple[2] = { ...tail, id: 'wrong' }
   if (scenario === 'wrong-code') lists.apple[2] = { ...tail, isrc: 'ZZABC9900000' }
   if (scenario === 'unavailable') lists.apple[2] = { ...tail, available: false }
+  if (scenario === 'same-id-drift') lists.apple[0] = { ...lists.apple[0]!, title: 'New mix' }
   if (scenario === 'changed-prefix') lists.apple.reverse()
   expect(await t.mutation(api.control, { id, command: 'sync' })).toBe(false)
   expect(await t.mutation(api.control, { id, command: 'verify' })).toBe(true)
@@ -1050,7 +1052,7 @@ it.each([
     expect(await t.mutation(api.control, { id, command: 'verify' })).toBe(false)
   }
 })
-it('only reconciles a legacy write when a replay of the same single append reproduces its exact tail', async () => {
+it('never infers a legacy receipt from a newly generated plan', async () => {
   const { t, id, provider, run, lists } = await setup()
   provider.append.mockImplementationOnce(async (side, items) => {
     lists[side].push(...items)
@@ -1069,6 +1071,27 @@ it('only reconciles a legacy write when a replay of the same single append repro
   expect(await run()).toMatchObject({ phase: 'pending' })
   lists.apple[2] = tail
   await t.mutation(api.control, { id, command: 'verify' })
-  expect(await run()).toMatchObject({ phase: 'verified', addedApple: 1, addedSpotify: 0, deferred: 1 })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  expect(provider.plan).toHaveBeenCalledTimes(1)
+  expect(provider.append).toHaveBeenCalledTimes(1)
+})
+
+it('saves newly added source tracks and outstanding work before a lost response', async () => {
+  const { t, id, provider, run, lists } = await setup()
+  const empty = { apple: [], spotify: [] }
+  provider.plan.mockResolvedValueOnce({ additions: empty, held: 0, deferred: 0 })
+  await run()
+  lists.spotify.push(demo().source[5]!)
+  const current = await anchorFor(lists)
+  provider.append.mockImplementationOnce(async (side, items) => {
+    const stored = await t.run((ctx) => ctx.db.get(id))
+    expect(stored).toMatchObject({ anchor: current, phase: 'pending', deferred: 2 })
+    lists[side].push(...items)
+    throw Error('lost')
+  })
+  await t.mutation(api.control, { id, command: 'sync' })
+  expect(await run()).toMatchObject({ phase: 'pending' })
+  await t.mutation(api.control, { id, command: 'verify' })
+  expect(await run()).toMatchObject({ phase: 'verified', addedApple: 1, deferred: 1 })
   expect(provider.append).toHaveBeenCalledTimes(1)
 })
