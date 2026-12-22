@@ -4,6 +4,8 @@ import { syncRun } from './dialData'
 // Increment only for changes that could resolve previously held entries.
 export const matcherRevision = 2
 export const trigger = v.union(
+  v.literal('inspect'),
+  v.literal('resume'),
   v.literal('verify'),
   v.literal('reconcile'),
   v.literal('initial'),

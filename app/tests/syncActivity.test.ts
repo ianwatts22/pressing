@@ -58,3 +58,58 @@ it('does not claim to know why a playlist is shorter', () => {
   expect(html).toContain('Same entries in a different order')
   expect(html).toContain('No removals were copied')
 })
+
+it('explains a restored playlist without claiming the schedule has already resumed', () => {
+  const html = renderToStaticMarkup(
+    createElement(ActivityDetails, {
+      row: {
+        ...base,
+        state: 'changed',
+        checked: 1,
+        history: [
+          {
+            at: 1,
+            trigger: 'inspect',
+            outcome: 'restored',
+            held: 0,
+            deferred: 0,
+            addedApple: 0,
+            addedSpotify: 0,
+            requests: [],
+            incidents: [],
+          },
+        ],
+      },
+    }),
+  )
+  expect(html).toContain('Resume to use your previous schedule')
+  expect(html).not.toContain('Sync resumed')
+})
+
+it.each(['failed', 'reconnect', 'cooldown'])(
+  'does not recommend editing playlists after a %s inspection',
+  (outcome) => {
+    const html = renderToStaticMarkup(
+      createElement(ActivityDetails, {
+        row: {
+          ...base,
+          state: 'changed',
+          history: [
+            {
+              at: 1,
+              trigger: 'inspect',
+              outcome,
+              held: 0,
+              deferred: 0,
+              addedApple: 0,
+              addedSpotify: 0,
+              requests: [],
+              incidents: [],
+            },
+          ],
+        },
+      }),
+    )
+    expect(html).not.toContain('Restore the original')
+  },
+)

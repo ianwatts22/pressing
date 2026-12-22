@@ -113,6 +113,7 @@ export const run = internalAction({
     const row: Job | null = await ctx.runQuery(internal.pairs.load, {
       ...ticket,
       verify: trigger === 'verify' || trigger === 'reconcile',
+      reviewing: trigger === 'inspect' || trigger === 'resume',
     })
     if (!row) return null
     const signal = AbortSignal.timeout(240000)
@@ -173,6 +174,38 @@ export const run = internalAction({
       }
       const prefix = await anchorFor(before)
       const unchanged = lists.apple.length === previous.apple && lists.spotify.length === previous.spotify
+      if (trigger === 'inspect' || trigger === 'resume') {
+        // Never adopt a new baseline from a review. Only a separate resume can
+        // restart a prior approval after the full original order is restored.
+        if (!unchanged || prefix.digest !== previous.digest) {
+          details.changes = await describeChanges(previous, row.snapshot, lists)
+          return 'changed'
+        }
+        if (trigger === 'resume') {
+          const again = await provider.read()
+          if (
+            (await anchorFor(again)).digest !== previous.digest ||
+            (await prefixIdentity(again)) !== (await prefixIdentity(lists))
+          ) {
+            details.changes = await describeChanges(previous, row.snapshot, again)
+            return 'changed'
+          }
+          await check()
+          const stable = row.snapshot?.evidence === (await matchingInputs(lists))
+          if (!stable) result.cursor = 0
+          const summary = summarizePairHolds(lists, {
+            holds: stable ? row.holds : undefined,
+            deferred: row.deferred,
+          })
+          result.held = summary.held
+          result.deferred = summary.deferred
+          details.holds = summary.holds
+          details.snapshot = await pairSnapshot(lists)
+          details.coverage = pairCoverage(lists)
+        }
+        details.changes = []
+        return 'restored'
+      }
       if (trigger === 'verify' || trigger === 'reconcile') {
         details.changes = await describeChanges(previous, row.snapshot, lists)
         if (prefix.digest !== previous.digest || unchanged) {

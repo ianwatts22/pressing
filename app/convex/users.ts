@@ -196,7 +196,11 @@ async function authorized(ctx: QueryCtx) {
   return session
 }
 export const syncNow = mutation({
-  args: { id: v.id('playlistPairs'), verify: v.optional(v.boolean()) },
+  args: {
+    id: v.id('playlistPairs'),
+    verify: v.optional(v.boolean()),
+    review: v.optional(v.union(v.literal('inspect'), v.literal('resume'))),
+  },
   returns: v.union(
     v.literal('started'),
     v.literal('busy'),
@@ -204,13 +208,13 @@ export const syncNow = mutation({
     v.literal('paused'),
     v.literal('cooldown'),
   ),
-  handler: async (ctx, { id, verify }) => {
+  handler: async (ctx, { id, verify, review }) => {
     const { viewer, root } = await authorized(ctx)
     const pair = id === root._id ? root : await ctx.db.get(id)
     if (!pair || pair.manager !== viewer._id || (pair.parent ?? pair._id) !== root._id)
       throw new ConvexError({ code: 'denied' })
     if (root.waiting?.length || (root.reservedUntil ?? 0) > Date.now()) return 'busy' as const
-    return requestSync(ctx, pair, verify)
+    return requestSync(ctx, pair, verify, review)
   },
 })
 
