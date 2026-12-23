@@ -1,8 +1,9 @@
 import { createRootRoute, HeadContent, Outlet, Scripts, useLocation } from '@tanstack/react-router'
 import theme from '../theme.css?url'
 import styles from '../style.css?url'
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { capture } from '../analytics'
+import { Missing } from '../Missing'
 
 function AnalyticsPage() {
   const location = useLocation()
@@ -23,13 +24,32 @@ function AnalyticsPage() {
   return <Outlet />
 }
 
+function Shell({ children }: { children: ReactNode }) {
+  // 404.html is served at any unknown address, where hydrating the /404 route would mismatch.
+  const isStatic = useLocation({ select: ({ pathname }) => pathname.replace(/\/$/, '') === '/404' })
+  return (
+    <html lang="en">
+      <head>
+        <HeadContent />
+      </head>
+      <body>
+        {children}
+        {!isStatic && <Scripts />}
+      </body>
+    </html>
+  )
+}
+
 export const Route = createRootRoute({
   component: AnalyticsPage,
+  notFoundComponent: Missing,
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
       { name: 'referrer', content: 'no-referrer' },
+      { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#fafafa' },
+      { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#111214' },
     ],
     links: [
       { rel: 'stylesheet', href: styles },
@@ -40,15 +60,5 @@ export const Route = createRootRoute({
       },
     ],
   }),
-  shellComponent: ({ children }) => (
-    <html lang="en">
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  ),
+  shellComponent: Shell,
 })

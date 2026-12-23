@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as R404RouteImport } from './routes/404'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as LooksRouteImport } from './routes/looks'
 import { Route as StudioRouteImport } from './routes/studio'
@@ -17,6 +18,11 @@ import { Route as StudioRouteImport } from './routes/studio'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const R404Route = R404RouteImport.update({
+  id: '/404',
+  path: '/404',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccountRoute = AccountRouteImport.update({
@@ -37,12 +43,14 @@ const StudioRoute = StudioRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/404': typeof R404Route
   '/account': typeof AccountRoute
   '/looks': typeof LooksRoute
   '/studio': typeof StudioRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/404': typeof R404Route
   '/account': typeof AccountRoute
   '/looks': typeof LooksRoute
   '/studio': typeof StudioRoute
@@ -50,20 +58,22 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/404': typeof R404Route
   '/account': typeof AccountRoute
   '/looks': typeof LooksRoute
   '/studio': typeof StudioRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/account' | '/looks' | '/studio'
+  fullPaths: '/' | '/404' | '/account' | '/looks' | '/studio'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/account' | '/looks' | '/studio'
-  id: '__root__' | '/' | '/account' | '/looks' | '/studio'
+  to: '/' | '/404' | '/account' | '/looks' | '/studio'
+  id: '__root__' | '/' | '/404' | '/account' | '/looks' | '/studio'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  R404Route: typeof R404Route
   AccountRoute: typeof AccountRoute
   LooksRoute: typeof LooksRoute
   StudioRoute: typeof StudioRoute
@@ -76,6 +86,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/404': {
+      id: '/404'
+      path: '/404'
+      fullPath: '/404'
+      preLoaderRoute: typeof R404RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/account': {
@@ -104,6 +121,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  R404Route: R404Route,
   AccountRoute: AccountRoute,
   LooksRoute: LooksRoute,
   StudioRoute: StudioRoute,

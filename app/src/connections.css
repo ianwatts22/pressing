@@ -39,6 +39,9 @@
 .musicConnections .connectionRow > span:not(.serviceName) {
   margin: 0;
 }
+.musicConnections[open] {
+  padding-bottom: 18px;
+}
 .musicConnections p[role='alert'] {
   color: var(--ink);
 }
@@ -61,7 +64,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  padding-block: 8px 16px;
+  padding-top: 8px;
 }
 .musicConnections .choosePlaylists {
   background: var(--ink);

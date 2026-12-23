@@ -25,6 +25,11 @@ h3,
 p {
   margin: 0;
 }
+h1,
+h2,
+h3 {
+  word-spacing: 0.07em;
+}
 h1 {
   font-size: clamp(30px, 4.2vw, 46px);
   line-height: 1.1;
@@ -194,6 +199,28 @@ summary {
   padding: 12px 0;
   font-weight: 540;
 }
+/* One disclosure mark everywhere. Summaries that bring their own icon keep it. */
+summary:not(:has(> svg)) {
+  list-style: none;
+}
+summary:not(:has(> svg))::-webkit-details-marker {
+  display: none;
+}
+summary:not(:has(> svg))::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 10px 0 2px;
+  border: solid currentColor;
+  border-width: 0 1.75px 1.75px 0;
+  transform: rotate(-45deg);
+  vertical-align: 0.12em;
+}
+details[open] > summary:not(:has(> svg))::before {
+  transform: rotate(45deg);
+  vertical-align: 0.24em;
+}
 details p {
   margin: 10px 0;
 }
@@ -212,6 +239,14 @@ details p {
 }
 .empty h1 {
   font-size: 32px;
+}
+main.missingPage {
+  width: min(100% - var(--gutter) * 2, 920px);
+  margin: auto;
+  padding: 20px 0 56px;
+}
+.missingPage .empty {
+  padding-top: clamp(48px, 12vh, 120px);
 }
 .toast {
   position: fixed;
@@ -257,6 +292,7 @@ body:has(dialog[open]) {
 }
 .modal .line h2 {
   font-size: 23px;
+  outline: none;
 }
 .modal > .line .bare {
   width: 44px;

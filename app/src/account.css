@@ -198,6 +198,9 @@
   }
 }
 .pairSchedule select {
+  width: auto;
+  flex: none;
+  margin: 0;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
@@ -217,5 +220,24 @@
 }
 .heldTracks button,
 .syncActivity > button {
+  padding-left: 0;
   min-height: 44px;
+}
+.syncState .syncCount {
+  color: var(--gray);
+  font-weight: 450;
+}
+.syncState .needsAttention {
+  color: var(--amber);
+  font-weight: 640;
+}
+.syncState .needsAttention::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.14em;
 }

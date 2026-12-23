@@ -151,6 +151,7 @@
   line-height: 1.22;
   font-weight: 680;
   letter-spacing: -0.038em;
+  word-spacing: 0.07em;
 }
 .toolName > span {
   color: var(--gray);
@@ -202,6 +203,7 @@
   border-bottom: 1px solid var(--line);
 }
 .homeQuestions summary {
+  color: var(--ink);
   font-size: 17px;
   font-weight: 610;
   letter-spacing: -0.018em;
@@ -332,4 +334,8 @@
   .musicHome .musicAccount {
     padding-left: 0;
   }
+}
+.musicConnections + .musicFoot {
+  margin-top: 0;
+  border-top: 0;
 }

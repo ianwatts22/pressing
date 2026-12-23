@@ -289,7 +289,9 @@ export function Studio() {
           </LinkError>
         ) : invalidShare ? (
           <div className="empty">
-            Incomplete share link. Ask for the full address, including the part after #.
+            <h1>This link is incomplete</h1>
+            <p>Ask the sender for the full address, including the part after #.</p>
+            <a href="/studio?demo=playlist">Try the demo</a>
           </div>
         ) : (
           current && render(current)

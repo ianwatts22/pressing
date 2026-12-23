@@ -7,9 +7,12 @@ import type { Track } from '../engine'
 
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
+    // Start at the title so the browser doesn't highlight Close first.
+    heading.current?.focus({ preventScroll: true })
     return () => dialog.close()
   }, [])
   return (
@@ -26,7 +29,9 @@ export function Modal({ title, close, children }: { title: string; close: () => 
     >
       <div className="modal">
         <div className="line">
-          <h2>{title}</h2>
+          <h2 ref={heading} tabIndex={-1}>
+            {title}
+          </h2>
           <button type="button" className="bare" onClick={close} aria-label="Close">
             <X />
           </button>

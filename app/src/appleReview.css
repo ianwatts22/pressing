@@ -274,7 +274,7 @@
   height: 18px;
 }
 .weeklySetting button[aria-checked='true'] span {
-  background: var(--accent);
+  background: var(--action);
 }
 .weeklySetting button[aria-checked='true'] span::before {
   transform: translateX(18px);

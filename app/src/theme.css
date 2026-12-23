@@ -52,7 +52,8 @@ a.brand,
   gap: 9px;
   color: var(--ink);
   font-size: 21px;
-  letter-spacing: -0.055em;
+  letter-spacing: -0.05em;
+  word-spacing: 0.1em;
   line-height: 1.2;
   font-weight: 790;
   text-decoration: none;
