@@ -172,7 +172,7 @@ export function MusicHome({
   onLinks?: () => void
 }) {
   return (
-    <div className={'musicHome' + (panel ? ' focusedHome' : '')}>
+    <div className={'musicHome' + (profile ? ' signedIn' : '') + (panel ? ' focusedHome' : '')}>
       <div className="musicBar">
         <Brand href={profile ? accountUrl() : '/'} />
         {go && <Navigation panel={panel} go={go} />}

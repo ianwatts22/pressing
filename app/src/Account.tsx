@@ -335,8 +335,8 @@ export function AccountProviders({ children }: { children: ReactNode }) {
       afterSignOutUrl="/account"
       appearance={{
         variables: {
-          colorPrimary: 'var(--action)',
-          colorPrimaryForeground: '#ffffff',
+          colorPrimary: 'var(--primary)',
+          colorPrimaryForeground: 'var(--on-primary)',
           colorBackground: 'var(--surface)',
           colorForeground: 'var(--ink)',
           colorNeutral: 'var(--ink)',

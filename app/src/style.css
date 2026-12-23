@@ -1,6 +1,6 @@
 :root {
   font:
-    15px/1.45 Archivo,
+    450 15px/1.5 Archivo,
     -apple-system,
     BlinkMacSystemFont,
     'Helvetica Neue',
@@ -28,18 +28,23 @@ p {
 h1,
 h2,
 h3 {
-  word-spacing: 0.07em;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-bottom: 10px;
 }
 h1 {
-  font-size: clamp(30px, 4.2vw, 46px);
-  line-height: 1.1;
+  font-size: clamp(32px, 4.6vw, 52px);
+  font-weight: 620;
+  line-height: 1.06;
   letter-spacing: -0.045em;
   overflow-wrap: anywhere;
 }
 h2 {
   font-size: 20px;
+  font-weight: 600;
   letter-spacing: -0.03em;
-  line-height: 1.18;
+  line-height: 1.2;
 }
 h3 {
   font-size: 15px;
@@ -47,8 +52,9 @@ h3 {
   margin-bottom: 10px;
 }
 a {
-  color: var(--accent);
-  text-underline-offset: 3px;
+  color: var(--ink);
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 4px;
 }
 p,
 small,
@@ -57,12 +63,12 @@ details {
 }
 b {
   font-size: 15px;
-  font-weight: 640;
+  font-weight: 560;
   display: block;
 }
 small {
   font-size: 13px;
-  font-weight: 440;
+  font-weight: 430;
   display: block;
   margin-top: 2px;
 }
@@ -86,29 +92,35 @@ button,
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 15px;
-  background: var(--surface);
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 18px;
+  background: var(--button, var(--fill));
   color: var(--ink);
   gap: 8px;
   font-size: 14px;
-  font-weight: 610;
-  transition: background-color 0.15s;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  transition:
+    background-color 0.15s,
+    transform 0.15s;
   text-decoration: none;
 }
 button .lucide,
 .buttonRow .lucide {
-  height: 18px;
-  width: 18px;
-  stroke-width: 1.9;
+  height: 17px;
+  width: 17px;
+  stroke-width: 1.75;
   flex-shrink: 0;
 }
 button:hover:not(:disabled) {
-  background: var(--soft);
+  background: var(--button-hover, var(--fill-hover));
+}
+button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 button:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: default;
 }
 :focus-visible {
@@ -117,47 +129,47 @@ button:disabled {
 }
 .primary,
 .modal a.primary {
-  background: var(--action);
-  color: white;
-  border: 0;
-  padding: 12px 17px;
+  background: var(--primary);
+  color: var(--on-primary);
+  padding: 12px 22px;
 }
 .primary:hover:not(:disabled),
 .modal a.primary:hover {
-  background: color-mix(in srgb, var(--action) 88%, black);
+  background: color-mix(in srgb, var(--primary) 84%, var(--gray));
 }
 .bare,
 .text {
   background: transparent;
-  border: 0;
   padding: 6px;
 }
+.bare {
+  padding: 6px 12px;
+}
 .text {
-  color: var(--accent);
   font-size: 14px;
 }
 .text:hover:not(:disabled) {
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
   background: transparent;
 }
 label {
   display: block;
   font-size: 14px;
-  font-weight: 600;
-  margin-top: 16px;
+  font-weight: 550;
+  margin-top: 18px;
 }
 input:not([type='checkbox']),
 textarea,
 select {
   display: block;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--fill);
   color: var(--ink);
   min-width: 0;
   width: 100%;
-  padding: 11px 12px;
+  padding: 12px 15px;
   font-weight: 430;
   margin-top: 6px;
 }
@@ -170,12 +182,12 @@ textarea::placeholder {
   opacity: 0.85;
 }
 input[type='file']::file-selector-button {
-  background: var(--soft);
+  background: var(--fill-hover);
   border: 0;
   font: inherit;
   font-weight: 560;
-  border-radius: 6px;
-  padding: 6px 10px;
+  border-radius: 999px;
+  padding: 6px 12px;
   margin-right: 10px;
   color: var(--ink);
   cursor: pointer;
@@ -213,7 +225,7 @@ summary:not(:has(> svg))::before {
   height: 6px;
   margin: 0 10px 0 2px;
   border: solid currentColor;
-  border-width: 0 1.75px 1.75px 0;
+  border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
   vertical-align: 0.12em;
 }
@@ -238,12 +250,12 @@ details p {
   justify-items: start;
 }
 .empty h1 {
-  font-size: 32px;
+  font-size: 36px;
 }
 main.missingPage {
-  width: min(100% - var(--gutter) * 2, 920px);
+  width: min(100% - var(--gutter) * 2, var(--page));
   margin: auto;
-  padding: 20px 0 56px;
+  padding: 24px 0 56px;
 }
 .missingPage .empty {
   padding-top: clamp(48px, 12vh, 120px);
@@ -254,10 +266,11 @@ main.missingPage {
   bottom: max(22px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  padding: 12px 18px;
-  color: var(--paper);
-  background: var(--ink);
-  border-radius: 10px;
+  padding: 13px 22px;
+  color: var(--on-primary);
+  background: var(--primary);
+  border-radius: 24px;
+  box-shadow: var(--float);
   max-width: 92vw;
   width: max-content;
 }
@@ -267,38 +280,40 @@ dialog {
   max-width: 100%;
   max-height: 92dvh;
   overscroll-behavior: contain;
-  border: 1px solid var(--line);
-  border-radius: 20px;
+  border: 0;
+  border-radius: 28px;
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 20px 80px #0002;
+  box-shadow: var(--float);
   overflow-wrap: anywhere;
 }
 dialog::backdrop {
-  background: rgb(12 15 23 / 0.48);
+  background: rgb(18 18 24 / 0.32);
+  backdrop-filter: blur(6px);
 }
 body:has(dialog[open]) {
   overflow: hidden;
 }
 .modal {
-  padding: 0 24px 24px;
+  padding: 0 28px 28px;
 }
 .modal > .line {
   background: var(--surface);
-  padding: 14px 0 4px;
+  padding: 20px 0 6px;
   position: sticky;
   top: 0;
   z-index: 1;
 }
 .modal .line h2 {
-  font-size: 23px;
+  font-size: 24px;
   outline: none;
 }
 .modal > .line .bare {
   width: 44px;
   height: 44px;
   flex-shrink: 0;
-  margin-right: -10px;
+  margin-right: -12px;
+  padding: 0;
   color: var(--gray);
 }
 .modal p {
@@ -308,20 +323,23 @@ body:has(dialog[open]) {
 .modal .primary {
   width: 100%;
   margin-top: 12px;
-  min-height: 46px;
+  min-height: 50px;
 }
 .modal .option {
   width: 100%;
   justify-content: start;
   text-align: left;
   gap: 14px;
-  border: 1px solid transparent;
-  padding: 12px;
+  border-radius: 16px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  padding: 14px 16px;
+  margin-top: 8px;
 }
 .modal .option[aria-pressed='true'] {
   color: var(--accent);
-  border-color: var(--accent);
-  background: var(--soft);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .modal .option + label {
   margin-bottom: 16px;
@@ -331,7 +349,6 @@ body:has(dialog[open]) {
   min-height: 40px;
 }
 .modal input[readonly] {
-  background: var(--soft);
   color: var(--gray);
   font-size: 14px;
 }
@@ -358,9 +375,8 @@ body:has(dialog[open]) {
   color: var(--gray);
 }
 .modal .linkReady .compact:first-child {
-  color: white;
-  background: var(--action);
-  border-color: transparent;
+  color: var(--on-primary);
+  background: var(--primary);
 }
 .modal .linkReady p:last-child {
   margin-bottom: 0;
@@ -372,7 +388,7 @@ body:has(dialog[open]) {
     max-height: calc(100dvh - 30px);
   }
   .modal {
-    padding: 0 18px max(18px, env(safe-area-inset-bottom));
+    padding: 0 20px max(20px, env(safe-area-inset-bottom));
   }
   .modal input:not([type='file']),
   .modal textarea,
@@ -397,7 +413,7 @@ body:has(dialog[open]) {
   }
 }
 main.dupPage {
-  width: min(92%, 680px);
+  width: min(100% - var(--gutter) * 2, 680px);
   margin: auto;
   padding: 28px 0 56px;
 }
@@ -437,22 +453,18 @@ main.dupPage {
 }
 .dupPage nav {
   display: flex;
-  gap: 0 18px;
+  gap: 4px;
   flex-wrap: wrap;
-  margin-top: 12px;
-  border-bottom: 1px solid var(--line);
+  margin: 16px 0 8px -4px;
 }
 .dupPage nav button {
-  padding: 12px 0;
+  padding: 9px 15px;
   color: var(--gray);
-  border: 0;
   background: transparent;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
 }
 .dupPage nav button[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: currentColor;
+  color: var(--ink);
+  background: var(--fill);
 }
 .dupPage nav button:hover:not(:disabled) {
   color: var(--ink);
@@ -465,7 +477,7 @@ main.dupPage {
 }
 .dupPage article small {
   color: var(--accent);
-  font-weight: 630;
+  font-weight: 560;
   padding-bottom: 6px;
 }
 .dupPage article[data-tier='review'] small {
@@ -483,13 +495,16 @@ main.dupPage {
   font-size: 14px;
 }
 .dupPage .copyRow strong {
-  font-weight: 590;
+  font-weight: 540;
 }
 @media (max-width: 480px) {
   .dupPage form .primary {
     width: 100%;
   }
   .dupPage nav {
-    gap: 0 13px;
+    gap: 2px;
+  }
+  .dupPage nav button {
+    padding-inline: 12px;
   }
 }

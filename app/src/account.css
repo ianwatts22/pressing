@@ -11,17 +11,16 @@
 }
 .accountPage .intent {
   font-size: clamp(24px, 5vw, 30px);
-  font-weight: 680;
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  letter-spacing: -0.035em;
   text-align: center;
   color: var(--ink);
 }
 .accountCard {
   width: min(400px, 100%);
-  padding: 24px;
-  border-radius: 16px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  padding: 28px;
+  border-radius: 24px;
+  background: var(--soft);
 }
 .accountCard h1 {
   font-size: 26px;
@@ -43,6 +42,7 @@
 .accountPage .cl-formFieldInput:not([type='checkbox']) {
   background: var(--paper);
   border: 1px solid var(--line);
+  border-radius: 12px;
   color: var(--ink);
   font-size: 16px;
 }
@@ -51,24 +51,39 @@
   opacity: 1;
 }
 .accountPage .cl-formButtonPrimary {
-  min-height: 44px;
+  min-height: 46px;
+  border-radius: 999px;
   font-size: 15px;
 }
 .syncList {
-  margin-top: clamp(34px, 5vw, 56px);
+  --button: var(--raised);
+  --button-hover: var(--fill);
+  margin-top: clamp(40px, 5.6vw, 68px);
+  container-type: inline-size;
 }
 .syncList h2 {
-  font-size: 22px;
+  font-size: 24px;
   letter-spacing: -0.04em;
-  margin-bottom: 13px;
+  margin: 0 0 16px 4px;
 }
 .syncList article {
-  display: flex;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 300px;
+  gap: 12px 24px;
   align-items: center;
-  justify-content: space-between;
-  border-top: 1px solid var(--line);
-  padding: 20px 0;
+  background: var(--soft);
+  padding: 20px 20px 20px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.syncList article:first-of-type {
+  border-radius: 24px 24px 0 0;
+}
+.syncList article:last-of-type {
+  border-bottom: 0;
+  border-radius: 0 0 24px 24px;
+}
+.syncList article:only-of-type {
+  border-radius: 24px;
 }
 .syncTitle,
 .syncRoute,
@@ -82,34 +97,33 @@
 }
 .syncTitle h3 {
   overflow-wrap: anywhere;
-  font-weight: 675;
-  font-size: 18px;
+  font-weight: 580;
+  font-size: 17px;
   letter-spacing: -0.025em;
   margin: 0;
 }
 .syncTitle span {
   color: var(--gray);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   text-transform: capitalize;
-  background: var(--soft);
-  border-radius: 5px;
-  padding: 2px 6px;
+  background: var(--fill);
+  border-radius: 999px;
+  padding: 2px 9px;
 }
 .syncRoute {
-  font-size: 14px;
-  gap: 10px;
-  margin-top: 5px;
+  font-size: 13px;
+  gap: 8px;
+  margin-top: 6px;
   flex-wrap: wrap;
   color: var(--gray);
 }
 .syncState {
-  text-align: right;
   font-size: 14px;
 }
 .syncState p {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 .syncState strong {
   font-weight: 530;
@@ -126,23 +140,11 @@
 .musicHome .accessNote {
   max-width: 50ch;
 }
-@media (max-width: 600px) {
-  .syncList article {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-    padding: 16px 0;
-  }
-  .syncState {
-    text-align: left;
-  }
-}
-.syncList article:has(.syncActions) {
-  flex-wrap: wrap;
-  row-gap: 8px;
+.syncList > details {
+  margin-left: 4px;
 }
 .syncActions {
-  width: 100%;
+  grid-column: 3;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -151,13 +153,19 @@
 }
 .syncActions > button {
   gap: 6px;
-  font-size: 14px;
-  padding: 8px 12px;
-  min-height: 42px;
+  font-size: 13.5px;
+  padding: 0 15px;
+  min-height: 40px;
 }
 .syncActions > small {
   width: 100%;
   text-align: right;
+}
+.syncActions > button:not(.bare) {
+  box-shadow: var(--lift);
+}
+.syncActions > .bare {
+  background: transparent;
 }
 .syncActivity h3 {
   margin: 20px 0 12px;
@@ -174,7 +182,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
@@ -186,8 +194,29 @@
 .activityItem > small {
   flex-shrink: 0;
 }
-@media (max-width: 600px) {
+@container (max-width: 860px) {
+  .syncList article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .syncState {
+    text-align: right;
+  }
   .syncActions {
+    grid-column: 1/-1;
+  }
+}
+@container (max-width: 600px) {
+  .syncList article {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 20px;
+  }
+  .syncState {
+    text-align: left;
+  }
+  .syncActions {
+    grid-column: auto;
     justify-content: space-between;
   }
   .syncActions > .bare {
@@ -201,12 +230,12 @@
   width: auto;
   flex: none;
   margin: 0;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 0;
+  background-color: var(--fill);
   color: var(--ink);
-  border-radius: 10px;
+  border-radius: 999px;
   min-height: 44px;
-  padding: 0 10px;
+  padding: 0 14px;
   font: inherit;
 }
 .pairSchedule small {
@@ -220,16 +249,15 @@
 }
 .heldTracks button,
 .syncActivity > button {
-  padding-left: 0;
   min-height: 44px;
 }
 .syncState .syncCount {
   color: var(--gray);
-  font-weight: 450;
+  font-weight: 430;
 }
 .syncState .needsAttention {
   color: var(--amber);
-  font-weight: 640;
+  font-weight: 550;
 }
 .syncState .needsAttention::before {
   content: '';

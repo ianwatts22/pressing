@@ -32,8 +32,8 @@ function Shell({ children }: { children: ReactNode }) {
       <head>
         <HeadContent />
         {/* Not in head(): the router keeps only one meta tag per name. */}
-        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa" />
-        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111214" />
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0d0f" />
       </head>
       <body>
         {children}
