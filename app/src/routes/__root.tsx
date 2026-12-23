@@ -31,6 +31,9 @@ function Shell({ children }: { children: ReactNode }) {
     <html lang="en">
       <head>
         <HeadContent />
+        {/* Not in head(): the router keeps only one meta tag per name. */}
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111214" />
       </head>
       <body>
         {children}
@@ -48,8 +51,6 @@ export const Route = createRootRoute({
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
       { name: 'referrer', content: 'no-referrer' },
-      { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#fafafa' },
-      { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#111214' },
     ],
     links: [
       { rel: 'stylesheet', href: styles },
