@@ -1,5 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { applePlaylists, appleTracks, createReadSession, spotifyPlaylists, spotifyTracks } from './readers'
+import {
+  applePlaylists,
+  applePlaylistTracks,
+  appleTracks,
+  createReadSession,
+  spotifyPlaylists,
+  spotifyTracks,
+} from './readers'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -327,6 +334,87 @@ it('shares Apple capacity and one storefront and catalog lookup across playlist 
     expect(result.tracks).toHaveLength(408)
     expect(result.tracks.every((t) => t.isrc === saved.external_ids.isrc)).toBe(true)
   }
+})
+
+// The library holds song 99. So does every playlist p.N, and all but p.0 add their own song 100 + N.
+function playlistServer(answer: (n: number, attempt: number) => Response | undefined = () => undefined) {
+  const stats = { active: 0, readers: [] as number[], started: [] as number[], lookups: [] as string[][] }
+  const attempts = new Map<number, number>()
+  vi.stubGlobal('fetch', async (url: URL) => {
+    if (url.pathname.endsWith('/storefront')) return Response.json(storefront)
+    const ids = url.searchParams.get('ids')?.split(',')
+    if (ids) {
+      stats.lookups.push(ids)
+      const failed = ids.includes('103') && answer(-1, stats.lookups.length)
+      return failed || Response.json({ data: ids.map((id) => ({ ...details, id })) })
+    }
+    const n = Number(/p\.(\d+)\/tracks$/.exec(url.pathname)?.[1] ?? NaN)
+    if (Number.isNaN(n)) return Response.json({ data: [entry] })
+    const attempt = (attempts.get(n) ?? 0) + 1
+    attempts.set(n, attempt)
+    stats.started.push(n)
+    stats.readers.push(++stats.active)
+    // Later playlists answer first.
+    await new Promise((resolve) => setTimeout(resolve, 12 - n))
+    stats.active--
+    const song = (id: string) => ({
+      ...entry,
+      id: 'i.' + id,
+      attributes: { ...entry.attributes, playParams: { id: 'i.' + id, catalogId: id } },
+    })
+    return answer(n, attempt) ?? Response.json({ data: n ? [entry, song(String(100 + n))] : [entry] })
+  })
+  return stats
+}
+const twelve = Array.from({ length: 12 }, (_, n) => 'p.' + n)
+const own = twelve.slice(1).map((_, n) => String(101 + n))
+async function readTwelve() {
+  const session = createReadSession()
+  await appleTracks('dev', 'user', null, vi.fn(), session)
+  return applePlaylistTracks(twelve, 'dev', 'user', session)
+}
+
+it('reads four playlists at a time, keeps their order and looks up their other songs together', async () => {
+  const stats = playlistServer()
+  const lists = await readTwelve()
+  expect(Math.max(...stats.readers)).toBe(4)
+  expect(stats.started).toHaveLength(12)
+  expect(lists.map((l) => l.tracks.map((t) => t.id))).toEqual([['99'], ...own.map((id) => ['99', id])])
+  expect(lists.every((l) => !l.degradedCatalog && l.tracks.every((t) => t.isrc && t.compilation))).toBe(true)
+  expect(stats.lookups).toEqual([['99'], own])
+})
+
+it('continues with two playlist readers once Apple asks for a pause', async () => {
+  const stats = playlistServer((n, attempt) =>
+    n === 3 && attempt === 1
+      ? Response.json({}, { status: 429, headers: { 'Retry-After': '0' } })
+      : undefined,
+  )
+  const lists = await readTwelve()
+  expect(lists.map((l) => l.tracks.length)).toEqual([1, ...own.map(() => 2)])
+  expect(stats.started.filter((n) => n === 3)).toHaveLength(2)
+  expect(stats.readers.slice(0, 4)).toEqual([1, 2, 3, 4])
+  expect(Math.max(...stats.readers.slice(-6))).toBe(2)
+})
+
+it('starts no more playlists after one cannot be read', async () => {
+  const stats = playlistServer((n) => (n === 3 ? Response.json({}, { status: 404 }) : undefined))
+  await expect(readTwelve()).rejects.toThrow('could not open this collection')
+  await new Promise((resolve) => setTimeout(resolve, 40))
+  expect(stats.started.length).toBeLessThan(8)
+  expect(stats.lookups).toEqual([['99']])
+})
+
+it('counts a failed shared lookup only on the playlists that hold those songs', async () => {
+  vi.useFakeTimers()
+  const stats = playlistServer((n) => (n === -1 ? Response.json({}, { status: 503 }) : undefined))
+  const reading = readTwelve()
+  await vi.runAllTimersAsync()
+  const lists = await reading
+  expect(lists.map((l) => l.degradedCatalog)).toEqual([0, ...own.map(() => 1)])
+  expect(lists.every((l) => l.tracks.every((t) => (t.id === '99') === !!t.isrc))).toBe(true)
+  // Three attempts, then no further lookup for the same songs.
+  expect(stats.lookups).toHaveLength(4)
 })
 
 it('does not guess pages without totals and keeps opaque cursors intact', async () => {

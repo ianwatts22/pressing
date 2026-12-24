@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { auditApple, compilationReview } from './appleCleanup'
+import { cleanupReads } from './cleanupRun'
 import { demo } from './sample'
 
 const album = { ...demo().source[0]!, library: true, id: '102', albumArtist: 'T-Pain' }
@@ -257,4 +258,58 @@ it('reports every compilation gap and passes only strict choices through to batc
   expect(report.search.remaining).toEqual({ differentRating: 1, albumCreditUnverified: 1, ambiguous: 1 })
   expect(inspect).toHaveBeenCalledTimes(1)
   expect(inspect.mock.calls[0]![1]).toMatchObject([{ kind: 'catalog', target: { id: '201' } }])
+})
+
+it('lists playlists in directory order however the responses arrive, and rereads each for a cleanup', async () => {
+  const attrs = { name: album.title, artistName: album.artist, albumName: 'Summer', durationInMillis: 227000 }
+  const song = {
+    type: 'library-songs',
+    id: 'i.a',
+    attributes: { ...attrs, playParams: { id: 'i.a', catalogId: '101' } },
+  }
+  const catalog = {
+    type: 'songs',
+    id: '101',
+    attributes: { ...attrs, playParams: { id: '101' }, isrc: album.isrc },
+    relationships: {
+      albums: { data: [{ attributes: { artistName: 'Various Artists', isCompilation: true } }] },
+    },
+  }
+  const ids = Array.from({ length: 9 }, (_, i) => 'p.' + i)
+  const read: string[] = []
+  let active = 0
+  let peak = 0
+  vi.stubGlobal('fetch', async (url: URL) => {
+    const id = /playlists\/(p\.\d)\/tracks$/.exec(url.pathname)?.[1]
+    if (id) {
+      read.push(id)
+      peak = Math.max(peak, ++active)
+      await new Promise((resolve) => setTimeout(resolve, 9 - Number(id.slice(2))))
+      active--
+      return Response.json({ data: [song] })
+    }
+    if (url.pathname.endsWith('/playlists'))
+      return Response.json({
+        data: ids.map((key) => ({ id: key, type: 'library-playlists', attributes: { name: 'List ' + key } })),
+      })
+    if (url.pathname.endsWith('/storefront')) return Response.json({ data: [{ id: 'us' }] })
+    if (url.pathname.endsWith('/search')) return Response.json({ results: {} })
+    return Response.json({ data: [url.pathname.includes('/catalog/') ? catalog : song] })
+  })
+  const signal = new AbortController().signal
+  const report = await auditApple('dev', 'user', null, signal, 10)
+  expect(report.details[0]!.playlists.map((p) => p.name)).toEqual(ids.map((key) => 'List ' + key))
+  const moved = await auditApple('dev', 'user', 'List p.4', signal, 10)
+  expect(moved.details[0]!.playlists[0]!.name).toBe('List p.4')
+
+  read.length = 0
+  const items = [{ source: compilation, target: album }]
+  const reads = cleanupReads('dev', 'user', signal, { name: '', affected: [], items })
+  for (let n = 1; n <= 2; n++) {
+    const inventory = await reads.inventory()
+    expect([...inventory.rows.keys()]).toEqual(['', ...ids])
+    expect([...inventory.rows.values()].every((rows) => rows.length === 1 && rows[0]!.track)).toBe(true)
+    expect([...read].sort()).toEqual(Array(n).fill(ids).flat().sort())
+  }
+  expect(peak).toBe(4)
 })
