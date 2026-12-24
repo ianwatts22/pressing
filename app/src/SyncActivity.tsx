@@ -1,14 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { holdSummary } from '../engine/holdReasons'
 import { ConvexError } from 'convex/values'
-import { useAction, useMutation } from 'convex/react'
+import { useAction, useMutation, useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { History, RefreshCw } from 'lucide-react'
 import { api } from '../convex/_generated/api'
 import { Modal } from './parts'
 
-type Row = FunctionReturnType<typeof api.users.syncStatus>[number]
-type Entry = NonNullable<Row['history']>[number]
+type Row = FunctionReturnType<typeof api.users.syncList>[number]
+type Entry = NonNullable<Row['latest']>
 const providers = { apple: 'Apple Music', spotify: 'Spotify' }
 const feedback = {
   busy: 'Another check is running. Try again when it finishes.',
@@ -131,9 +131,38 @@ function HeldTracks({ row }: { row: Row }) {
   )
 }
 
-export function ActivityDetails({ row, children }: { row: Row; children?: React.ReactNode }) {
+// Holds the height of the earlier checks so the dialog doesn't move when they arrive.
+function EarlierChecks({ count }: { count: number }) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 8000)
+    return () => window.clearTimeout(timer)
+  }, [])
+  return Array.from({ length: count }, (_, i) => (
+    <div className="activityItem activityPending" key={i} aria-hidden={i > 0}>
+      <div>
+        <strong role={i ? undefined : 'status'}>
+          {i ? '\u00a0' : slow ? 'Still loading. Check your connection.' : 'Loading earlier checks…'}
+        </strong>
+        <small>&nbsp;</small>
+      </div>
+    </div>
+  ))
+}
+
+// Everything but the earlier checks and request counts comes with the row. history is undefined until it loads.
+export function ActivityDetails({
+  row,
+  history,
+  children,
+}: {
+  row: Row
+  history?: FunctionReturnType<typeof api.users.syncHistory>
+  children?: React.ReactNode
+}) {
   const summary = holdSummary(row.holds ?? [])
-  const latest = row.history?.[0]
+  const latest = row.latest
+  const checks: Entry[] = history ?? (latest ? [latest] : [])
   const coverage = row.coverage
   return (
     <div className="syncActivity">
@@ -289,7 +318,7 @@ export function ActivityDetails({ row, children }: { row: Row; children?: React.
       {row.retryAt && row.retryAt > Date.now() && <p>Service requests paused until {date(row.retryAt)}.</p>}
       <h3>Recent checks</h3>
       {!latest && <p>History starts with the next check.</p>}
-      {row.history?.map((entry, i) => (
+      {checks.map((entry, i) => (
         <div className="activityItem" key={i}>
           <div>
             <strong>{outcome(entry)}</strong>
@@ -300,10 +329,12 @@ export function ActivityDetails({ row, children }: { row: Row; children?: React.
           {entry.held > 0 && <small>{entry.held} held</small>}
         </div>
       ))}
+      {!history && !!latest && <EarlierChecks count={(row.recorded ?? 1) - 1} />}
       {latest && (
         <details>
           <summary>Last check details</summary>
-          {latest.requests.map((r) => (
+          {!history && <p>Loading…</p>}
+          {history?.[0]?.requests.map((r) => (
             <div className="activityItem" key={r.provider + r.endpoint}>
               <span>
                 {r.provider} · {r.endpoint}
@@ -311,7 +342,7 @@ export function ActivityDetails({ row, children }: { row: Row; children?: React.
               <b>{r.count}</b>
             </div>
           ))}
-          {latest.incidents.map((r, i) => (
+          {history?.[0]?.incidents.map((r, i) => (
             <p key={i}>
               {r.provider} · {r.status ?? 'Offline'} · {r.reason.replace('_', ' ')}
             </p>
@@ -379,6 +410,7 @@ function Schedule({ row, checking }: { row: Row; checking: boolean }) {
 export function SyncActivity({ row, checking }: { row: Row; checking: boolean }) {
   const sync = useMutation(api.users.syncNow)
   const [open, setOpen] = useState(false)
+  const history = useQuery(api.users.syncHistory, open && row.pairId ? { id: row.pairId } : 'skip')
   const [starting, setStarting] = useState(false)
   const [message, setMessage] = useState('')
   const paused = ['pending', 'changed'].includes(row.state)
@@ -387,7 +419,7 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
       ? undefined
       : row.reviewedGeneration !== undefined
         ? 'keepOrder'
-        : row.history?.[0]?.outcome === 'restored'
+        : row.latest?.outcome === 'restored'
           ? 'resume'
           : 'inspect'
   async function start(checkOnly = false) {
@@ -446,7 +478,7 @@ export function SyncActivity({ row, checking }: { row: Row; checking: boolean })
       {open && (
         <Modal title={row.name} close={() => setOpen(false)}>
           <Schedule row={row} checking={checking} />
-          <ActivityDetails row={row}>
+          <ActivityDetails row={row} history={history}>
             {row.pairId && !checking && !row.waiting && row.coverage && (
               <HeldTracks key={row.pairId + ':' + row.checked} row={row} />
             )}

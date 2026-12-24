@@ -2,10 +2,10 @@ import { previewLimit } from '../engine/cleanupLimits'
 import { disconnectedTools, record, recordScan, scanCounts } from './maintenanceData'
 import { linkedDuringCleanup, storedCleanup, batchView } from './cleanupData'
 import { internal } from './_generated/api'
-import { matcherRevision, nextDispatch, pairDetails } from './pairData'
+import { matcherRevision, nextDispatch, pairDetails, pairRun } from './pairData'
 import { reviewedReorder, cadence, changeCadence, enrollPair, release, requestSync } from './pairs'
 import { spotifyCooldown } from './searchBudget'
-import { ConvexError, v } from 'convex/values'
+import { ConvexError, v, type Infer } from 'convex/values'
 import { env, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
 
 function account(ctx: QueryCtx, tokenIdentifier: string) {
@@ -123,12 +123,51 @@ async function summary(ctx: QueryCtx, token: string) {
   return rows
 }
 
+// Tabs opened before syncList existed still subscribe to this.
 export const syncStatus = query({
   args: {},
   returns: status,
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity()
     return identity ? summary(ctx, identity.tokenIdentifier) : []
+  },
+})
+
+function outcomeOnly({ requests: _requests, incidents: _incidents, ...entry }: Infer<typeof pairRun>) {
+  return entry
+}
+// Every step of a check sends the whole list again, so it carries only the latest result of each pair.
+export const syncList = query({
+  args: {},
+  returns: v.array(
+    status.element.omit('history').extend({
+      latest: v.optional(pairRun.omit('requests', 'incidents')),
+      recorded: v.optional(v.number()),
+    }),
+  ),
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity()
+    const rows = identity ? await summary(ctx, identity.tokenIdentifier) : []
+    return rows.map(({ history, ...row }) => ({
+      ...row,
+      ...(history?.[0] ? { latest: outcomeOnly(history[0]), recorded: history.length } : {}),
+    }))
+  },
+})
+
+// Returns history for exactly the pairs whose history syncStatus shows to this account.
+export const syncHistory = query({
+  args: { id: v.id('playlistPairs') },
+  returns: v.array(pairRun),
+  handler: async (ctx, { id }) => {
+    const identity = await ctx.auth.getUserIdentity()
+    const viewer = identity && (await account(ctx, identity.tokenIdentifier))
+    if (!viewer?.connectedTools || !viewer.syncs) return []
+    const root = await ctx.db.get(viewer.syncs.pair)
+    if (root?.manager !== viewer._id) return []
+    const pair = id === root._id ? root : await ctx.db.get(id)
+    if (!pair || pair.manager !== viewer._id || (pair !== root && pair.parent !== root._id)) return []
+    return pair.history ?? []
   },
 })
 
