@@ -1,0 +1,79 @@
+.glassRecord {
+  display: block;
+  position: relative;
+  aspect-ratio: 1;
+}
+.glassRecord::before {
+  content: '';
+  position: absolute;
+  inset: 4% 2% -4%;
+  border-radius: 50%;
+  background: var(--record-shadow);
+  filter: blur(36px);
+}
+.glassRecord img {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: auto;
+}
+/* The record sits where the last ring of the trail lands. */
+.passedRecord {
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 1440 / 900;
+}
+.passedRecord svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.blackRecord {
+  position: absolute;
+  left: 58.33%;
+  top: 13.11%;
+  width: 34.72%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle closest-side, #fff3e2 0 1.4%, #f0671f 1.7% 35%, transparent 35.4%),
+    repeating-radial-gradient(circle, transparent 0 2px, rgb(10 3 2 / 0.5) 2.5px 3.5px, transparent 4px),
+    conic-gradient(
+      from 250deg,
+      #8a3a16,
+      #3a160b 30deg,
+      #1e0a06 70deg,
+      #140604 150deg,
+      #6a2a12 186deg,
+      #140604 222deg 300deg,
+      #3a160b 335deg,
+      #8a3a16
+    );
+}
+.blackRecord::before {
+  content: '';
+  position: absolute;
+  inset: -1.2%;
+  z-index: -1;
+  border-radius: 50%;
+  background: conic-gradient(from 250deg, var(--halo));
+  filter: blur(clamp(10px, 1.8vw, 26px));
+}
+.toolArt {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--soft);
+  stroke: color-mix(in srgb, var(--ink) 62%, transparent);
+  stroke-width: 1;
+}
+.toolArt .lit {
+  fill: rgb(240 103 31 / 0.13);
+  stroke: #ee6a22;
+}
+.toolArt .hole {
+  fill: currentColor;
+  stroke: none;
+}

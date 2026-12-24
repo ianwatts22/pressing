@@ -1,6 +1,7 @@
-import { ArrowRight, Menu, Link2, ListMusic, Play, ChevronRight } from 'lucide-react'
+import { ArrowRight, Menu, Link2, ListMusic, ChevronRight } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { accountUrl, hasAccounts, type Panel } from './accountLinks'
+import { GlassRecord, ToolArt } from './art'
 import { Brand, Modal } from './parts'
 import './musicHome.css'
 
@@ -34,59 +35,37 @@ const tools = [
   },
 ] as const
 
-function Print({ tool }: { tool: Panel }) {
+function Hero() {
   return (
-    <svg className="toolPrint" aria-hidden viewBox="0 0 300 172" preserveAspectRatio="xMidYMid slice">
-      <rect width="300" height="172" fill={{ sync: '#3449ee', scan: '#ff764d', share: '#bedd84' }[tool]} />
-      {tool === 'sync' ? (
-        <g transform="rotate(-27 150 86)">
-          {[109, 191].map((x, i) => (
-            <g key={x}>
-              <circle cx={x} cy={86} r={77} fill={i ? '#111229' : '#e6f1ff'} />
-              {Array.from({ length: 13 }, (_, j) => (
-                <circle
-                  key={j}
-                  cx={x}
-                  cy="86"
-                  r={32 + 3.35 * j}
-                  stroke={i ? '#525594' : '#9eb3fe'}
-                  strokeWidth=".88"
-                  fill="none"
-                />
-              ))}
-              <circle cx={x} cy={86} r={27} fill={i ? '#c7d4ff' : '#334fe7'} />
-              <circle cx={x} cy={86} r={4} fill="#111229" />
-            </g>
-          ))}
-        </g>
-      ) : tool === 'scan' ? (
-        <g fill="none" stroke="#321414" strokeWidth="2.6" transform="rotate(-32 150 86)">
-          {Array.from({ length: 18 }, (_, i) => (
-            <ellipse
-              key={i}
-              cx={82 + i * 8}
-              cy="86"
-              rx={48}
-              ry="77"
-              stroke={i === 17 ? '#fff5e2' : undefined}
-              strokeWidth={i === 17 ? 8 : undefined}
-            />
-          ))}
-        </g>
-      ) : (
-        <g transform="rotate(-16 150 86)">
-          {Array.from({ length: 42 }, (_, i) => (
-            <path
-              key={i}
-              d={`M-20 ${i * 5 - 45}Q58 ${i * 5 - 135} 150 ${i * 5 - 21}T320 ${i * 5 - 33}`}
-              fill="none"
-              stroke={i % 12 === 0 ? '#fbffea' : '#102e22'}
-              strokeWidth={i % 12 === 0 ? 4 : 2.6}
-            />
-          ))}
-        </g>
-      )}
-    </svg>
+    <section className="homeHero">
+      <GlassRecord />
+      <div className="homeIntro">
+        <h1>{hasAccounts ? 'Your playlists, in sync' : 'Playlist tools'}</h1>
+        <div className="homeActions">
+          <a className="heroPrimary" href={hasAccounts ? accountUrl('sync') : '/studio?new=1'}>
+            {hasAccounts ? 'Sync a playlist' : 'Compare two playlists'}
+          </a>
+          <a className="heroSecondary" href="/studio?demo=playlist">
+            Try the demo
+          </a>
+        </div>
+      </div>
+      <a className="nowPlaying" href="/studio?demo=playlist">
+        <span>
+          <strong>After hours</strong>
+          <small>Sample playlist</small>
+        </span>
+        <span>
+          <strong>12</strong>
+          <small>tracks</small>
+        </span>
+        <span className="needsYou">
+          <strong>2</strong>
+          <small>to review</small>
+        </span>
+        <ArrowRight size={19} aria-hidden />
+      </a>
+    </section>
   )
 }
 
@@ -98,7 +77,7 @@ export function MusicTools({ open, cleanup }: { open?: (panel: Panel) => void; c
         const content = (
           <>
             <span className="printFrame">
-              <Print tool={tool.key} />
+              <ToolArt tool={tool.key} />
             </span>
             <span className="toolName">
               <strong>{online ? tool.label : tool.offline}</strong>
@@ -172,7 +151,7 @@ export function MusicHome({
   onLinks?: () => void
 }) {
   return (
-    <div className={'musicHome' + (panel ? ' focusedHome' : '')}>
+    <div className={'musicHome' + (profile ? ' signedIn' : '') + (panel ? ' focusedHome' : '')}>
       <div className="musicBar">
         <Brand href={profile ? accountUrl() : '/'} />
         {go && <Navigation panel={panel} go={go} />}
@@ -184,9 +163,7 @@ export function MusicHome({
           ))}
       </div>
       <main>
-        {!panel && (
-          <h1>{profile ? 'Your music' : hasAccounts ? 'Your playlists, in sync.' : 'Playlist tools'}</h1>
-        )}
+        {!panel && (profile ? <h1>Your music</h1> : <Hero />)}
         {children}
         {!panel && (
           <>
@@ -200,10 +177,7 @@ export function MusicHome({
                 </p>
               )}
               <div>
-                <a href="/studio?demo=playlist">
-                  <Play size={15} />
-                  Try the demo
-                </a>
+                {profile && <a href="/studio?demo=playlist">Try the demo</a>}
                 {hasAccounts && (
                   <a href="/studio?tracklist=1">
                     <ListMusic size={18} />

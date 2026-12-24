@@ -67,36 +67,38 @@
   margin: 6px 0;
 }
 .appleReview .appleKinds {
-  margin: 16px 0;
-  border-bottom: 1px solid var(--line);
-  gap: 22px;
+  margin: 24px 0 16px;
+  gap: 24px;
 }
 .appleReview .appleKinds button {
   background: none;
-  border: none;
-  border-radius: 0;
-  border-bottom: 3px solid transparent;
-  font-size: 16px;
+  font-size: 20px;
+  letter-spacing: -0.03em;
   color: var(--gray);
-  padding: 8px 0;
+  padding: 0;
 }
 .appleReview .appleKinds [aria-pressed='true'] {
-  border-color: var(--accent);
   color: var(--ink);
 }
 .appleReview .appleTier {
-  gap: 6px;
+  gap: 2px;
+  padding: 4px;
+  background: var(--glass);
+  box-shadow: var(--edge);
+  border-radius: 28px;
 }
 .appleReview .appleTier button {
   flex: 1;
   justify-content: center;
   padding: 8px 4px;
   font-size: 14px;
+  color: var(--gray);
+  background: transparent;
 }
 .appleReview .appleTier [aria-pressed='true'] {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--paper);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--lift);
 }
 .appleReview .appleSearch {
   position: relative;
@@ -106,7 +108,7 @@
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  left: 12px;
+  left: 16px;
   color: var(--gray);
 }
 .appleReview .appleSearch input {
@@ -133,7 +135,7 @@
 .appleReview .appleMatch summary {
   cursor: pointer;
   justify-content: space-between;
-  padding: 14px 0;
+  padding: 17px 0;
   list-style: none;
 }
 .appleReview .appleMatch summary::-webkit-details-marker {
@@ -143,13 +145,14 @@
   display: block;
   color: var(--ink);
   font-size: 17px;
-  letter-spacing: -0.018em;
+  font-weight: 550;
+  letter-spacing: -0.02em;
 }
 .appleReview .applePick {
   display: block;
   margin-top: 4px;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: 500;
 }
 .appleReview .appleMatch summary svg {
   flex: none;
@@ -158,11 +161,11 @@
   transform: rotate(180deg);
 }
 .appleReview .appleEvidence {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  margin-bottom: 16px;
-  padding: 16px;
+  background: var(--glass);
+  box-shadow: var(--edge);
+  border-radius: 20px;
+  margin-bottom: 20px;
+  padding: 20px;
 }
 .appleReview .appleEvidence div {
   margin-top: 13px;
@@ -177,7 +180,7 @@
 }
 .appleReview .appleEvidence a,
 .appleReview .appleEvidence span {
-  font-weight: 640;
+  font-weight: 550;
   font-size: 16px;
   color: var(--ink);
 }
@@ -211,7 +214,6 @@
 
 .appleReview .appleImpact {
   color: inherit;
-  border-block: 1px solid var(--line);
 }
 .appleReview .appleHold {
   color: var(--amber);
@@ -230,18 +232,25 @@
 }
 
 .appleSchedule {
-  border-block: 1px solid var(--line);
-  margin: 20px 0;
+  background: var(--glass);
+  box-shadow: var(--edge);
+  border-radius: 24px;
+  padding: 4px 24px;
+  margin: 16px 0;
   font-size: 14px;
 }
 .weeklySetting {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 0;
+  padding: 18px 0;
+}
+.weeklySetting strong {
+  font-weight: 550;
 }
 .weeklySetting > svg {
-  color: var(--accent);
+  color: var(--gray);
+  stroke-width: 1.75;
   flex: none;
 }
 .appleSchedule small {
@@ -264,32 +273,38 @@
   width: 42px;
   padding: 3px;
   border-radius: 18px;
+  transition: background-color 0.2s;
 }
 .weeklySetting button span::before {
   content: '';
   display: block;
   background: white;
   border-radius: 50%;
+  transition: transform 0.2s ease;
   width: 18px;
   height: 18px;
 }
 .weeklySetting button[aria-checked='true'] span {
-  background: var(--accent);
+  background: var(--action);
 }
 .weeklySetting button[aria-checked='true'] span::before {
   transform: translateX(18px);
 }
 .appleSchedule summary {
   cursor: pointer;
-  font-weight: 620;
+  color: var(--ink);
+  font-weight: 500;
   border-top: 1px solid var(--line);
-  padding: 12px 0;
+  padding: 16px 0;
 }
 .appleSchedule span,
 .appleSchedule time {
   color: var(--gray);
   font-size: 13px;
   font-weight: 450;
+}
+.appleSchedule details {
+  margin: 0;
 }
 .appleSchedule ul {
   list-style: none;
@@ -323,11 +338,11 @@
 }
 .cleanupHeading {
   justify-content: space-between;
-  margin-bottom: 14px;
+  margin-bottom: 20px;
 }
 .cleanupHeading h1 svg {
   flex: none;
-  border-radius: 6px;
+  border-radius: 9px;
 }
 .iconAction {
   min-width: 44px;
@@ -338,102 +353,94 @@
   height: 20px;
 }
 .scanChoices {
-  margin-top: 24px;
-  border-top: 1px solid var(--line);
-}
-.scanChoices button {
-  padding: 21px 0;
-  width: 100%;
-  border-radius: 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  background: transparent;
+  margin-top: 32px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
+.scanChoices button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 56px 16px;
+  padding: 24px;
+  border-radius: 24px;
+  text-align: left;
+  background: var(--glass);
+  box-shadow: var(--edge);
+}
+.scanChoices button:hover:not(:disabled) {
+  background: var(--raised);
+}
 .scanChoices button span {
-  flex: 1;
   font-size: 14px;
   color: var(--gray);
-  font-weight: 440;
+  font-weight: 400;
 }
 .scanChoices button strong {
   display: block;
   color: var(--ink);
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: -0.03em;
-  margin-bottom: 2px;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  margin-bottom: 4px;
 }
 .scanChoices button > svg:first-child {
-  width: 27px;
-  height: 27px;
+  grid-column: 1/-1;
+  width: 34px;
+  height: 34px;
 }
 .appleReview .appleSearch {
   display: flex;
   gap: 8px;
 }
 .appleReview .appleSearch input {
-  background: var(--soft);
-  border: none;
-  color: var(--ink);
   width: 100%;
-  height: 42px;
-  padding: 8px 10px 8px 38px;
-  border-radius: 10px;
+  height: 46px;
+  padding: 8px 16px 8px 44px;
+  border-radius: 999px;
 }
 .pickBar {
   justify-content: space-between;
   position: sticky;
-  top: 0;
+  top: 8px;
   z-index: 2;
-  background: var(--paper);
-  border-bottom: 1px solid var(--line);
-  min-height: 54px;
+  background: var(--veil);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--edge);
+  border-radius: 999px;
+  padding-inline: 12px;
+  min-height: 60px;
 }
 .pickBar .appleSearch {
   margin: 5px 0;
   width: 100%;
 }
-.pickBar .appleSearch .bare {
-  color: var(--accent);
-}
 .pickTabs {
-  gap: 24px;
+  gap: 2px;
+  margin-left: -4px;
 }
 .pickTabs button {
-  min-height: 54px;
-  padding: 0 1px;
+  align-items: baseline;
+  line-height: 38px;
+  min-height: 38px;
+  padding: 0 15px;
   gap: 6px;
   color: var(--gray);
   background: none;
-  border: none;
-  border-radius: 0;
-  position: relative;
 }
 .pickTabs button[aria-pressed='true'] {
   color: var(--ink);
+  background: var(--fill);
 }
-.pickTabs button[aria-pressed='true']::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 3px;
-  background: var(--action);
-  border-radius: 4px;
-}
+
 .pickTabs button span {
-  font-size: 12px;
-  border-radius: 6px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
-  background: var(--soft);
-  padding: 1px 6px;
-  font-weight: 600;
+  font-weight: 450;
+  opacity: 0.75;
 }
-.pickTabs button[aria-pressed='true'] span {
-  background: var(--tint);
-  color: var(--accent);
-}
+
 .appleReview ul.trackChoices {
   list-style: none;
   margin: 0;
@@ -451,7 +458,7 @@
   position: relative;
   flex: 0 0 44px;
   cursor: pointer;
-  margin-left: -9px;
+  margin: 0 0 0 -10px;
 }
 .choiceCheck input {
   position: absolute;
@@ -466,7 +473,6 @@
   place-items: center;
   width: 23px;
   height: 23px;
-  background: var(--surface);
   border: 1.5px solid color-mix(in srgb, var(--gray) 60%, transparent);
   color: transparent;
   border-radius: 50%;
@@ -486,19 +492,24 @@
 .choiceCheck input:disabled + span {
   opacity: 0.45;
 }
+.appleReview .pickTabs button {
+  min-height: 38px;
+}
 .appleReview button.trackCompare {
   flex: 1;
   min-width: 0;
   text-align: left;
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 18px minmax(0, 1fr) 17px;
+  grid-template-columns:
+    minmax(0, 1.2fr) minmax(0, 1fr) 18px minmax(0, 1fr)
+    17px;
   gap: 16px;
   border: none;
   background: none;
   border-radius: 0;
-  padding: 17px 0;
+  padding: 16px 0;
   font-size: 14px;
-  font-weight: 510;
+  font-weight: 500;
   line-height: 1.32;
   scroll-margin-block: 72px 96px;
 }
@@ -518,7 +529,7 @@
   font-size: 16px;
   letter-spacing: -0.024em;
   color: var(--ink);
-  font-weight: 675;
+  font-weight: 560;
 }
 .rowTrack small {
   display: flex;
@@ -546,7 +557,7 @@
 }
 .newRelease small {
   color: var(--accent);
-  font-weight: 650;
+  font-weight: 550;
 }
 .rowRelease img,
 .missingArt,
@@ -554,9 +565,8 @@
   height: 51px;
   width: 51px;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: 10px;
   flex: none;
-  box-shadow: 0 1px 3px #0001;
 }
 .missingArt {
   display: grid;
@@ -577,35 +587,34 @@
   scroll-margin-top: 20px;
 }
 .appleReview:has(.appleBatch > :not([hidden]) .selectionDock) {
-  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  padding-bottom: calc(112px + env(safe-area-inset-bottom));
 }
 .selectionDock {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(600px, 100% - 24px);
   z-index: 4;
-  padding: 12px var(--gutter) calc(env(safe-area-inset-bottom) + 12px);
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-  box-shadow: 0 -5px 20px #00000006;
+  padding: 8px;
+  border-radius: 999px;
+  background: var(--veil);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--float);
 }
 .dockInner {
-  max-width: 920px;
-  margin: auto;
   font-size: 14px;
   gap: 14px;
 }
 .dockInner .iconAction {
-  border: 1px solid var(--line);
-  border-radius: 50%;
+  background: var(--fill);
   padding: 0;
 }
 .dockInner .primary {
   flex: none;
   white-space: nowrap;
   margin-left: auto;
-  min-width: 144px;
+  min-width: 132px;
 }
 .pickCount {
   display: flex;
@@ -615,10 +624,10 @@
   font-variant-numeric: tabular-nums;
 }
 .pickCount strong {
-  font-weight: 620;
+  font-weight: 550;
 }
 .appleReview .textControl {
-  color: var(--accent);
+  color: var(--gray);
   background: none;
   border: 0;
   padding: 0;
@@ -632,9 +641,6 @@
   justify-items: center;
   gap: 10px;
   padding: 52px 0;
-}
-.noPicks .bare {
-  color: var(--accent);
 }
 .discardBatch {
   margin-top: 20px;
@@ -663,7 +669,7 @@
   height: auto;
   aspect-ratio: 1;
   object-fit: cover;
-  border-radius: 9px;
+  border-radius: 18px;
 }
 .editionPair small {
   font-size: 13px;
@@ -671,7 +677,7 @@
 }
 .editionPair > div:nth-child(3) small {
   color: var(--accent);
-  font-weight: 620;
+  font-weight: 550;
 }
 .detailSong {
   margin-top: 12px;
@@ -681,7 +687,7 @@
 }
 .editionDetail strong {
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 550;
   letter-spacing: -0.02em;
 }
 .editionDetail p {
@@ -693,13 +699,14 @@
   padding-bottom: 80px;
 }
 .batchState h3 {
-  font-size: 22px;
-  letter-spacing: -0.035em;
+  font-size: 26px;
+  letter-spacing: -0.04em;
 }
 .batchState .batchActions {
   position: sticky;
   bottom: 0;
-  background: var(--paper);
+  background: var(--veil);
+  backdrop-filter: blur(18px);
   flex-wrap: wrap;
   padding: 14px 0 calc(14px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
@@ -727,10 +734,10 @@
   align-items: center;
   cursor: pointer;
   list-style: none;
-  font-weight: 600;
+  font-weight: 550;
   font-size: 14px;
   min-height: 54px;
-  color: var(--accent);
+  color: var(--ink);
 }
 .batchDetails > summary::-webkit-details-marker {
   display: none;
@@ -789,9 +796,12 @@
   width: 40px;
 }
 .batchState kbd {
-  background: var(--soft);
-  padding: 3px;
-  border-radius: 4px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--fill);
+  padding: 2px 7px;
+  border-radius: 7px;
 }
 .batchState li {
   margin-bottom: 12px;
@@ -826,8 +836,24 @@
   .cleanupHeading .iconAction {
     margin-right: -10px;
   }
-  .pickTabs {
-    gap: clamp(12px, 5vw, 25px);
+  .scanChoices {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-top: 24px;
+  }
+  .scanChoices button {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 16px;
+    padding: 20px;
+  }
+  .scanChoices button > svg:first-child {
+    grid-column: auto;
+    width: 30px;
+    height: 30px;
+  }
+  .appleSchedule {
+    padding-inline: 20px;
   }
   .appleReview button.trackCompare {
     grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
@@ -853,7 +879,7 @@
   .rowRelease .missingArt {
     width: 40px;
     height: 40px;
-    border-radius: 5px;
+    border-radius: 8px;
   }
   .rowChevron {
     display: none;
@@ -888,8 +914,7 @@
     min-width: 0;
   }
   .selectionDock {
-    padding-top: 9px;
-    padding-bottom: calc(9px + env(safe-area-inset-bottom));
+    bottom: calc(12px + env(safe-area-inset-bottom));
   }
 }
 @media (max-width: 365px) {
@@ -897,14 +922,12 @@
     font-size: 23px;
   }
   .pickTabs {
-    gap: 10px;
+    gap: 0;
   }
   .pickTabs button {
     gap: 4px;
+    padding-inline: 11px;
     font-size: 13px;
-  }
-  .pickTabs button span {
-    padding: 1px 4px;
   }
   .pickBar {
     gap: 0;
@@ -926,7 +949,7 @@
     display: none;
   }
   .dockInner .primary {
-    padding: 10px 12px;
+    padding: 10px 16px;
   }
 }
 button.rememberEdition {

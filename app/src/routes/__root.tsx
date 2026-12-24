@@ -1,8 +1,9 @@
 import { createRootRoute, HeadContent, Outlet, Scripts, useLocation } from '@tanstack/react-router'
 import theme from '../theme.css?url'
 import styles from '../style.css?url'
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { capture } from '../analytics'
+import { Missing } from '../Missing'
 
 function AnalyticsPage() {
   const location = useLocation()
@@ -23,8 +24,28 @@ function AnalyticsPage() {
   return <Outlet />
 }
 
+function Shell({ children }: { children: ReactNode }) {
+  // 404.html is served at any unknown address, where hydrating the /404 route would mismatch.
+  const isStatic = useLocation({ select: ({ pathname }) => pathname.replace(/\/$/, '') === '/404' })
+  return (
+    <html lang="en">
+      <head>
+        <HeadContent />
+        {/* Not in head(): the router keeps only one meta tag per name. */}
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e8f0f5" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0605" />
+      </head>
+      <body>
+        {children}
+        {!isStatic && <Scripts />}
+      </body>
+    </html>
+  )
+}
+
 export const Route = createRootRoute({
   component: AnalyticsPage,
+  notFoundComponent: Missing,
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
@@ -36,19 +57,9 @@ export const Route = createRootRoute({
       { rel: 'stylesheet', href: theme },
       {
         rel: 'icon',
-        href: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"%3E%3Ccircle cx="16" cy="16" r="16" fill="%23334fe7"/%3E%3Ccircle cx="16" cy="16" r="7" fill="%23ffffff"/%3E%3C/svg%3E',
+        href: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"%3E%3Ccircle cx="16" cy="16" r="16" fill="%23f0671f"/%3E%3Ccircle cx="16" cy="16" r="7" fill="%23fff3e2"/%3E%3C/svg%3E',
       },
     ],
   }),
-  shellComponent: ({ children }) => (
-    <html lang="en">
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  ),
+  shellComponent: Shell,
 })

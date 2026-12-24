@@ -64,7 +64,7 @@ try {
     [fan, 'mobile'],
   ]) {
     await page.goto(home)
-    await expect(page.locator('h1')).toHaveText(/^(Playlist tools|Your playlists, in sync\.)$/)
+    await expect(page.locator('h1')).toHaveText(/^(Playlist tools|Your playlists, in sync)$/)
     await page.evaluate(() => document.fonts.ready)
     await screenshot(page, name)
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -83,11 +83,9 @@ try {
     await page.goto(home)
     await page.addStyleTag({
       content: `
-      .front .jump, .front .open, .front .ctas, .front .platforms {display:none}
-      .front .mast {height:115px; border:0; position:absolute}
-      .front .wordmark {font-size:40px}
-      .front .pitch {height:630px;padding:30px 0 0}
-      .front .intro>p {font-size:22px;margin-bottom:0}
+      .musicBar {position:absolute}
+      .musicAccount, .homeActions, .musicActions {display:none!important}
+      .homeHero {height:630px}
     `,
     })
     await page.evaluate(() => document.fonts.ready)

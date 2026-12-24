@@ -60,6 +60,8 @@ const states: Record<string, string> = {
   failed: 'Check failed',
 }
 
+const attention = new Set(['pending', 'reconnect', 'changed', 'interrupted', 'unconfirmed', 'failed'])
+
 type SyncRow = FunctionReturnType<typeof api.users.syncStatus>[number]
 
 function SyncCard({ row }: { row: SyncRow }) {
@@ -87,23 +89,24 @@ function SyncCard({ row }: { row: SyncRow }) {
       </div>
       <div className="syncState">
         <p>
-          {checking
-            ? states.checking
-            : state === 'verified' &&
-                row.history?.[0] &&
-                !row.history[0].addedApple &&
-                !row.history[0].addedSpotify
-              ? 'Checked'
-              : (states[state] ?? 'Check incomplete')}
-          {row.waiting && <strong> · {row.waiting} to check later</strong>}
-          {row.coverage ? (
-            <strong>
+          <span className={!checking && attention.has(state) ? 'needsAttention' : undefined}>
+            {checking
+              ? states.checking
+              : state === 'verified' &&
+                  row.history?.[0] &&
+                  !row.history[0].addedApple &&
+                  !row.history[0].addedSpotify
+                ? 'Checked'
+                : (states[state] ?? 'Check incomplete')}
+          </span>
+          {row.coverage && (
+            <span className="syncCount">
               {' '}
-              · {row.coverage.shared} {row.coverage.shared === 1 ? 'match' : 'matches'}
-            </strong>
-          ) : (
-            held > 0 && <strong> · {held} held back</strong>
+              · {row.coverage.shared.toLocaleString()} {row.coverage.shared === 1 ? 'match' : 'matches'}
+            </span>
           )}
+          {!!row.waiting && <span className="syncCount"> · {row.waiting} to check later</span>}
+          {held > 0 && <strong> · {held} held back</strong>}
         </p>
         {checked > 0 && (
           <small>
@@ -332,8 +335,8 @@ export function AccountProviders({ children }: { children: ReactNode }) {
       afterSignOutUrl="/account"
       appearance={{
         variables: {
-          colorPrimary: 'var(--action)',
-          colorPrimaryForeground: '#ffffff',
+          colorPrimary: 'var(--primary)',
+          colorPrimaryForeground: 'var(--on-primary)',
           colorBackground: 'var(--surface)',
           colorForeground: 'var(--ink)',
           colorNeutral: 'var(--ink)',
@@ -342,7 +345,7 @@ export function AccountProviders({ children }: { children: ReactNode }) {
           colorBorder: 'var(--line)',
           colorInput: 'var(--paper)',
           colorInputForeground: 'var(--ink)',
-          fontFamily: 'Archivo, sans-serif',
+          fontFamily: '"Hanken Grotesk", sans-serif',
           fontSize: '16px',
         },
       }}

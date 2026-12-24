@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       tanstackStart({
+        pages: [{ path: '/404', prerender: { outputPath: '/404.html' } }],
         prerender: {
           enabled: true,
           crawlLinks: false,
