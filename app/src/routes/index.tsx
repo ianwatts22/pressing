@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Front, faq } from '../Front'
+import { Landing, faq } from '../Front'
 import css from '../front.css?url'
 
 const url = 'https://passtheset.vercel.app/'
@@ -56,5 +56,5 @@ export const Route = createFileRoute('/')({
       },
     ],
   }),
-  component: () => <Front />,
+  component: Landing,
 })

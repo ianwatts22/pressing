@@ -156,6 +156,29 @@ function Artwork({ style }: { style: string }) {
   )
 }
 
+// The built page has no React at runtime, so nothing in here may use hooks or event handlers.
+export function Landing() {
+  return (
+    <>
+      <MusicHome />
+      <section className="homeQuestions" id="faq">
+        <h2>Common questions</h2>
+        <div>
+          {faq.map(([q, a]) => (
+            <details key={q}>
+              <summary>
+                {q}
+                <Plus size={20} />
+              </summary>
+              <p>{a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+    </>
+  )
+}
+
 export function Front({ preview = false }: { preview?: boolean }) {
   const [version, choose] = useState(0)
   useEffect(() => {
@@ -168,26 +191,6 @@ export function Front({ preview = false }: { preview?: boolean }) {
       ),
     )
   }, [preview])
-  if (!preview)
-    return (
-      <>
-        <MusicHome />
-        <section className="homeQuestions" id="faq">
-          <h2>Common questions</h2>
-          <div>
-            {faq.map(([q, a]) => (
-              <details key={q}>
-                <summary>
-                  {q}
-                  <Plus size={20} />
-                </summary>
-                <p>{a}</p>
-              </details>
-            ))}
-          </div>
-        </section>
-      </>
-    )
   const { name, icon: Mark, style } = brands[version]!
   return (
     <div className={'front ' + style}>
