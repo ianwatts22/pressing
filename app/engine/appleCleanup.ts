@@ -11,7 +11,7 @@ import { alternateEditions, currentCredit } from './compilationSearch'
 import { playlistRecovery, type RecoveryProposal } from './playlistRecovery'
 import { cleanupImpact, editionDuplicates, type PlaylistSnapshot } from './consolidate'
 import { albumFamily, editionName, preferredCopy, confirmedShortRelease } from './editions'
-import { albumCredit, code, isCompilation, songCredits, words } from './matcher'
+import { albumCredit, code, isCompilation, shareWords, songCredits, words } from './matcher'
 import {
   catalogArt,
   applePlaylists,
@@ -211,7 +211,7 @@ export function compilationReview(
     .sort((a, b) => Number(b.transfer) - Number(a.transfer))
 }
 
-export function libraryGroups(saved: Track[]) {
+export const libraryGroups = shareWords(function libraryGroups(saved: Track[]) {
   const { repeated } = references(saved)
   const groups = editionDuplicates(saved).filter((group) => !differentMix(group))
   const choices = groups.map((group) => ({
@@ -221,7 +221,7 @@ export function libraryGroups(saved: Track[]) {
   }))
   const recordingCheck = cleanupImpact(choices, [], true)
   return { repeated, groups, choices, recordingCheck }
-}
+})
 
 export async function auditApple(
   developer: string,

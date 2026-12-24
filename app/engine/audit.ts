@@ -1,4 +1,4 @@
-import { albumCredit, code, isCompilation, plan, words } from './matcher'
+import { albumCredit, code, isCompilation, plan, shareWords, words } from './matcher'
 import type { Candidate, Track } from './types'
 
 export type AuditStatus = 'matched' | 'compilation' | 'version' | 'libraryOnly' | 'missing' | 'uncertain'
@@ -224,7 +224,11 @@ function classify(
   return { ...row, status: 'uncertain', reason: reviewReason(source, closest) }
 }
 
-export function audit(source: Track[], library: Track[], playlist?: Track[]): AuditReport {
+export const audit = shareWords(function audit(
+  source: Track[],
+  library: Track[],
+  playlist?: Track[],
+): AuditReport {
   const counts = { matched: 0, compilation: 0, version: 0, libraryOnly: 0, missing: 0, uncertain: 0 }
   const inPlaylist = playlist && compare(source, playlist)
   const versions = groups(playlist ?? library, versionKey)
@@ -238,4 +242,4 @@ export function audit(source: Track[], library: Track[], playlist?: Track[]): Au
     rows,
     duplicates: [...duplicates(library, 'library'), ...(playlist ? duplicates(playlist, 'playlist') : [])],
   }
-}
+})
