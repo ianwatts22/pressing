@@ -1,6 +1,6 @@
 :root {
   font:
-    450 15px/1.5 Archivo,
+    400 15px/1.5 'Hanken Grotesk',
     -apple-system,
     BlinkMacSystemFont,
     'Helvetica Neue',
@@ -11,9 +11,6 @@
 }
 * {
   box-sizing: border-box;
-}
-::selection {
-  background: color-mix(in srgb, var(--accent) 23%, transparent);
 }
 [hidden] {
   display: none !important;
@@ -35,14 +32,14 @@ h3 {
 }
 h1 {
   font-size: clamp(32px, 4.6vw, 52px);
-  font-weight: 620;
-  line-height: 1.06;
-  letter-spacing: -0.045em;
+  font-weight: 300;
+  line-height: 1.04;
+  letter-spacing: -0.05em;
   overflow-wrap: anywhere;
 }
 h2 {
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.03em;
   line-height: 1.2;
 }
@@ -68,7 +65,7 @@ b {
 }
 small {
   font-size: 13px;
-  font-weight: 430;
+  font-weight: 400;
   display: block;
   margin-top: 2px;
 }
@@ -170,7 +167,7 @@ select {
   min-width: 0;
   width: 100%;
   padding: 12px 15px;
-  font-weight: 430;
+  font-weight: 400;
   margin-top: 6px;
 }
 textarea {
@@ -373,6 +370,10 @@ body:has(dialog[open]) {
 .linkItem .text {
   margin-left: auto;
   color: var(--gray);
+}
+.linkReady .passedRecord {
+  width: 118%;
+  margin: -20px 0 -56px -12%;
 }
 .modal .linkReady .compact:first-child {
   color: var(--on-primary);

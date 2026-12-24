@@ -1,7 +1,8 @@
 .musicConnections {
   --button: var(--raised);
   --button-hover: var(--fill);
-  background: var(--soft);
+  background: var(--glass);
+  box-shadow: var(--edge);
   border-radius: 24px;
   margin-top: 20px;
   padding: 0 24px;

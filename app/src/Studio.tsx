@@ -13,7 +13,8 @@ import {
 } from 'lucide-react'
 import { demo, identity, plan, manifest, suggest, type Batch, type Row, type State } from '../engine'
 import './workspace.css'
-import { Brand, Cover, Listen, Modal, Sleeve, ServiceName, facts } from './parts'
+import { Brand, Cover, Listen, Modal, ServiceName, facts } from './parts'
+import { GlassRecord, PassedRecord } from './art'
 import { date, download, load, saveLinks, setDemo, storedChoices, storedLinks } from './library'
 import { Links, Received, Share, type InitialRevision } from './Links'
 import { Import } from './Import'
@@ -534,12 +535,12 @@ function Workspace({
           </button>
         </div>
       )}
-      <div className="hero">
-        <Sleeve set={isSet} />
+      <div className={shared ? 'hero passed' : 'hero'}>
+        {shared ? <PassedRecord /> : <GlassRecord />}
         <div className="overview">
-          <h1>{batch.name}</h1>
+          <h1 className={batch.name.length > 28 ? 'longName' : undefined}>{batch.name}</h1>
           <div className="route">
-            <ServiceName name={batch.scope[1]} />
+            {shared ? 'Passed to you' : <ServiceName name={batch.scope[1]} />}
             {comparing && (
               <>
                 <ArrowRight />

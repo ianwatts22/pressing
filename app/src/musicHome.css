@@ -4,8 +4,11 @@
   margin-inline: auto;
   color: var(--ink);
 }
+/* Full width, so artwork can run off the edge of the screen. */
 .musicHome {
-  padding-bottom: 48px;
+  width: auto;
+  padding: 0 max(var(--gutter), (100% - var(--page)) / 2) 48px;
+  overflow-x: clip;
 }
 .musicHome a {
   text-decoration: none;
@@ -45,7 +48,8 @@
   left: 50%;
   transform: translateX(-50%);
   padding: 4px;
-  background: var(--soft);
+  background: var(--glass);
+  box-shadow: var(--edge);
   border-radius: 999px;
 }
 .musicHome .mainNav button,
@@ -104,8 +108,8 @@
 }
 .musicHome h1 {
   font-size: clamp(42px, 7vw, 84px);
-  letter-spacing: -0.05em;
-  font-weight: 610;
+  letter-spacing: -0.055em;
+  font-weight: 300;
   line-height: 1;
   margin: 0 0 clamp(28px, 4.4vw, 56px);
   text-wrap: balance;
@@ -120,42 +124,111 @@
   margin: 0;
   letter-spacing: -0.045em;
 }
+.homeHero {
+  position: relative;
+  display: grid;
+  align-content: center;
+  min-height: clamp(520px, 52vw, 680px);
+  margin-bottom: clamp(20px, 3vw, 36px);
+}
+.homeHero .glassRecord {
+  position: absolute;
+  z-index: -1;
+  width: clamp(520px, 56vw, 720px);
+  top: 50%;
+  right: -7vw;
+  transform: translateY(-54%);
+}
+.homeIntro {
+  max-width: 760px;
+  padding-bottom: 48px;
+}
+.musicHome .homeHero h1 {
+  max-width: 6.3em;
+  font-size: clamp(56px, 9vw, 124px);
+  line-height: 0.94;
+  letter-spacing: -0.06em;
+  margin: 0 0 clamp(26px, 3.4vw, 44px);
+}
+.homeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.homeActions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 0 28px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.musicHome .heroPrimary {
+  color: var(--on-primary);
+  background: var(--primary);
+}
+.heroPrimary:hover {
+  background: color-mix(in srgb, var(--primary) 84%, var(--gray));
+}
+.heroSecondary,
+.nowPlaying {
+  background: var(--glass);
+  box-shadow: var(--edge);
+  backdrop-filter: blur(22px);
+}
+.heroSecondary:hover,
+.nowPlaying:hover {
+  background: var(--raised);
+}
+.nowPlaying {
+  position: absolute;
+  right: 0;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 18px 26px;
+  border-radius: 26px;
+}
+.nowPlaying strong {
+  display: block;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+.nowPlaying small {
+  margin: 0;
+  white-space: nowrap;
+}
+.nowPlaying .needsYou * {
+  color: var(--amber);
+}
 .musicActions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(14px, 1.8vw, 20px);
 }
 .musicHome .musicActions :is(a, button) {
-  padding: 0;
+  padding: 24px;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 18px 0;
   align-items: start;
   justify-content: stretch;
   color: var(--ink);
-  background: none;
+  background: var(--glass);
+  box-shadow: var(--edge);
   border-radius: 24px;
   text-align: left;
 }
 .printFrame {
-  overflow: hidden;
   display: block;
   grid-column: 1/-1;
-  border-radius: 24px;
-  aspect-ratio: 1/1.08;
-  width: 100%;
-}
-.signedIn .printFrame {
-  aspect-ratio: 16/10;
-}
-.toolPrint {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-.musicActions :is(a, button):hover .toolPrint {
-  transform: scale(1.04);
+  height: clamp(150px, 17vw, 210px);
 }
 .musicActions :is(a, button) > svg {
   margin: 3px 4px 0 0;
@@ -169,13 +242,12 @@
 .toolName {
   display: grid;
   gap: 3px;
-  padding-left: 4px;
   white-space: normal;
 }
 .toolName strong {
   font-size: 19px;
   line-height: 1.25;
-  font-weight: 580;
+  font-weight: 500;
   letter-spacing: -0.03em;
   word-spacing: 0.05em;
 }
@@ -183,7 +255,7 @@
   color: var(--gray);
   font-size: 14px;
   line-height: 1.45;
-  font-weight: 430;
+  font-weight: 400;
 }
 .musicFoot {
   margin-top: clamp(32px, 5vw, 60px);
@@ -236,7 +308,7 @@
 .homeQuestions summary {
   color: var(--ink);
   font-size: 17px;
-  font-weight: 530;
+  font-weight: 500;
   letter-spacing: -0.02em;
   list-style: none;
   display: flex;
@@ -293,24 +365,45 @@
   .musicHome {
     padding-bottom: 24px;
   }
+  .homeHero {
+    min-height: 0;
+    padding-top: min(64vw, 300px);
+  }
+  .homeHero .glassRecord {
+    width: min(104vw, 480px);
+    top: -14vw;
+    right: -30vw;
+    transform: none;
+  }
+  .homeIntro {
+    padding-bottom: 24px;
+  }
+  .homeActions a {
+    flex: 1 1 auto;
+    padding-inline: 20px;
+  }
+  .nowPlaying {
+    position: static;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 16px 18px;
+  }
+  .nowPlaying strong {
+    font-size: 19px;
+  }
   .musicActions {
     grid-template-columns: 1fr;
-    gap: 4px;
+    gap: 10px;
   }
   .musicHome .musicActions :is(a, button) {
     grid-template-columns: clamp(76px, 25vw, 104px) minmax(0, 1fr) 18px;
     align-items: center;
     gap: 16px;
-    padding: 6px 0;
+    padding: 14px 18px 14px 12px;
   }
-  .printFrame,
-  .signedIn .printFrame {
+  .printFrame {
     grid-column: auto;
-    aspect-ratio: 1;
-    border-radius: 20px;
-  }
-  .toolName {
-    padding-left: 0;
+    height: 72px;
   }
   .musicFoot {
     margin-top: 28px;
@@ -349,4 +442,7 @@
   .musicHome .musicAccount {
     padding-left: 0;
   }
+}
+.musicHome .musicActions :is(a, button):hover {
+  background: var(--raised);
 }

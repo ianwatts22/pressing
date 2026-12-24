@@ -17,6 +17,7 @@ import {
   type LinkRef,
 } from './sharing'
 import { date } from './library'
+import { PassedRecord } from './art'
 import { Modal } from './parts'
 import { capture } from './analytics'
 
@@ -161,6 +162,7 @@ export function Share({
     >
       {created ? (
         <div className="linkReady">
+          <PassedRecord />
           <p>
             <strong>{created.name}</strong> · {count} {count === 1 ? 'track' : 'tracks'} ·{' '}
             {created.mode === 'sync' ? 'Live revision ' + created.revision : 'Snapshot'}

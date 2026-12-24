@@ -83,7 +83,8 @@
 .appleReview .appleTier {
   gap: 2px;
   padding: 4px;
-  background: var(--soft);
+  background: var(--glass);
+  box-shadow: var(--edge);
   border-radius: 28px;
 }
 .appleReview .appleTier button {
@@ -160,7 +161,8 @@
   transform: rotate(180deg);
 }
 .appleReview .appleEvidence {
-  background: var(--soft);
+  background: var(--glass);
+  box-shadow: var(--edge);
   border-radius: 20px;
   margin-bottom: 20px;
   padding: 20px;
@@ -230,7 +232,8 @@
 }
 
 .appleSchedule {
-  background: var(--soft);
+  background: var(--glass);
+  box-shadow: var(--edge);
   border-radius: 24px;
   padding: 4px 24px;
   margin: 16px 0;
@@ -363,18 +366,22 @@
   padding: 24px;
   border-radius: 24px;
   text-align: left;
-  background: var(--soft);
+  background: var(--glass);
+  box-shadow: var(--edge);
+}
+.scanChoices button:hover:not(:disabled) {
+  background: var(--raised);
 }
 .scanChoices button span {
   font-size: 14px;
   color: var(--gray);
-  font-weight: 430;
+  font-weight: 400;
 }
 .scanChoices button strong {
   display: block;
   color: var(--ink);
   font-size: 20px;
-  font-weight: 580;
+  font-weight: 500;
   letter-spacing: -0.035em;
   margin-bottom: 4px;
 }
@@ -396,9 +403,13 @@
 .pickBar {
   justify-content: space-between;
   position: sticky;
-  top: 0;
+  top: 8px;
   z-index: 2;
-  background: var(--paper);
+  background: var(--veil);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--edge);
+  border-radius: 999px;
+  padding-inline: 12px;
   min-height: 60px;
 }
 .pickBar .appleSearch {
@@ -489,7 +500,9 @@
   min-width: 0;
   text-align: left;
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 18px minmax(0, 1fr) 17px;
+  grid-template-columns:
+    minmax(0, 1.2fr) minmax(0, 1fr) 18px minmax(0, 1fr)
+    17px;
   gap: 16px;
   border: none;
   background: none;
@@ -585,7 +598,8 @@
   z-index: 4;
   padding: 8px;
   border-radius: 999px;
-  background: var(--surface);
+  background: var(--veil);
+  backdrop-filter: blur(18px);
   box-shadow: var(--float);
 }
 .dockInner {
@@ -691,7 +705,8 @@
 .batchState .batchActions {
   position: sticky;
   bottom: 0;
-  background: var(--paper);
+  background: var(--veil);
+  backdrop-filter: blur(18px);
   flex-wrap: wrap;
   padding: 14px 0 calc(14px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);

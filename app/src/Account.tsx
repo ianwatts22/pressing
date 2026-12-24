@@ -345,7 +345,7 @@ export function AccountProviders({ children }: { children: ReactNode }) {
           colorBorder: 'var(--line)',
           colorInput: 'var(--paper)',
           colorInputForeground: 'var(--ink)',
-          fontFamily: 'Archivo, sans-serif',
+          fontFamily: '"Hanken Grotesk", sans-serif',
           fontSize: '16px',
         },
       }}

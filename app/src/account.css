@@ -10,8 +10,8 @@
   margin: 0 auto;
 }
 .accountPage .intent {
-  font-size: clamp(24px, 5vw, 30px);
-  font-weight: 600;
+  font-size: clamp(28px, 5vw, 36px);
+  font-weight: 300;
   letter-spacing: -0.035em;
   text-align: center;
   color: var(--ink);
@@ -20,7 +20,8 @@
   width: min(400px, 100%);
   padding: 28px;
   border-radius: 24px;
-  background: var(--soft);
+  background: var(--glass);
+  box-shadow: var(--edge);
 }
 .accountCard h1 {
   font-size: 26px;
@@ -71,19 +72,13 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 300px;
   gap: 12px 24px;
   align-items: center;
-  background: var(--soft);
+  background: var(--glass);
+  box-shadow: var(--edge);
   padding: 20px 20px 20px 24px;
-  border-bottom: 1px solid var(--line);
-}
-.syncList article:first-of-type {
-  border-radius: 24px 24px 0 0;
-}
-.syncList article:last-of-type {
-  border-bottom: 0;
-  border-radius: 0 0 24px 24px;
-}
-.syncList article:only-of-type {
   border-radius: 24px;
+}
+.syncList article + article {
+  margin-top: 12px;
 }
 .syncTitle,
 .syncRoute,
@@ -97,7 +92,7 @@
 }
 .syncTitle h3 {
   overflow-wrap: anywhere;
-  font-weight: 580;
+  font-weight: 500;
   font-size: 17px;
   letter-spacing: -0.025em;
   margin: 0;
@@ -253,7 +248,7 @@
 }
 .syncState .syncCount {
   color: var(--gray);
-  font-weight: 430;
+  font-weight: 400;
 }
 .syncState .needsAttention {
   color: var(--amber);
