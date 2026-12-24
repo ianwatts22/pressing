@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import type { BatchView } from '../engine/cleanupBatch'
-import { AppleBatch } from '../src/AppleBatch'
+import { AppleBatch, tick } from '../src/AppleBatch'
 
 vi.mock('convex/react', () => ({
   useAction: () => vi.fn(),
@@ -90,4 +90,31 @@ it('never includes unlisted ratings in the default selection', () => {
   expect(inputs[0]).not.toContain('checked')
   expect(inputs[1]).toContain('checked')
   expect(html).toContain('Rating unlisted on both copies')
+})
+
+it('ticks one song at a time, in plan order and never past 25', () => {
+  const full = Array.from({ length: 25 }, (_, i) => i * 2)
+  expect(tick([4, 9], 6)).toEqual([4, 6, 9])
+  expect(tick([4, 6, 9], 6)).toEqual([4, 9])
+  expect(tick(full, 7)).toBe(full)
+  expect(tick(full, 8)).toHaveLength(24)
+  expect(tick(tick(full, 8), 7)).toEqual([0, 2, 4, 6, 7, ...full.slice(5)])
+})
+
+it('disables only the unticked songs once 25 are selected', () => {
+  const html = screen('preview', false, Array(30).fill(copy))
+  const inputs = html.match(/<input[^>]+type="checkbox"[^>]*>/g) ?? []
+  expect(inputs.map((tag) => tag.includes('disabled'))).toEqual(inputs.map((_, i) => i >= 25))
+  expect(inputs.map((tag) => tag.includes('checked'))).toEqual(inputs.map((_, i) => i < 25))
+})
+
+it('describes ratings, repeats and artwork on every row', () => {
+  const html = screen('preview', false, [
+    { ...copy, unrated: true, overlaps: ['Dinner', 'Lunch'], saved: true },
+  ])
+  expect(html).toContain('aria-label="Select Track by Artist, ratings unlisted, shortens playlists"')
+  expect(html).toContain('aria-label="Compare Track by Artist, Old collection to Studio album"')
+  expect(html).toContain('Shortens 2 playlists')
+  expect(html).toContain('<small>Keep</small>')
+  expect(html.match(/<img/g)).toHaveLength(2)
 })
