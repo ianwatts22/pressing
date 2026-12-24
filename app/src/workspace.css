@@ -515,6 +515,9 @@
     flex-direction: column;
     align-items: stretch;
   }
+  .reviewDesk .hero.passed {
+    margin-bottom: 20px;
+  }
   .reviewDesk .passed .actions {
     align-items: stretch;
   }
