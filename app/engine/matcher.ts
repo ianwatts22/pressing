@@ -239,13 +239,42 @@ function indexCatalog(tracks: Track[], sameService: boolean) {
   }
 }
 
-export function plan({ source, destination, scope }: Batch, choices: Record<string, string> = {}): Row[] {
+export function plan(batch: Batch, choices: Record<string, string> = {}): Row[] {
+  return planner(batch)(choices)
+}
+
+// Choices never change which releases match, so keep the matches and rerun only the decisions.
+export function planner(batch: Batch) {
+  const matches = matchSource(batch)
+  const recordingKeys = new Map<Track, string>()
+  function recordingKey(track: Track) {
+    const key = recordingKeys.get(track) ?? recordingIdentity(track)
+    recordingKeys.set(track, key)
+    return key
+  }
+  return (choices: Record<string, string>) => decide(matches, choices, recordingKey)
+}
+
+type Match = Pick<Row, 'song' | 'key' | 'candidates'>
+
+// Separate from planner() so the library index is freed once matching is done.
+function matchSource({ source, destination, scope }: Batch): Match[] {
   const find = indexCatalog(destination, scope[1] === scope[2])
+  return source.map((song) => ({
+    song,
+    key: JSON.stringify([scope, identity(song)]),
+    candidates: find(song),
+  }))
+}
+
+function decide(
+  matches: Match[],
+  choices: Record<string, string>,
+  recordingKey: (track: Track) => string,
+): Row[] {
   const seen = new Set<string>()
   const recordings = new Set<string>()
-  return source.map((song): Row => {
-    const key = JSON.stringify([scope, identity(song)])
-    const candidates = find(song)
+  return matches.map(({ song, key, candidates }): Row => {
     const choice = choices[key]
     const row = { song, candidates, key, remembered: choice !== undefined }
     if (choice === 'skip') return { ...row, state: 'skip', reason: 'Skipped by you' }
@@ -271,10 +300,10 @@ export function plan({ source, destination, scope }: Batch, choices: Record<stri
     }
     if (!chosen) return review('No candidate in this snapshot')
     const track = chosen.track
-    const { recordingKey } = describe(track)
-    const repeated = seen.has(track.id) || recordings.has(recordingKey)
+    const recording = recordingKey(track)
+    const repeated = seen.has(track.id) || recordings.has(recording)
     seen.add(track.id)
-    recordings.add(recordingKey)
+    recordings.add(recording)
     if (repeated || track.inPlaylist)
       return {
         ...row,

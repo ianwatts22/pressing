@@ -8,6 +8,7 @@ import {
   manifest,
   parseTracks,
   plan,
+  planner,
   suggest,
 } from './index'
 import type { Batch, Scope, Track } from './index'
@@ -190,6 +191,85 @@ describe('remembered decisions', () => {
   })
   it('reuses a previously confirmed release when it joins the library', () => {
     expect(one([{ ...collection, library: true }], source, choices).state).toBe('reuse')
+  })
+})
+
+describe('deciding again without matching again', () => {
+  const other = { ...album, id: 'other', album: 'Epiphany Deluxe' }
+  // The first two songs are one recording, the third is only on a compilation and the fourth isn't there.
+  const batch: Batch = {
+    ...sample,
+    source: [
+      source,
+      { ...source, id: 's-again', album: 'Epiphany Deluxe' },
+      sample.source[1]!,
+      sample.source[2]!,
+      sample.source[3]!,
+    ],
+    destination: [
+      album,
+      other,
+      { ...sample.destination[1]!, id: 'comp', compilation: true },
+      sample.destination[3]!,
+    ],
+  }
+  const [first = '', again = '', held = '', missing = '', listed = ''] = plan(batch).map((row) => row.key)
+  const comp = identity(batch.destination[2]!)
+  const steps: [string, Record<string, string>, string[]][] = [
+    ['no choices', {}, ['add', 'present', 'review', 'review', 'present']],
+    ['skip the first copy', { [first]: 'skip' }, ['skip', 'add', 'review', 'review', 'present']],
+    [
+      'skip both copies',
+      { [first]: 'skip', [again]: 'skip' },
+      ['skip', 'skip', 'review', 'review', 'present'],
+    ],
+    ['skip the second copy', { [again]: 'skip' }, ['add', 'skip', 'review', 'review', 'present']],
+    [
+      'choose another edition',
+      { [first]: identity(other) },
+      ['add', 'present', 'review', 'review', 'present'],
+    ],
+    ['choose a held release', { [held]: comp }, ['add', 'present', 'add', 'review', 'present']],
+    ['skip a listed song', { [listed]: 'skip' }, ['add', 'present', 'review', 'review', 'skip']],
+    [
+      'choose releases that are gone',
+      { [first]: 'gone', [missing]: 'gone', unrelated: 'skip' },
+      ['review', 'add', 'review', 'review', 'present'],
+    ],
+    ['reset', {}, ['add', 'present', 'review', 'review', 'present']],
+  ]
+
+  it('gives the same rows as a fresh plan after every choice, in any order', () => {
+    const before = structuredClone(batch)
+    const decide = planner(batch)
+    for (const [name, choices, states] of [...steps, ...steps.toReversed()]) {
+      const rows = decide(choices)
+      expect(rows, name).toStrictEqual(plan(batch, choices))
+      expect(
+        rows.map((row) => row.state),
+        name,
+      ).toEqual(states)
+      expect(
+        rows.map((row) => row.remembered),
+        name,
+      ).toEqual(rows.map((row) => row.key in choices))
+      expect(manifest(rows, batch.scope), name).toStrictEqual(manifest(plan(batch, choices), batch.scope))
+    }
+    expect(batch).toStrictEqual(before)
+  })
+
+  it('explains repeats and lost releases from the latest choices only', () => {
+    const decide = planner(batch)
+    expect(decide({})[1]).toMatchObject({ reason: 'Repeated in source', track: { id: 'other' } })
+    expect(decide({ [first]: 'skip' })[1]).toMatchObject({ reason: 'Recording and album match' })
+    expect(decide({ [first]: 'gone' })[0]).toMatchObject({ reason: 'Saved release changed or disappeared' })
+    expect(decide({ [held]: comp })[2]).toMatchObject({
+      reason: 'Your saved choice',
+      remembered: true,
+      track: { id: 'comp' },
+    })
+    expect(decide({})[2]).toMatchObject({ state: 'review', remembered: false })
+    expect(decide({})[2]).not.toHaveProperty('track')
   })
 })
 
