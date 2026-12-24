@@ -161,7 +161,7 @@ Invitations last seven days. The friend connects Spotify and Apple Music and cho
 
 ### Vercel-hosted Clerk domain
 
-For a production origin ending in `.vercel.app`, configure Clerk’s proxy URL as the exact app origin followed by `/__clerk`. Set `CLERK_SECRET_KEY` as a sensitive production variable on Vercel only. The server function forwards same-host requests with Clerk's SDK. Leave the secret out of all Vite variables and preview builds.
+For a production origin ending in `.vercel.app`, configure Clerk’s proxy URL as the exact app origin followed by `/__clerk`. Set `CLERK_SECRET_KEY` as a sensitive production variable on Vercel only. The server function forwards same-host requests with Clerk's SDK. Leave the secret out of all Vite variables and preview builds. Browsers may keep Clerk's public script files for as long as Clerk allows. Every other response is marked `private, no-store`.
 
 After deployment, verify the proxy in Clerk and compare the issuer in the proxy’s `/.well-known/openid-configuration` to the Convex issuer. Test sign-in at [Account](https://passtheset.vercel.app/account). Configure OAuth credentials separately for each production social connection.
 

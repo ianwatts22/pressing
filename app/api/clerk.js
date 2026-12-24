@@ -1,6 +1,9 @@
 // @ts-check
 import { clerkFrontendApiProxy, matchProxyPath } from '@clerk/backend/proxy'
 
+const scriptPath = /^\/__clerk\/npm\/@clerk(?:\/[\w.@-]+)+$/
+const publicDirective = /(^|,\s*)public(?=\s*(?:,|$))/i
+
 export default {
   /** @param {Request} request */
   async fetch(request) {
@@ -26,7 +29,28 @@ export default {
       secretKey,
       publishableKey,
     })
-    response.headers.set('Cache-Control', 'private, no-store')
+    const cacheControl = response.headers.get('Cache-Control') ?? ''
+    const cacheable =
+      request.method === 'GET' &&
+      scriptPath.test(url.pathname) &&
+      response.status < 400 &&
+      response.status !== 206 &&
+      !response.headers.has('Set-Cookie') &&
+      publicDirective.test(cacheControl)
+    if (!cacheable) {
+      response.headers.set('Cache-Control', 'private, no-store')
+      return response
+    }
+    // Clerk's scripts are public files. Let the browser keep them for as long as Clerk allows, but no
+    // shared cache, because the request carried this visitor's cookies to Clerk.
+    for (const key of ['CDN-Cache-Control', 'Vercel-CDN-Cache-Control']) response.headers.delete(key)
+    response.headers.set('Cache-Control', cacheControl.replace(publicDirective, '$1private'))
+    // Read the whole file first, so one cut off on its way from Clerk is never stored as complete.
+    try {
+      await response.clone().arrayBuffer()
+    } catch {
+      return new Response(null, { status: 502, headers: { 'Cache-Control': 'private, no-store' } })
+    }
     return response
   },
 }
