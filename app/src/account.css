@@ -1,14 +1,3 @@
-.accountPage {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 24px;
-  min-height: 100dvh;
-  padding: clamp(26px, 7vh, 88px) 12px 40px;
-}
-.accountPage .brand {
-  margin: 0 auto;
-}
 .accountPage .intent {
   font-size: clamp(28px, 5vw, 36px);
   font-weight: 300;
