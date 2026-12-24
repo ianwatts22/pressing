@@ -132,7 +132,7 @@ export default defineSchema({
     outcome: v.string(),
     added: v.number(),
     held: v.number(),
-  }),
+  }).index('by_target', ['target']),
   mbRecordings: defineTable({ ...recording.fields, fetchedAt: v.number() }).index('by_mbid', ['mbid']),
   mbReleases: defineTable({ ...release.fields, fetchedAt: v.number() }).index('by_mbid', ['mbid']),
   mbLookups: defineTable({
