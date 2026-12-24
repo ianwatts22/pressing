@@ -20,6 +20,7 @@ import { date } from './library'
 import { PassedRecord } from './art'
 import { Modal } from './parts'
 import { capture } from './analytics'
+import { currentShare, takeEarlyShare } from './earlyShare'
 
 type Book = {
   links: SavedLink[]
@@ -310,7 +311,12 @@ export function Received({
   link: LinkRef
   children: (batch: Batch, info: SavedLink, initial: InitialRevision) => ReactNode
 }) {
-  const row = useQuery(api.shares.read, { id: link.id })
+  const answer = useQuery(api.shares.read, { id: link.id })
+  const [early, setEarly] = useState<typeof answer>()
+  useEffect(() => {
+    void takeEarlyShare(link.id).then((found) => found && setEarly(found))
+  }, [link.id])
+  const row = currentShare(answer, early)
   const [loaded, setLoaded] = useState<{ batch: Batch; info: SavedLink; initial: InitialRevision }>()
   const [error, setError] = useState(false)
   const lastOpened = useRef<number | null>(null)
@@ -349,7 +355,8 @@ export function Received({
           }
         })
         .catch(() => {
-          if (live) {
+          // An early row that can't be read leaves the verdict to the subscription.
+          if (live && row === answer) {
             setError(true)
             if (!failed.current) {
               capture('share_open_failed', { result: 'decrypt' })
@@ -360,7 +367,7 @@ export function Received({
     return () => {
       live = false
     }
-  }, [row, link.id, link.key])
+  }, [row, answer, link.id, link.key])
   if (row === null || error)
     return (
       <div className="empty">
