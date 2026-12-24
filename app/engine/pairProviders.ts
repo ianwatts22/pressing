@@ -113,11 +113,27 @@ export function pairProviders(binding: Binding, access: Access, signal: AbortSig
   async function plan(lists: Lists, skip = 0, retry?: RetryContext) {
     const session = createReadSession(signal)
     const searches = new Map<string, Track[]>()
+    const find = (t: Track) => appleCandidates(t, developer, user, session, false, undefined, undefined, true)
+    const early = new Map<Track, ReturnType<typeof find>>()
+    // Fill the session's free request slots with the next songs. A lookup that fails
+    // before its turn is repeated on its turn, so it only counts where it would have.
+    async function readAhead(t: Track) {
+      const result = find(t)
+      early.set(t, result)
+      const failed = await result.then(
+        (r) => r.incomplete,
+        () => true,
+      )
+      if (failed && session.apple.troubled()) early.delete(t)
+    }
     return planPair(
       lists,
-      async (side, t) => {
+      async (side, t, next) => {
         if (side === 'spotify') return spotifyMatches(token, t, signal, true, searches, 'complete')
-        const result = await appleCandidates(t, developer, user, session, false, undefined, undefined, true)
+        const current = early.get(t) ?? find(t)
+        for (const song of next.slice(0, session.apple.parallel - 1))
+          if (!early.has(song) && !session.apple.troubled()) void readAhead(song)
+        const result = await current
         return result.incomplete ? [] : result.tracks
       },
       pairBatchSize,
