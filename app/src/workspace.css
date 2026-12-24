@@ -161,6 +161,10 @@
   backdrop-filter: blur(22px);
   border-radius: 28px;
 }
+/* A plain gradient sits behind this list, so blurring it repaints a tall panel for no visible change. */
+.hero:not(.passed) ~ .workspace .queue {
+  backdrop-filter: none;
+}
 .workspace .tools {
   display: flex;
   align-items: center;
