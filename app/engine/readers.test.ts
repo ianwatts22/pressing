@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { parseTracks } from './import'
 import { applePlaylists, appleTracks, createReadSession, spotifyPlaylists, spotifyTracks } from './readers'
 
 afterEach(() => {
@@ -415,4 +416,60 @@ it('keeps optional directory counts without fetching playlists or treating unkno
 it('rejects a partial Spotify playlist directory', async () => {
   responses({ total: 1, offset: 0, items: [null] })
   await expect(spotifyPlaylists('token')).rejects.toThrow('every playlist')
+})
+
+// The response is already parsed JSON, so reading it directly must match importing the same JSON as text.
+const oddities = [
+  '"duration_ms":1e999',
+  '"duration_ms":-0',
+  '"duration_ms":-5',
+  '"duration_ms":"200100"',
+  '"explicit":"clean"',
+  '"explicit":"maybe"',
+  '"explicit":null,"is_playable":null',
+  '"name":" \\ud800 Caf\\u00e9\\u0000 "',
+  '"name":404',
+  '"name":["Cinders"]',
+  '"artists":[{"name":"A"},{"name":null},"B",7,[]]',
+  '"album":{"name":{"toJSON":1},"album_type":"compilation","artists":[{"name":"Various Artists"}]}',
+  '"album":[]',
+  '"external_ids":{"isrc":12}',
+  '"restrictions":{"reason":""}',
+  '"__proto__":{"title":"Injected","album":"Injected"},"constructor":null,"toJSON":"x"',
+]
+it.each(oddities)('reads a Spotify song with %s like an import of the same JSON', async (odd) => {
+  const text = JSON.stringify(saved).slice(0, -1) + ',' + odd + '}'
+  responses(new Response(`{"total":1,"offset":0,"next":null,"items":[{"track":${text}}]}`))
+  const { name, artists, album, explicit, external_ids, duration_ms, is_playable, restrictions } =
+    JSON.parse(text)
+  const song = { id: saved.id, type: 'track', name, artists, album, explicit, external_ids, duration_ms }
+  let expected: unknown[] = []
+  try {
+    const [track] = parseTracks(JSON.stringify([{ ...song, is_playable, restrictions }]))
+    expected = [{ ...track, library: true, inPlaylist: false }]
+  } catch {
+    // An import of this song fails, so the reader skips it.
+  }
+  expect((await spotifyTracks('spotify', null, vi.fn())).tracks).toStrictEqual(expected)
+})
+
+it.each([
+  '"durationInMillis":1e999',
+  '"contentRating":"clean","hasLyrics":true',
+  '"playlists":["One",null,"One",{"a":1}," Two "]',
+  '"name":" \\udfff \\u202e "',
+  '"compilation":"yes","inPlaylist":"true"',
+  '"item":null,"track":null',
+  '"__proto__":{"albumName":"Injected"}',
+])('reads an uploaded Apple song with %s like an import of the same JSON', async (odd) => {
+  const { playParams, ...attributes } = entry.attributes
+  const text = `{"type":"library-songs","id":"i.track","attributes":${JSON.stringify({
+    ...attributes,
+    playParams: { id: playParams.id },
+  }).slice(0, -1)},${odd}}}`
+  responses(new Response(`{"data":[${text}],"meta":{"total":1}}`))
+  const [track] = parseTracks('[' + text + ']')
+  expect((await appleTracks('developer', 'user', null, vi.fn())).tracks).toStrictEqual([
+    { ...track, libraryId: 'i.track', library: true, inPlaylist: false },
+  ])
 })

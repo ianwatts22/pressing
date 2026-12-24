@@ -3,7 +3,7 @@ import { beforeSearch, pauseSearch } from './searchGate'
 import { cooldown, phaseOf, report, retryDelay } from './operations'
 import { beginRequest, quotaExceeded, type Provider } from './syncDiagnostics'
 import { editionRank } from './editions'
-import { discSlot, parseTracks, releaseSlot } from './import'
+import { discSlot, normalizeTrack, releaseSlot } from './import'
 import { albumCredit, code, eligibleForSuggestion, words } from './matcher'
 import type { Track } from './types'
 
@@ -390,7 +390,7 @@ export async function appleDetails(
 function normalize(song: RecordData) {
   if (!id(song.id)) return
   try {
-    return parseTracks(JSON.stringify([song]))[0]
+    return normalizeTrack(song, 1, 'source')
   } catch {
     // Some uploads and unavailable songs lack title or artist credits.
     return
