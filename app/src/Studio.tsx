@@ -11,7 +11,7 @@ import {
   Share2,
   Bookmark,
 } from 'lucide-react'
-import { demo, identity, plan, manifest, suggest, type Batch, type Row, type State } from '../engine'
+import { demo, identity, planner, manifest, suggest, type Batch, type Row, type State } from '../engine'
 import './workspace.css'
 import { Brand, Cover, Listen, Modal, ServiceName, facts } from './parts'
 import { GlassRecord, PassedRecord } from './art'
@@ -363,7 +363,10 @@ function Workspace({
     small.addEventListener('change', reset)
     return () => small.removeEventListener('change', reset)
   }, [])
-  const rows = useMemo(() => plan(batch, choices), [batch, choices])
+  // Matching reads the whole library, so only repeat it for new tracks. Compare the parts because a
+  // received link rebuilds its batch on every render.
+  const decisions = useMemo(() => planner(batch), [batch.source, batch.destination, ...batch.scope])
+  const rows = useMemo(() => decisions(choices), [decisions, choices])
   const lastComparison = useRef<{ destination: Batch['destination']; revision?: number } | null>(null)
   const isSet = batch.scope[1] === 'DJ set'
   const sample = batch.scope[0] === 'sample' || batch.scope[0] === 'demo-set'
