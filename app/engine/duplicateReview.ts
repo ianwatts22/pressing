@@ -1,6 +1,14 @@
 import { planConsolidation } from './consolidate'
 import { albumFamily, editionName, normalizeEdition, preferredCopy } from './editions'
-import { albumCredit, code, compareCatalogRelease, isCompilation, songCredits, words } from './matcher'
+import {
+  albumCredit,
+  code,
+  compareCatalogRelease,
+  isCompilation,
+  shareWords,
+  songCredits,
+  words,
+} from './matcher'
 import type { Track } from './types'
 
 export type DuplicateReview = {
@@ -185,7 +193,7 @@ function repeatedEntries(tracks: Track[], repeated: Set<string>): DuplicateRevie
   return rows
 }
 
-export function duplicateReview(
+export const duplicateReview = shareWords(function duplicateReview(
   tracks: Track[],
   includeRepeatedEntries = true,
   usage?: (t: Track) => number,
@@ -236,4 +244,4 @@ export function duplicateReview(
     })
   }
   return rows.sort((a, b) => Number(a.tier === 'review') - Number(b.tier === 'review'))
-}
+})

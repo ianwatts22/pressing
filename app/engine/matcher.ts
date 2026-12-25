@@ -1,13 +1,33 @@
 import type { Batch, Candidate, Row, Scope, Track } from './types'
 
+let known: Map<string, string> | undefined
+
 export function words(value: string): string {
-  return value
+  const saved = known?.get(value)
+  if (saved !== undefined) return saved
+  const result = value
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/[’']/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
+  known?.set(value, result)
+  return result
+}
+
+// A library scan reads the same titles, artists and albums many times. Keep their words until the scan
+// returns and no longer, so a warm server never holds a listener's music. The scan must not be async.
+export function shareWords<A extends unknown[], T>(scan: (...args: A) => T) {
+  return (...args: A): T => {
+    if (known) return scan(...args)
+    known = new Map()
+    try {
+      return scan(...args)
+    } finally {
+      known = undefined
+    }
+  }
 }
 
 export function code(track: Pick<Track, 'isrc'>): string {
