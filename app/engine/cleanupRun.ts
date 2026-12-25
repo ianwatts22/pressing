@@ -1,4 +1,4 @@
-import { applePlaylists, appleTracks, createReadSession, type AppleInventory } from './readers'
+import { applePlaylists, appleTracks, createReadSession, readEach, type AppleInventory } from './readers'
 import {
   checkBin,
   checkLibrary,
@@ -35,12 +35,8 @@ export function cleanupReads(developer: string, user: string, signal: AbortSigna
     async inventory(): Promise<Inventory> {
       const { inv, session, list } = reader()
       const names = await applePlaylists(developer, user, session, true)
-      const queue = names.map((n) => n.id)
       await list('')
-      async function worker() {
-        for (let id = queue.shift(); id; id = queue.shift()) await list(id)
-      }
-      await Promise.all([worker(), worker()])
+      await readEach(names, session, (n) => list(n.id))
       return { ...inv, names }
     },
     list: (id: string) => reader().list(id),

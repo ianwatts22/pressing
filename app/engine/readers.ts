@@ -157,7 +157,14 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
       else free++
     }
   }
-  return { parallel, request }
+  return {
+    parallel,
+    request,
+    // The provider has asked this session to pause, or has answered with a server error.
+    get slowed() {
+      return blockedUntil > 0
+    },
+  }
 }
 
 // One account pair per audit. Discard the session after each run.
@@ -713,12 +720,12 @@ export async function appleCandidates(
   return { market, tracks: [...tracks.values()], incomplete }
 }
 
-export async function appleTracks(
+async function appleRows(
   developer: string,
   user: string,
   playlistId: string | null,
   progress: Progress,
-  session = createReadSession(),
+  session: ReadSession,
 ): Promise<ReadResult> {
   const path = playlistId === null ? 'songs' : 'playlists/' + playlist(playlistId) + '/tracks'
   const headers = auth(developer, user)
@@ -763,8 +770,72 @@ export async function appleTracks(
     }
     progress(tracks.length + skipped, total, 'tracks')
   }
-  const degradedCatalog = await enrichApple(tracks, developer, headers, session, progress)
-  return { tracks, skipped, degradedCatalog, skippedPositions }
+  return { tracks, skipped, skippedPositions }
+}
+
+export async function appleTracks(
+  developer: string,
+  user: string,
+  playlistId: string | null,
+  progress: Progress,
+  session = createReadSession(),
+): Promise<ReadResult> {
+  const result = await appleRows(developer, user, playlistId, progress, session)
+  const degradedCatalog = await enrichApple(
+    result.tracks,
+    developer,
+    auth(developer, user),
+    session,
+    progress,
+  )
+  return { ...result, degradedCatalog }
+}
+
+// Fill the session's Apple request slots with whole playlists. Results keep the order given.
+export async function readEach<P, T>(
+  playlists: P[],
+  session: ReadSession,
+  read: (playlist: P) => Promise<T>,
+) {
+  const results: T[] = []
+  let next = 0
+  async function reader(_: unknown, n: number) {
+    // Once Apple asks for a pause, finish with two readers. More would only collect more refusals.
+    while (next < playlists.length && (n < 2 || !session.apple.slowed)) {
+      const i = next++
+      try {
+        results[i] = await read(playlists[i]!)
+      } catch (e) {
+        next = playlists.length
+        throw e
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: session.apple.parallel }, reader))
+  return results
+}
+
+// Most playlists hold only a few songs the library read didn't already look up. Collect them
+// across playlists so they fill whole catalog requests.
+export async function applePlaylistTracks(
+  ids: string[],
+  developer: string,
+  user: string,
+  session: ReadSession,
+): Promise<ReadResult[]> {
+  const headers = auth(developer, user)
+  const lists = await readEach(ids, session, (id) => appleRows(developer, user, id, () => {}, session))
+  await enrichApple(
+    lists.flatMap((list) => list.tracks),
+    developer,
+    headers,
+    session,
+    () => {},
+  )
+  // Every ID is now in the session, so this only counts each playlist's failed lookups.
+  for (const list of lists)
+    list.degradedCatalog = await enrichApple(list.tracks, developer, headers, session, () => {})
+  return lists
 }
 
 // A shared playlist only needs a developer token. Never send the listener's token off device.

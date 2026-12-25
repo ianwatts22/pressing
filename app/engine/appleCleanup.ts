@@ -15,6 +15,7 @@ import { albumCredit, code, isCompilation, songCredits, words } from './matcher'
 import {
   catalogArt,
   applePlaylists,
+  applePlaylistTracks,
   appleTracks,
   appleReleases,
   searchAppleReleases,
@@ -243,17 +244,17 @@ export async function auditApple(
   const transfer = matches.length === 1 ? matches[0] : undefined
   const library = await appleTracks(developer, user, null, () => {}, session)
   const saved = library.tracks
-  const lists: PlaylistSnapshot[] = []
-  let countMismatches = 0
-  const pending = transfer ? [transfer, ...names.filter((n) => n.id !== transfer.id)] : [...names]
-  async function read() {
-    for (let list = pending.shift(); list; list = pending.shift()) {
-      const result = await appleTracks(developer, user, list.id, () => {}, session)
-      if (list.count !== undefined && list.count !== result.tracks.length + result.skipped) countMismatches++
-      lists.push({ id: list.id, name: list.name, ...result })
-    }
-  }
-  await Promise.all([read(), read()])
+  const ordered = transfer ? [transfer, ...names.filter((n) => n.id !== transfer.id)] : names
+  const results = await applePlaylistTracks(
+    ordered.map((n) => n.id),
+    developer,
+    user,
+    session,
+  )
+  const lists = ordered.map(({ id, name }, i): PlaylistSnapshot => ({ id, name, ...results[i]! }))
+  const countMismatches = ordered.filter(
+    ({ count }, i) => count !== undefined && count !== results[i]!.tracks.length + results[i]!.skipped,
+  ).length
   const complete =
     !countMismatches && !library.skipped && !library.degradedCatalog && lists.length === names.length
   const { repeated, groups, choices, recordingCheck } = libraryGroups(saved)
