@@ -42,7 +42,9 @@ export function reviewedReorder(row: Pair) {
 }
 
 type Mode = 'scheduled' | 'manual' | 'verify' | 'reconcile' | 'inspect' | 'resume' | 'keepOrder'
-async function start(ctx: MutationCtx, row: Pair, mode: Mode = 'scheduled') {
+// One transaction may start many jobs. start never changes a manager, so each large row is read once.
+type Managers = Map<string, Doc<'users'> | null>
+async function start(ctx: MutationCtx, row: Pair, mode: Mode = 'scheduled', managers: Managers = new Map()) {
   const manual = mode !== 'scheduled'
   const verify = mode === 'verify' || mode === 'reconcile'
   const reviewing = mode === 'inspect' || mode === 'resume' || mode === 'keepOrder'
@@ -53,8 +55,15 @@ async function start(ctx: MutationCtx, row: Pair, mode: Mode = 'scheduled') {
   const now = Date.now()
   if ((row.phase === 'pending') !== verify) return false
   if (row.until > now || (!manual && row.due > now)) return false
-  if ((await ctx.db.query('dailySync').unique())?.target === row.spotify) throw Error('Already linked')
-  const manager = row.manager ? await ctx.db.get(row.manager) : null
+  if (
+    await ctx.db
+      .query('dailySync')
+      .withIndex('by_target', (q) => q.eq('target', row.spotify))
+      .first()
+  )
+    throw Error('Already linked')
+  if (row.manager && !managers.has(row.manager)) managers.set(row.manager, await ctx.db.get(row.manager))
+  const manager = row.manager ? managers.get(row.manager) : null
   const ready = Math.max(await spotifyCooldown(ctx), manager?.appleRetryAt ?? 0, row.retryAt ?? 0)
   if (ready > now) {
     await ctx.db.patch(row._id, {
@@ -138,10 +147,11 @@ export async function release(ctx: MutationCtx, id: Pair['_id'], until: number) 
   if (!root || root.reservedUntil !== until) return
   await ctx.db.patch(id, { reservedUntil: undefined, waiting: undefined })
   const queue = root.waiting ?? []
+  const managers: Managers = new Map()
   for (const [index, key] of queue.entries()) {
     const next = await ctx.db.get(key)
     if (!next || next.cadence === 'manual' || (next.parent ?? next._id) !== id) continue
-    if (!(await start(ctx, next))) continue
+    if (!(await start(ctx, next, 'scheduled', managers))) continue
     const rest = queue.slice(index + 1)
     if (rest.length) {
       const active = await ctx.db.get(id)
@@ -209,7 +219,8 @@ export const tick = internalMutation({
       .query('playlistPairs')
       .withIndex('by_due', (q) => q.lte('due', Date.now()))
       .take(100)
-    for (const row of rows) await start(ctx, row)
+    const managers: Managers = new Map()
+    for (const row of rows) await start(ctx, row, 'scheduled', managers)
     return null
   },
 })
