@@ -397,7 +397,8 @@ export function verifiedCandidate(t: Track, picks: Track[]) {
 }
 
 export const pairBatchSize = 40
-export type Lookup = (side: Side, t: Track) => Promise<Track[]>
+// `next` lists the songs this side will ask about later, in order.
+export type Lookup = (side: Side, t: Track, next: Track[]) => Promise<Track[]>
 
 function intrinsicHolds(diff: ReturnType<typeof pairDiff>): PairHold[] {
   const holds: PairHold[] = []
@@ -476,6 +477,7 @@ export async function planPair(
     const used = new Set(lists[side].map((t) => t.id))
     const titles = new Set(lists[side].map(titleKey))
     const prior = retry && priorReasons(side, eligible.length, retry.holds, retry.catalog)
+    const queue: Track[] = []
     for (const [i, t] of eligible.entries()) {
       const known = prior?.[i]
       if (known && !retryable(known)) {
@@ -490,13 +492,16 @@ export async function planPair(
         results.set(t, 'backlog')
         continue
       }
+      queue.push(t)
+    }
+    for (const [i, t] of queue.entries()) {
       if (retryAt && side === 'spotify') {
         results.set(t, 'deferred')
         continue
       }
       let decision: Decision
       try {
-        decision = decide(t, await lookup(side, t))
+        decision = decide(t, await lookup(side, t, queue.slice(i + 1)))
       } catch (e) {
         if (side !== 'spotify' || !(e instanceof SearchPaused)) throw e
         retryAt = e.until

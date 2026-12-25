@@ -55,6 +55,7 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
   let blockedUntil = 0
   let exhausted = false
   let succeeded = false
+  let failed = false
   const queue: (() => void)[] = []
   async function request(url: URL, headers: HeadersInit) {
     signal?.throwIfAborted()
@@ -151,13 +152,18 @@ function provider(name: Provider, parallel: number, signal?: AbortSignal) {
         report(name, phase, quota ? 'quota' : 'rate_limit', delay, !exhausted)
         if (signal && name === 'Spotify' && delay > 0) await pauseSearch(signal, delay)
       }
+    } catch (error) {
+      failed = true
+      throw error
     } finally {
       const next = queue.shift()
       if (next) next()
       else free++
     }
   }
-  return { parallel, request }
+  // True once a request failed or the provider asked this session to slow down.
+  const troubled = () => failed || blockedUntil > 0
+  return { parallel, request, troubled }
 }
 
 // One account pair per audit. Discard the session after each run.
