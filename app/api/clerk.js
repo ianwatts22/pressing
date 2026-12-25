@@ -4,6 +4,16 @@ import { clerkFrontendApiProxy, matchProxyPath } from '@clerk/backend/proxy'
 const scriptPath = /^\/__clerk\/npm\/@clerk(?:\/[\w.@-]+)+$/
 const publicDirective = /(^|,\s*)public(?=\s*(?:,|$))/i
 
+// Cloudflare adds its bot cookie for Clerk's own domain to every reply. A browser ignores a cookie whose
+// Domain doesn't cover the page's host, so only the others matter here.
+/** @param {Response} response @param {string} host */
+function setsCookie(response, host) {
+  return response.headers.getSetCookie().some((cookie) => {
+    const domain = /;\s*domain=\.?([^;\s]+)/i.exec(cookie)?.[1]?.toLowerCase()
+    return !domain || host === domain || host.endsWith('.' + domain)
+  })
+}
+
 export default {
   /** @param {Request} request */
   async fetch(request) {
@@ -35,7 +45,7 @@ export default {
       scriptPath.test(url.pathname) &&
       response.status < 400 &&
       response.status !== 206 &&
-      !response.headers.has('Set-Cookie') &&
+      !setsCookie(response, url.hostname) &&
       publicDirective.test(cacheControl)
     if (!cacheable) {
       response.headers.set('Cache-Control', 'private, no-store')
@@ -43,7 +53,7 @@ export default {
     }
     // Clerk's scripts are public files. Let the browser keep them for as long as Clerk allows, but no
     // shared cache, because the request carried this visitor's cookies to Clerk.
-    for (const key of ['CDN-Cache-Control', 'Vercel-CDN-Cache-Control']) response.headers.delete(key)
+    for (const key of ['Set-Cookie', 'CDN-Cache-Control', 'Vercel-CDN-Cache-Control']) response.headers.delete(key)
     response.headers.set('Cache-Control', cacheControl.replace(publicDirective, '$1private'))
     // Read the whole file first, so one cut off on its way from Clerk is never stored as complete.
     try {

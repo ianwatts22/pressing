@@ -60,7 +60,7 @@ const held = 'private, no-store'
 
 async function cache(
   send: ReturnType<typeof setup>,
-  { path = script, status = 200, control = 'public, max-age=60' as string | null, headers = {}, init = {} },
+  { path = script, status = 200, control = 'public, max-age=60' as string | null, headers = {} as HeadersInit, init = {} },
 ) {
   const reply = new Headers(headers)
   if (control !== null) reply.set('Cache-Control', control)
@@ -83,6 +83,7 @@ it('lets only the browser keep Clerk scripts, for as long as Clerk allows', asyn
     new Response('script', {
       headers: {
         'Cache-Control': 'public, max-age=60',
+        'Set-Cookie': '__cf_bm=a; HttpOnly; Secure; Path=/; Domain=frontend-api.clerk.dev; SameSite=None',
         'CDN-Cache-Control': 'max-age=60',
         'Vercel-CDN-Cache-Control': 'max-age=60',
         ETag: '"a"',
@@ -92,6 +93,7 @@ it('lets only the browser keep Clerk scripts, for as long as Clerk allows', asyn
   )
   const file = await proxy.fetch(new Request(origin + '/__clerk' + script))
   expect(await file.text()).toBe('script')
+  expect(file.headers.has('Set-Cookie')).toBe(false)
   expect(file.headers.has('CDN-Cache-Control')).toBe(false)
   expect(file.headers.has('Vercel-CDN-Cache-Control')).toBe(false)
   expect(file.headers.get('ETag')).toBe('"a"')
@@ -127,6 +129,17 @@ it.each([
   ['a rate limit', { status: 429 }],
   ['a Clerk error', { status: 500 }],
   ['a cookie', { headers: { 'Set-Cookie': 'a=b' } }],
+  ['a cookie for this host', { headers: { 'Set-Cookie': 'a=b; Domain=' + new URL(origin).hostname } }],
+  ['a cookie for a parent domain', { headers: { 'Set-Cookie': 'a=b; domain=.vercel.app; Path=/' } }],
+  [
+    'a cookie beside a foreign one',
+    {
+      headers: [
+        ['Set-Cookie', '__cf_bm=a; Domain=frontend-api.clerk.dev'],
+        ['Set-Cookie', '__session=b; Path=/'],
+      ] as [string, string][],
+    },
+  ],
   ['a private file', { control: 'private, max-age=60' }],
   ['a file without public', { control: 'max-age=60' }],
   ['a file that only mentions public', { control: 'x-public, not-public=1, max-age=60' }],
