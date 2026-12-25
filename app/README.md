@@ -51,7 +51,7 @@ With the launcher running, `node tests/personal.mjs` exercises the mobile flow u
 
 ## Release
 
-[Vercel](https://passtheset.vercel.app/) builds `app/` on Node 24 with pnpm, runs `pnpm build` and serves `dist/client`. The landing page is prerendered at /, with /studio for private comparisons and links and /looks for the brand preview. Only / belongs in the sitemap. If you change the production domain update the canonical URL, social metadata, robots and sitemap. Keep VITE_CONVEX_URL scoped to the intended deployment in each environment. Never inject provider credentials or private deploy keys into the client build.
+[Vercel](https://passtheset.vercel.app/) builds `app/` on Node 24 with pnpm, runs `pnpm build` and serves `dist/client`. The landing page is prerendered at / and its build loads only `src/landing.ts`, never the app bundle, so it can't use hooks or event handlers. The site also has /studio for private comparisons and links and /looks for the brand preview. Only / belongs in the sitemap. If you change the production domain update the canonical URL, social metadata, robots and sitemap. Keep VITE_CONVEX_URL scoped to the intended deployment in each environment. Never inject provider credentials or private deploy keys into the client build.
 
 Check changes against development first. Publish backend changes separately through the project's Convex CLI before deploying dependent client code. After a release run `PRESSING_SITE=https://passtheset.vercel.app/studio node tests/browser.mjs` to verify both profiles.
 
