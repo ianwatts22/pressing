@@ -21,19 +21,15 @@ it('labels the destination for each hold and distinguishes a retry from an addit
           { side: 'apple', count: 1, reason: 'Credits differ' },
           { side: 'spotify', count: 1, reason: 'Duration differs' },
         ],
-        history: [
-          {
-            at: 1,
-            trigger: 'matcher',
-            addedApple: 0,
-            addedSpotify: 0,
-            held: 2,
-            deferred: 0,
-            outcome: 'verified',
-            requests: [],
-            incidents: [],
-          },
-        ],
+        latest: {
+          at: 1,
+          trigger: 'matcher',
+          addedApple: 0,
+          addedSpotify: 0,
+          held: 2,
+          deferred: 0,
+          outcome: 'verified',
+        },
       },
     }),
   )
@@ -66,19 +62,15 @@ it('explains a restored playlist without claiming the schedule has already resum
         ...base,
         state: 'changed',
         checked: 1,
-        history: [
-          {
-            at: 1,
-            trigger: 'inspect',
-            outcome: 'restored',
-            held: 0,
-            deferred: 0,
-            addedApple: 0,
-            addedSpotify: 0,
-            requests: [],
-            incidents: [],
-          },
-        ],
+        latest: {
+          at: 1,
+          trigger: 'inspect',
+          outcome: 'restored',
+          held: 0,
+          deferred: 0,
+          addedApple: 0,
+          addedSpotify: 0,
+        },
       },
     }),
   )
@@ -94,19 +86,15 @@ it.each(['failed', 'reconnect', 'cooldown'])(
         row: {
           ...base,
           state: 'changed',
-          history: [
-            {
-              at: 1,
-              trigger: 'inspect',
-              outcome,
-              held: 0,
-              deferred: 0,
-              addedApple: 0,
-              addedSpotify: 0,
-              requests: [],
-              incidents: [],
-            },
-          ],
+          latest: {
+            at: 1,
+            trigger: 'inspect',
+            outcome,
+            held: 0,
+            deferred: 0,
+            addedApple: 0,
+            addedSpotify: 0,
+          },
         },
       }),
     )
@@ -147,4 +135,36 @@ it('counts held playlist entries separately from missing songs', () => {
   expect(html).toContain('4 with incomplete track details')
   expect(html).toContain('2 without a verified catalog match')
   expect(html).not.toContain('61 missing')
+})
+
+const entry = (at: number, addedApple: number) => ({
+  at,
+  trigger: 'scheduled' as const,
+  outcome: 'verified',
+  addedApple,
+  addedSpotify: 0,
+  held: 0,
+  deferred: 0,
+})
+it('shows the latest result and holds a place for each earlier check while history loads', () => {
+  const row = { ...base, latest: entry(3, 7), recorded: 3 }
+  const count = (html: string, text: string) => html.split(text).length - 1
+  const loading = renderToStaticMarkup(createElement(ActivityDetails, { row }))
+  expect(loading).toContain('+7 Apple Music')
+  expect(loading).toContain('Loading earlier checks…')
+  expect(count(loading, 'activityPending')).toBe(2)
+  const history = [entry(3, 7), entry(2, 5), entry(1, 4)].map((saved) => ({
+    ...saved,
+    requests: [{ provider: 'Spotify' as const, endpoint: 'search' as const, count: 9 }],
+    incidents: [],
+  }))
+  const loaded = renderToStaticMarkup(createElement(ActivityDetails, { row, history }))
+  expect(loaded).toMatch(/\+7 Apple Music.*\+5 Apple Music.*\+4 Apple Music.*Spotify · search/)
+  expect(loaded).not.toMatch(/Loading|activityPending/)
+  expect(count(loaded, 'class="activityItem"')).toBe(count(loading, 'class="activityItem') + 1)
+})
+it('does not wait for history that was never recorded', () => {
+  const html = renderToStaticMarkup(createElement(ActivityDetails, { row: base }))
+  expect(html).toContain('History starts with the next check.')
+  expect(html).not.toContain('Loading')
 })

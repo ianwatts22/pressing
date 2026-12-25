@@ -62,7 +62,7 @@ const states: Record<string, string> = {
 
 const attention = new Set(['pending', 'reconnect', 'changed', 'interrupted', 'unconfirmed', 'failed'])
 
-type SyncRow = FunctionReturnType<typeof api.users.syncStatus>[number]
+type SyncRow = FunctionReturnType<typeof api.users.syncList>[number]
 
 function SyncCard({ row }: { row: SyncRow }) {
   const { name, twoWay, cadence, checked, state, held, checkingUntil } = row
@@ -92,10 +92,7 @@ function SyncCard({ row }: { row: SyncRow }) {
           <span className={!checking && attention.has(state) ? 'needsAttention' : undefined}>
             {checking
               ? states.checking
-              : state === 'verified' &&
-                  row.history?.[0] &&
-                  !row.history[0].addedApple &&
-                  !row.history[0].addedSpotify
+              : state === 'verified' && row.latest && !row.latest.addedApple && !row.latest.addedSpotify
                 ? 'Checked'
                 : (states[state] ?? 'Check incomplete')}
           </span>
@@ -126,7 +123,7 @@ function SyncCard({ row }: { row: SyncRow }) {
 }
 
 function Syncs() {
-  const rows = useQuery(api.users.syncStatus)
+  const rows = useQuery(api.users.syncList)
   if (!rows)
     return (
       <p className="accountHint" role="status">

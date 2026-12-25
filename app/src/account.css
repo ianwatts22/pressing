@@ -189,6 +189,17 @@
 .activityItem > small {
   flex-shrink: 0;
 }
+.activityPending strong {
+  font-weight: inherit;
+  color: var(--gray);
+  /* A quick load shows only the reserved space. */
+  animation: activityWait 0.2s 0.4s backwards;
+}
+@keyframes activityWait {
+  from {
+    opacity: 0;
+  }
+}
 @container (max-width: 860px) {
   .syncList article {
     grid-template-columns: minmax(0, 1fr) auto;
