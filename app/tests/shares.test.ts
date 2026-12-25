@@ -55,6 +55,91 @@ test('read link round trips the playlist without the editing credential', async 
   expect(await unseal(read!.ciphertext, key)).toEqual(data)
   await expect(unseal(read!.ciphertext, newKey())).rejects.toThrow()
 })
+const song = {
+  title: 'Losing You',
+  artist: 'Solange',
+  album: 'True',
+  time: '04:11',
+  seconds: 251,
+  isrc: 'USABC2300001',
+  explicit: false,
+  version: '',
+  compilation: false,
+}
+const list = { v: 1, name: 'Friday', kind: 'playlist', tracks: [song] }
+const withTrack = (change: object) => ({ ...list, tracks: [{ ...song, ...change }] })
+const without = (value: object, key: string) =>
+  Object.fromEntries(Object.entries(value).filter(([name]) => name !== key))
+const accepts = (value: unknown) =>
+  seal(value as Parameters<typeof seal>[0], newKey()).then(
+    () => true,
+    () => false,
+  )
+test('a shared playlist accepts the full range of each field', async () => {
+  for (const value of [
+    list,
+    { ...list, kind: 'set', name: 'x'.repeat(90) },
+    { ...list, name: ' ' + 'x'.repeat(90) + '\n' },
+    { ...list, tracks: Array(1000).fill(song) },
+    withTrack({ title: 'x', artist: 'x', album: '', time: '', isrc: '' }),
+    withTrack({ title: 'x'.repeat(350), artist: 'x'.repeat(350), album: 'x'.repeat(350) }),
+    withTrack({ version: 'x'.repeat(350), time: 'x'.repeat(16), isrc: 'x'.repeat(24) }),
+    withTrack({ seconds: 0 }),
+    withTrack({ seconds: 86400 }),
+    withTrack({ seconds: 251.5 }),
+    withTrack({ seconds: null, explicit: null }),
+    withTrack({ explicit: true, compilation: true }),
+  ])
+    expect(await accepts(value), JSON.stringify(value).slice(0, 200)).toBe(true)
+})
+test('a shared playlist rejects unknown, missing, mistyped and oversized fields', async () => {
+  const bad: unknown[] = [
+    null,
+    [],
+    'playlist',
+    { ...list, owner: 'me' },
+    { ...list, v: 2 },
+    { ...list, v: '1' },
+    { ...list, kind: 'album' },
+    { ...list, name: '' },
+    { ...list, name: ' \n\t ' },
+    { ...list, name: 'x'.repeat(91) },
+    { ...list, name: 7 },
+    { ...list, tracks: [] },
+    { ...list, tracks: Array(1001).fill(song) },
+    { ...list, tracks: { 0: song } },
+    { ...list, tracks: [null] },
+    ...Object.keys(list).map((key) => without(list, key)),
+    ...Object.keys(song).map((key) => ({ ...list, tracks: [without(song, key)] })),
+    ...Object.keys(song).map((key) => withTrack({ [key]: undefined })),
+    ...Object.keys(song).map((key) => withTrack({ [key]: ['x'] })),
+    ...['title', 'artist'].map((key) => withTrack({ [key]: '' })),
+    ...['title', 'artist', 'album', 'version'].map((key) => withTrack({ [key]: 'x'.repeat(351) })),
+    ...['title', 'artist', 'album', 'version', 'time', 'isrc', 'compilation'].map((key) =>
+      withTrack({ [key]: null }),
+    ),
+    withTrack({ time: 'x'.repeat(17) }),
+    withTrack({ isrc: 'x'.repeat(25) }),
+    ...[-1, 86401, NaN, Infinity, '251'].map((seconds) => withTrack({ seconds })),
+    withTrack({ explicit: 'yes' }),
+    withTrack({ playlists: ['private'] }),
+  ]
+  for (const value of bad) expect(await accepts(value), JSON.stringify(value)?.slice(0, 200)).toBe(false)
+})
+test('opening a link trims the name and rejects a payload with unknown fields', async () => {
+  const key = newKey()
+  const open = async (value: unknown) => {
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const raw = Uint8Array.from(key.match(/../g)!, (s) => Number.parseInt(s, 16))
+    const secret = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt'])
+    const text = new TextEncoder().encode(JSON.stringify(value))
+    const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, secret, text)
+    return unseal(new Uint8Array([...iv, ...new Uint8Array(sealed)]).buffer, key)
+  }
+  expect(await open({ ...list, name: '  Friday ' })).toEqual(list)
+  await expect(open({ ...list, owner: 'me' })).rejects.toThrow()
+  await expect(open(withTrack({ playlists: ['private'] }))).rejects.toThrow()
+})
 test('owner can revise once per revision and revoke, readers cannot', async () => {
   const { t, id, key, ciphertext, editKey } = await setup()
   const update = { id, ciphertext, revision: 1, editKey }

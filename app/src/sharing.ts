@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod/mini'
 import { parseTracks, type Batch } from '../engine'
 import type { Id } from '../convex/_generated/dataModel'
 
@@ -12,23 +12,23 @@ export type SavedLink = LinkRef & {
   editKey?: string
 }
 
-const field = z.string().max(350)
+const text = (max: number, min = 0) => z.string().check(z.minLength(min), z.maxLength(max))
 const track = z.strictObject({
-  title: field.min(1),
-  artist: field.min(1),
-  album: field,
-  time: z.string().max(16),
-  seconds: z.number().min(0).max(86400).nullable(),
-  isrc: z.string().max(24),
-  explicit: z.boolean().nullable(),
-  version: field,
+  title: text(350, 1),
+  artist: text(350, 1),
+  album: text(350),
+  time: text(16),
+  seconds: z.nullable(z.number().check(z.minimum(0), z.maximum(86400))),
+  isrc: text(24),
+  explicit: z.nullable(z.boolean()),
+  version: text(350),
   compilation: z.boolean(),
 })
 const payload = z.strictObject({
   v: z.literal(1),
-  name: z.string().trim().min(1).max(90),
+  name: z.string().check(z.trim(), z.minLength(1), z.maxLength(90)),
   kind: z.enum(['playlist', 'set']),
-  tracks: z.array(track).min(1).max(1000),
+  tracks: z.array(track).check(z.minLength(1), z.maxLength(1000)),
 })
 export type SharedPlaylist = z.infer<typeof payload>
 
