@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { parseTracks, type Batch } from '../engine'
-import type { Id } from '../convex/_generated/dataModel'
+import { hashOf, type LinkRef } from './shareHash'
+export { hashOf, readHash, type LinkRef } from './shareHash'
 
 export type Mode = 'snapshot' | 'sync'
-export type LinkRef = { id: Id<'shares'>; key: string }
 export type SavedLink = LinkRef & {
   name: string
   mode: Mode
@@ -88,14 +88,6 @@ export async function unseal(ciphertext: ArrayBuffer, key: string): Promise<Shar
     ciphertext.slice(12),
   )
   return payload.parse(JSON.parse(new TextDecoder().decode(decrypted)))
-}
-
-export function hashOf({ id, key }: LinkRef) {
-  return '#listen=' + id + '.' + key
-}
-export function readHash(hash: string): LinkRef | null {
-  const match = /^#listen=([a-z0-9]{15,60})\.([a-f0-9]{64})$/.exec(hash)
-  return match ? { id: match[1] as Id<'shares'>, key: match[2]! } : null
 }
 
 export function shareUrl(link: LinkRef) {
