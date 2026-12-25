@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import { useAction, useConvexConnectionState, useMutation } from 'convex/react'
 import { ConvexError } from 'convex/values'
 import { Modal } from './parts'
@@ -30,6 +39,10 @@ type Copy = BatchView['items'][number]
 const limit = 25
 const defaults = (items: Copy[]) =>
   items.flatMap((item, i) => (item.unrated || item.overlaps?.length ? [] : [i])).slice(0, limit)
+export function tick(selection: number[], i: number) {
+  if (selection.includes(i)) return selection.filter((n) => n !== i)
+  return selection.length < limit ? [...selection, i].sort((a, b) => a - b) : selection
+}
 function Sleeve({ src }: { src?: string }) {
   const [broken, setBroken] = useState(false)
   return src && !broken && /^https:\/\/[\w.-]+\.mzstatic\.com\//i.test(src) ? (
@@ -104,6 +117,99 @@ function Copies({ items, preview }: { items: Copy[]; preview: boolean }) {
     </div>
   )
 }
+
+// A plan can hold 250 rows, and a tick changes one of them.
+const Choice = memo(function Choice({
+  i,
+  item,
+  kept,
+  checked,
+  disabled,
+  toggle,
+  compare,
+}: {
+  i: number
+  item: Copy
+  kept: boolean
+  checked: boolean
+  disabled: boolean
+  toggle?: (i: number) => void
+  compare: (i: number) => void
+}) {
+  const repeat = !!item.overlaps?.length
+  return (
+    <li>
+      {toggle && (
+        <label className="choiceCheck">
+          <input
+            type="checkbox"
+            aria-label={`Select ${item.title} by ${item.artist}${item.unrated ? ', ratings unlisted' : ''}${repeat ? ', shortens playlists' : ''}`}
+            disabled={disabled}
+            checked={checked}
+            onChange={() => toggle(i)}
+          />
+          <span>
+            <Check size={15} strokeWidth={3} />
+          </span>
+        </label>
+      )}
+      <Versions i={i} item={item} kept={kept} compare={compare} />
+    </li>
+  )
+})
+
+// Reaching the limit changes every checkbox, but not the versions beside it.
+const Versions = memo(function Versions({
+  i,
+  item,
+  kept,
+  compare,
+}: {
+  i: number
+  item: Copy
+  kept: boolean
+  compare: (i: number) => void
+}) {
+  return (
+    <button
+      className="trackCompare"
+      onClick={() => compare(i)}
+      aria-label={`Compare ${item.title} by ${item.artist}, ${item.from} to ${item.to}`}
+    >
+      <span className="rowTrack">
+        <strong>{item.title}</strong>
+        <span>{item.artist}</span>
+        {item.unrated && !kept && <small>Rating unlisted on both copies</small>}
+        {kept ? (
+          <small>Keeping current copy</small>
+        ) : (
+          !!item.overlaps?.length && (
+            <small>
+              <ListMinus size={14} />
+              Shortens {count(item.overlaps.length, 'playlist')}
+            </small>
+          )
+        )}
+      </span>
+      <span className="rowRelease oldRelease">
+        <Sleeve src={item.fromArt} />
+        <span>
+          <small>Current</small>
+          <span>{item.from}</span>
+        </span>
+      </span>
+      <ArrowRight className="releaseArrow" />
+      <span className="rowRelease newRelease">
+        <Sleeve src={item.toArt} />
+        <span>
+          <small>{item.saved ? 'Keep' : 'Save'}</small>
+          <span>{item.to}</span>
+        </span>
+      </span>
+      <ChevronRight className="rowChevron" aria-hidden />
+    </button>
+  )
+})
 
 type Filter = 'All' | 'Selected' | 'Repeats'
 function ChooseCopies({
@@ -185,11 +291,16 @@ function ChooseCopies({
         (filter === 'Repeats' || !items[i]?.overlaps?.length),
     )
     .slice(0, remaining)
-  function toggle(i: number) {
-    if (expired || kept?.includes(i)) return
-    if (selection.includes(i)) change(selection.filter((n) => n !== i))
-    else if (remaining > 0) change([...selection, i].sort((a, b) => a - b))
-  }
+  const toggle = useCallback(
+    (i: number) => {
+      if (!expired && !kept?.includes(i)) change((current) => tick(current, i))
+    },
+    [change, expired, kept],
+  )
+  const compare = useCallback((i: number) => {
+    setKeepError('')
+    show(i)
+  }, [])
   function clearSearch() {
     search('')
     setSearching(false)
@@ -263,66 +374,19 @@ function ChooseCopies({
       {visible.length > 0 ? (
         <ul className="trackChoices">
           {visible.map((i) => {
-            const item = items[i]!
             const checked = selection.includes(i)
-            const repeat = !!item.overlaps?.length
+            const held = !!kept?.includes(i)
             return (
-              <li key={i}>
-                {!expired && (
-                  <label className="choiceCheck">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${item.title} by ${item.artist}${item.unrated ? ', ratings unlisted' : ''}${repeat ? ', shortens playlists' : ''}`}
-                      disabled={kept?.includes(i) || (!checked && !remaining)}
-                      checked={checked}
-                      onChange={() => toggle(i)}
-                    />
-                    <span>
-                      <Check size={15} strokeWidth={3} />
-                    </span>
-                  </label>
-                )}
-                <button
-                  className="trackCompare"
-                  onClick={() => {
-                    setKeepError('')
-                    show(i)
-                  }}
-                  aria-label={`Compare ${item.title} by ${item.artist}, ${item.from} to ${item.to}`}
-                >
-                  <span className="rowTrack">
-                    <strong>{item.title}</strong>
-                    <span>{item.artist}</span>
-                    {item.unrated && !kept?.includes(i) && <small>Rating unlisted on both copies</small>}
-                    {kept?.includes(i) ? (
-                      <small>Keeping current copy</small>
-                    ) : (
-                      repeat && (
-                        <small>
-                          <ListMinus size={14} />
-                          Shortens {count(item.overlaps!.length, 'playlist')}
-                        </small>
-                      )
-                    )}
-                  </span>
-                  <span className="rowRelease oldRelease">
-                    <Sleeve src={item.fromArt} />
-                    <span>
-                      <small>Current</small>
-                      <span>{item.from}</span>
-                    </span>
-                  </span>
-                  <ArrowRight className="releaseArrow" />
-                  <span className="rowRelease newRelease">
-                    <Sleeve src={item.toArt} />
-                    <span>
-                      <small>{item.saved ? 'Keep' : 'Save'}</small>
-                      <span>{item.to}</span>
-                    </span>
-                  </span>
-                  <ChevronRight className="rowChevron" aria-hidden />
-                </button>
-              </li>
+              <Choice
+                key={i}
+                i={i}
+                item={items[i]!}
+                kept={held}
+                checked={checked}
+                disabled={held || (!checked && !remaining)}
+                toggle={expired ? undefined : toggle}
+                compare={compare}
+              />
             )
           })}
         </ul>
