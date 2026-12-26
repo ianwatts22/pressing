@@ -106,16 +106,20 @@ export async function PUT(request: Request) {
   if (!seat) return no(400, 'Could not read those songs')
   const sql = database()
   const id = new URL(request.url).searchParams.get('room')
-  const [room] = await sql`select id from rooms where id = ${id} and opened > now() - interval '12 hours'`
-  if (!room) return closed()
-  // Locking the room makes saves commit in the order they are stamped, so a check can't skip one.
-  const [saved] = await sql`
-    with locked as materialized (select id, playing from rooms where id = ${id} for update)
-    insert into seats (room, id, seat, saved)
-    select id, ${seat.id}, ${JSON.stringify(seat)}::jsonb, (extract(epoch from clock_timestamp()) * 1000000)::bigint
-    from locked
-    where (select count(*) from seats where room = ${id} and id <> ${seat.id}) < ${maxSeats}
-    on conflict (room, id) do update set seat = excluded.seat, saved = excluded.saved
-    returning (select playing from locked) as playing`
-  return saved ? Response.json({ playing: saved.playing }) : no(409, 'This game is full')
+  // Locking the room first makes saves commit in the order they are stamped, so a check can't skip one,
+  // and lets each save count the seats taken before it.
+  const [open = [], saved = []] = await sql.transaction([
+    sql`
+      select playing from rooms where id = ${id} and opened > now() - interval '12 hours' for update`,
+    sql`
+      insert into seats (room, id, seat, saved)
+      select id, ${seat.id}, ${JSON.stringify(seat)}::jsonb, (extract(epoch from clock_timestamp()) * 1000000)::bigint
+      from rooms
+      where id = ${id} and opened > now() - interval '12 hours'
+        and (select count(*) from seats where room = ${id} and id <> ${seat.id}) < ${maxSeats}
+      on conflict (room, id) do update set seat = excluded.seat, saved = excluded.saved
+      returning id`,
+  ])
+  if (!open[0]) return closed()
+  return saved.length ? Response.json({ playing: open[0].playing }) : no(409, 'This game is full')
 }
