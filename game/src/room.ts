@@ -20,13 +20,16 @@ export async function openRoom(): Promise<Room> {
   return { ...(await call<{ id: string; key: string }>('', { method: 'POST' })), after: 0 }
 }
 
+type Arrivals = { seats: Seat[]; after: number }
+
 export const newSeats = ({ id, key, after }: Room) =>
-  call<{ seats: Seat[]; after: number }>(`?${new URLSearchParams({ room: id, after: String(after) })}`, {
+  call<Arrivals>(`?${new URLSearchParams({ room: id, after: String(after) })}`, {
     headers: { 'x-room-key': key },
   })
 
-export const setPlaying = ({ id, key }: Room, playing: boolean) =>
-  call<{ ok: true }>(`?${new URLSearchParams({ room: id, playing: String(playing) })}`, {
+/** Also returns anyone who saved a seat since the last check. */
+export const setPlaying = ({ id, key, after }: Room, playing: boolean) =>
+  call<Arrivals>(`?${new URLSearchParams({ room: id, after: String(after), playing: String(playing) })}`, {
     method: 'PATCH',
     headers: { 'x-room-key': key },
   })

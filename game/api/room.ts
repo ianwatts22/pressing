@@ -44,6 +44,9 @@ const code = (bytes: number) =>
 const no = (status: number, error: string) => Response.json({ error }, { status })
 const closed = () => no(404, 'This game has closed. Ask for a new link')
 
+const arrivals = (rows: Record<string, unknown>[], after: number) =>
+  Response.json({ seats: rows.map((row) => row.seat), after: Number(rows.at(-1)?.saved ?? after) })
+
 /** Opens a room. Only the phone that opened it gets the key that reads everyone's songs. */
 export async function POST() {
   const sql = database()
@@ -67,21 +70,26 @@ export async function GET(request: Request) {
     where id = ${id} and key = ${request.headers.get('x-room-key')} and opened > now() - interval '12 hours'`
   if (!room) return closed()
   const rows = await sql`select seat, saved from seats where room = ${id} and saved > ${after} order by saved`
-  return Response.json({
-    seats: rows.map((row) => row.seat),
-    after: Number(rows.at(-1)?.saved ?? after),
-  })
+  return arrivals(rows, after)
 }
 
-/** Says whether a game is under way, so friends who join late can be told. */
+/**
+ * Says whether a game is under way, so friends who join late can be told. Holding the room's lock while
+ * reading means everyone who was not told is in the reply, and no one who was.
+ */
 export async function PATCH(request: Request) {
   const { searchParams } = new URL(request.url)
-  const [room] = await database()`
-    update rooms set playing = ${searchParams.get('playing') === 'true'}
-    where id = ${searchParams.get('room')} and key = ${request.headers.get('x-room-key')}
-      and opened > now() - interval '12 hours'
-    returning id`
-  return room ? Response.json({ ok: true }) : closed()
+  const id = searchParams.get('room')
+  const after = Number(searchParams.get('after')) || 0
+  const sql = database()
+  const [marked = [], rows = []] = await sql.transaction([
+    sql`
+      update rooms set playing = ${searchParams.get('playing') === 'true'}
+      where id = ${id} and key = ${request.headers.get('x-room-key')} and opened > now() - interval '12 hours'
+      returning id`,
+    sql`select seat, saved from seats where room = ${id} and saved > ${after} order by saved`,
+  ])
+  return marked.length ? arrivals(rows, after) : closed()
 }
 
 /** Adds a player, or replaces their songs. */

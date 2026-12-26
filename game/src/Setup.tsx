@@ -80,8 +80,7 @@ export function Setup({ seats, room, change, start }: Props) {
     // Anyone who joins after this is told they're in the next game, so collect everyone before it.
     if (room) {
       try {
-        await setPlaying(room, true)
-        const { seats: arriving, after } = await newSeats(room)
+        const { seats: arriving, after } = await setPlaying(room, true)
         if (arriving.length) {
           change((now) => ({ seats: seatAll(now.seats, arriving), room: { ...room, after } }))
         }
