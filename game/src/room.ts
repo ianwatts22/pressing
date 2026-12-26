@@ -25,8 +25,17 @@ export const newSeats = ({ id, key, after }: Room) =>
     headers: { 'x-room-key': key },
   })
 
+export const setPlaying = ({ id, key }: Room, playing: boolean) =>
+  call<{ ok: true }>(`?${new URLSearchParams({ room: id, playing: String(playing) })}`, {
+    method: 'PATCH',
+    headers: { 'x-room-key': key },
+  })
+
 export const sendSeat = (room: string, seat: Seat) =>
-  call<{ ok: true }>('?' + new URLSearchParams({ room }), { method: 'PUT', body: JSON.stringify(seat) })
+  call<{ playing: boolean }>('?' + new URLSearchParams({ room }), {
+    method: 'PUT',
+    body: JSON.stringify(seat),
+  })
 
 export const joinLink = (room: Room) => `${location.origin}/?join=${room.id}`
 

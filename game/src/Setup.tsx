@@ -3,7 +3,7 @@ import { dealFirst } from './deal'
 import { buildDeck, startGame, type Game } from './game'
 import { HowToPlay } from './HowToPlay'
 import { Invite } from './Invite'
-import { Closed, newSeats, openRoom, seatAll, type Room } from './room'
+import { Closed, newSeats, openRoom, seatAll, setPlaying, type Room } from './room'
 import { newSeat, SeatForm, type Seat } from './SeatForm'
 import { Sheet } from './Sheet'
 import { loadSong } from './sources'
@@ -25,6 +25,7 @@ export function Setup({ seats, room, change, start }: Props) {
   const [problem, setProblem] = useState('')
   const latest = useRef(seats)
   latest.current = seats
+  const starting = useRef(false)
 
   useEffect(() => {
     if (!room) return
@@ -33,7 +34,7 @@ export function Setup({ seats, room, change, start }: Props) {
     async function check(from: Room) {
       let next = from
       try {
-        if (!document.hidden) {
+        if (!document.hidden && !starting.current) {
           const { seats: arriving, after } = await newSeats(from)
           if (!live) return
           next = { ...from, after }
@@ -49,6 +50,7 @@ export function Setup({ seats, room, change, start }: Props) {
       }
       if (live) timer = setTimeout(check, checkEvery, next)
     }
+    setPlaying(room, false).catch(() => {})
     check(room)
     return () => {
       live = false
@@ -71,22 +73,45 @@ export function Setup({ seats, room, change, start }: Props) {
     }
   }
 
-  async function deal(): Promise<void> {
-    const seats = latest.current
+  async function begin() {
     setDealing(true)
     setProblem('')
+    starting.current = true
+    // Anyone who joins after this is told they're in the next game, so collect everyone before it.
+    if (room) {
+      try {
+        await setPlaying(room, true)
+        const { seats: arriving, after } = await newSeats(room)
+        if (arriving.length) {
+          change((now) => ({ seats: seatAll(now.seats, arriving), room: { ...room, after } }))
+        }
+      } catch {
+        // The people already here can still play without the room.
+      }
+    }
+    if (await deal()) return
+    starting.current = false
+    setDealing(false)
+    if (room) setPlaying(room, false).catch(() => {})
+  }
+
+  async function deal(): Promise<boolean> {
+    const seats = latest.current
     const shuffled = buildDeck(seats.map((seat) => ({ player: seat.id, sources: seat.sources })))
     const dealt = await dealFirst(shuffled, seats.length, loadSong).catch(() => undefined)
     // Someone joined or changed songs while these loaded.
     if (latest.current !== seats && latest.current.length) return deal()
-    setDealing(false)
-    if (!dealt) return setProblem('Could not load songs. Check your connection and try again.')
+    if (!dealt) {
+      setProblem('Could not load songs. Check your connection and try again.')
+      return false
+    }
     const { first, deck } = dealt
     if (first.length < seats.length || deck.length < seats.length) {
       setProblem('Not enough playable songs. Add another playlist.')
-      return
+      return false
     }
     start(startGame(seats, first, deck, target))
+    return true
   }
 
   const save = (seat: Seat) => {
@@ -157,7 +182,7 @@ export function Setup({ seats, room, change, start }: Props) {
                 </label>
               ))}
             </fieldset>
-            <button className="primary" disabled={dealing} onClick={deal}>
+            <button className="primary" disabled={dealing} onClick={begin}>
               {dealing ? 'Dealing…' : 'Start game'}
             </button>
           </>

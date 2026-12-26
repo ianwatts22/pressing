@@ -25,7 +25,7 @@ The deck takes one song from each player in turn. Each player's songs alternate 
 
 ## Joining from another phone
 
-"Invite friends" opens a room and shows a QR code. Friends add songs on their own phone, and the main phone picks them up within a few seconds. Only the main phone holds the key that reads the room. The game itself stays in that phone's local storage.
+"Invite friends" opens a room and shows a QR code. Friends add songs on their own phone, and the main phone picks them up within a few seconds. Anyone who joins after the game starts is told they are in the next one. Only the main phone holds the key that reads the room. The game itself stays in that phone's local storage.
 
 `api/room.ts` is the whole backend: a Vercel function over a Neon Postgres project named `needledrop`, with the tables in `schema.sql`. Rooms stop working after 12 hours and are deleted when the next one opens.
 

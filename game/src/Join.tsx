@@ -3,17 +3,20 @@ import { sendSeat } from './room'
 import { newSeat, SeatForm, type Seat } from './SeatForm'
 import { recall, remember } from './storage'
 
+type Joined = Seat & { late?: boolean }
+
 /** What a friend sees after scanning the code: add songs, then put the phone away. */
 export function Join({ room }: { room: string }) {
   const key = 'needledrop-join-' + room
-  const [seat, setSeat] = useState(() => recall<Seat>(key))
+  const [seat, setSeat] = useState(() => recall<Joined>(key))
   const [blank] = useState(newSeat)
   const [editing, setEditing] = useState(!seat)
 
   async function save(next: Seat) {
-    await sendSeat(room, next)
-    remember(key, next)
-    setSeat(next)
+    const { playing } = await sendSeat(room, next)
+    const joined = { ...next, late: playing }
+    remember(key, joined)
+    setSeat(joined)
     setEditing(false)
   }
 
@@ -21,7 +24,11 @@ export function Join({ room }: { room: string }) {
     return (
       <main className="setup join">
         <h1>You’re in, {seat.name}</h1>
-        <p>Your songs are in the mix. The game plays on the phone you scanned.</p>
+        <p>
+          {seat.late
+            ? 'This game has already started, so your songs go in the next one.'
+            : 'Your songs are in the mix. The game plays on the phone you scanned.'}
+        </p>
         <button className="seat add" onClick={() => setEditing(true)}>
           <strong>Change my songs</strong>
           <span>{seat.sources.map((source) => source.name).join(', ')}</span>

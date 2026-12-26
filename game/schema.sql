@@ -1,6 +1,7 @@
 create table rooms (
   id text primary key,
   key text not null,
+  playing boolean not null default false,
   opened timestamptz not null default now()
 );
 

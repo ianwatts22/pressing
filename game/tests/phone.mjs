@@ -69,6 +69,14 @@ await shot('players')
 await page.getByLabel('5', { exact: true }).check({ force: true })
 await button('Start game').tap()
 
+await page.locator('[data-stage=listen]').waitFor()
+const late = await phone()
+await late.goto(`${site}?join=${room.id}`)
+await fill(late, 'Remy', 'Toto - Rosanna', 'Join the game')
+await late.getByText('your songs go in the next one').waitFor()
+await shot('joined-late', late)
+await late.close()
+
 const kinds = new Set()
 let wins = 0
 let guesses = 0
@@ -126,6 +134,8 @@ for (let round = 0; round < 40; round++) {
 await page.locator('.over').waitFor()
 await shot('over')
 assert.ok(kinds.has('soundcloud') && kinds.has('deezer'), `Played only ${[...kinds]}`)
+await button('Play again').tap()
+await page.locator('.seat', { hasText: 'Remy' }).waitFor()
 const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
 assert.ok(guesses, 'Never asked whose song it was')
 assert.ok(!wide, 'The page scrolls sideways')

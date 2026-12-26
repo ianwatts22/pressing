@@ -73,6 +73,17 @@ export async function GET(request: Request) {
   })
 }
 
+/** Says whether a game is under way, so friends who join late can be told. */
+export async function PATCH(request: Request) {
+  const { searchParams } = new URL(request.url)
+  const [room] = await database()`
+    update rooms set playing = ${searchParams.get('playing') === 'true'}
+    where id = ${searchParams.get('room')} and key = ${request.headers.get('x-room-key')}
+      and opened > now() - interval '12 hours'
+    returning id`
+  return room ? Response.json({ ok: true }) : closed()
+}
+
 /** Adds a player, or replaces their songs. */
 export async function PUT(request: Request) {
   const text = await request.text()
@@ -91,12 +102,12 @@ export async function PUT(request: Request) {
   if (!room) return closed()
   // Locking the room makes saves commit in the order they are stamped, so a check can't skip one.
   const [saved] = await sql`
-    with locked as materialized (select id from rooms where id = ${id} for update)
+    with locked as materialized (select id, playing from rooms where id = ${id} for update)
     insert into seats (room, id, seat, saved)
     select id, ${seat.id}, ${JSON.stringify(seat)}::jsonb, (extract(epoch from clock_timestamp()) * 1000000)::bigint
     from locked
     where (select count(*) from seats where room = ${id} and id <> ${seat.id}) < ${maxSeats}
     on conflict (room, id) do update set seat = excluded.seat, saved = excluded.saved
-    returning id`
-  return saved ? Response.json({ ok: true }) : no(409, 'This game is full')
+    returning (select playing from locked) as playing`
+  return saved ? Response.json({ playing: saved.playing }) : no(409, 'This game is full')
 }
