@@ -1,44 +1,39 @@
 import { useEffect, useState } from 'react'
 import type { Game } from './game'
+import { Join } from './Join'
 import { Play } from './Play'
-import { Setup, type Seat } from './Setup'
+import type { Room } from './room'
+import type { Seat } from './SeatForm'
+import { Setup } from './Setup'
+import { recall, remember } from './storage'
 
 const key = 'needledrop'
-type Saved = { seats: Seat[]; game?: Game }
+type Saved = { seats: Seat[]; room?: Room; game?: Game }
 
-function restore(): Saved {
-  try {
-    return (JSON.parse(localStorage.getItem(key) ?? 'null') as Saved | null) ?? { seats: [] }
-  } catch {
-    return { seats: [] }
-  }
-}
+const joining = new URLSearchParams(location.search).get('join')
 
-export function App() {
-  const [saved, setSaved] = useState(restore)
-  useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(saved))
-    } catch {
-      // Private browsing can refuse storage. The game still runs until the tab closes.
-    }
-  }, [saved])
+export const App = () => (joining ? <Join room={joining} /> : <Table />)
 
-  const { seats, game } = saved
+function Table() {
+  const [saved, setSaved] = useState(() => recall<Saved>(key) ?? { seats: [] })
+  useEffect(() => remember(key, saved), [saved])
+
+  const { seats, room, game } = saved
   if (game) {
     return (
       <Play
         game={game}
         update={(change) => setSaved((now) => (now.game ? { ...now, game: change(now.game) } : now))}
-        leave={() => setSaved({ seats })}
+        leave={() => setSaved((now) => ({ ...now, game: undefined }))}
       />
     )
   }
   return (
     <Setup
       seats={seats}
-      setSeats={(next) => setSaved({ seats: next })}
-      start={(next) => setSaved({ seats, game: next })}
+      room={room}
+      change={setSaved}
+      start={(next) => setSaved((now) => ({ ...now, game: next }))}
     />
   )
 }

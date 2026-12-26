@@ -6,9 +6,12 @@ export type Track = {
   by: string[]
   year?: number
   uploaded?: boolean
+  plays?: number
   art?: string
   link?: string
 }
+/** A mix is a stock playlist, so its songs belong to no one. */
+export type Source = { name: string; mix?: boolean; tracks: Track[] }
 export type Song = Track & { year: number; preview?: string; unsure?: 'upload' | 'reissue' }
 export type Player = { id: string; name: string; tokens: number; line: Song[] }
 export type Steal = { by: string; slot: number }
@@ -17,9 +20,11 @@ export type Game = {
   deck: Track[]
   target: number
   turn: number
-  stage: 'deal' | 'listen' | 'steal' | 'reveal' | 'over'
+  stage: 'deal' | 'listen' | 'whose' | 'steal' | 'reveal' | 'over'
   card?: Song
   slot?: number
+  /** The active player's guess at whose playlist the song is from. */
+  whose?: string
   steal?: Steal
   named?: boolean
 }
@@ -31,6 +36,7 @@ export type Move =
   | { type: 'dealt'; card?: Song; used: number }
   | { type: 'place'; slot: number }
   | { type: 'lock' }
+  | { type: 'whose'; player?: string }
   | { type: 'reveal'; steal?: Steal }
   | { type: 'named'; named: boolean }
   | { type: 'year'; year: number }
@@ -55,20 +61,63 @@ function shuffle<T>(items: T[], random: () => number) {
   return out
 }
 
-/** Takes one song from each player in turn, so a long playlist cannot crowd out a short one. */
-export function buildDeck(lists: { player: string; tracks: Track[] }[], random = Math.random) {
-  const piles = lists.map(({ player, tracks }) => ({ player, tracks: shuffle(tracks, random) }))
-  const deck = new Map<string, Track>()
-  const longest = Math.max(0, ...piles.map(({ tracks }) => tracks.length))
-  for (let i = 0; i < longest; i++) {
-    for (const { player, tracks } of shuffle(piles, random)) {
-      const track = tracks[i]
-      if (!track) continue
-      const key = plain(track.artist) + '|' + (plain(track.title) || track.id)
-      const seen = deck.get(key)
-      if (!seen) deck.set(key, { ...track, by: [player] })
-      else if (!seen.by.includes(player)) seen.by.push(player)
+/**
+ * Orders one player's songs so every other one is likely to be known at the table: songs someone else
+ * also has, then their more played half. The rest are deep cuts.
+ */
+function balance(tracks: Track[], isShared: (track: Track) => boolean, random: () => number) {
+  const mixed = shuffle(tracks, random)
+  const shared = mixed.filter(isShared)
+  const own = mixed.filter((track) => !isShared(track))
+  // Play counts only compare within one service.
+  const services = [...new Set(own.map((track) => track.from))].map((from) =>
+    own.filter((track) => track.from === from).sort((a, b) => (b.plays ?? 0) - (a.plays ?? 0)),
+  )
+  const half = (list: Track[]) => Math.ceil(list.length / 2)
+  const known = [
+    ...shared,
+    ...shuffle(
+      services.flatMap((list) => list.slice(0, half(list))),
+      random,
+    ),
+  ]
+  const deep = shuffle(
+    services.flatMap((list) => list.slice(half(list))),
+    random,
+  )
+  const out: Track[] = []
+  while (known.length || deep.length) out.push(...known.splice(0, 1), ...deep.splice(0, 1))
+  return out
+}
+
+/** Takes one new song from each player in turn, so a long playlist cannot crowd out a short one. */
+export function buildDeck(lists: { player: string; sources: Source[] }[], random = Math.random) {
+  const key = (track: Track) => plain(track.artist) + '|' + (plain(track.title) || track.id)
+  const owners = new Map<string, Set<string>>()
+  for (const { player, sources } of lists) {
+    for (const track of sources.filter(({ mix }) => !mix).flatMap(({ tracks }) => tracks)) {
+      owners.set(key(track), (owners.get(key(track)) ?? new Set()).add(player))
     }
+  }
+  const isShared = (track: Track) => (owners.get(key(track))?.size ?? 0) > 1
+  const piles = lists.map(({ sources }) =>
+    balance(
+      sources.flatMap(({ tracks }) => tracks),
+      isShared,
+      random,
+    )[Symbol.iterator](),
+  )
+  const deck = new Map<string, Track>()
+  let left = piles
+  while (left.length) {
+    left = shuffle(left, random).filter((pile) => {
+      for (const track of pile) {
+        if (deck.has(key(track))) continue
+        deck.set(key(track), { ...track, by: [...(owners.get(key(track)) ?? [])] })
+        return true
+      }
+      return false
+    })
   }
   return [...deck.values()]
 }
@@ -107,13 +156,29 @@ export const current = (game: Game) => game.players[game.turn % game.players.len
 export const canSteal = (game: Game) =>
   game.players.filter((player) => player !== current(game) && player.tokens > 0)
 
+/** With two players the answer would be a coin toss they both already know. */
+const asksWhose = (game: Game) => game.players.length > 2 && Boolean(game.card?.by.length)
+
+/**
+ * Everyone who has the song is a right answer. The active player can always guess, because skipping
+ * the question would tell the table the song is theirs, but their own songs earn nothing.
+ */
+export function whoseResult(game: Game): 'right' | 'wrong' | 'own' | undefined {
+  if (!game.whose || !game.card) return
+  if (game.card.by.includes(current(game).id)) return 'own'
+  return game.card.by.includes(game.whose) ? 'right' : 'wrong'
+}
+
+const toSteal = (game: Game): Game => ({ ...game, stage: canSteal(game).length ? 'steal' : 'reveal' })
+
 function settle(game: Game): Game {
   const result = outcome(game)
   const active = current(game)
   const winner = result === 'right' ? active.id : result === 'stolen' ? game.steal?.by : undefined
   const players = game.players.map((player) => {
     const paid = game.steal?.by === player.id ? 1 : 0
-    const earned = game.named && player.id === active.id ? 1 : 0
+    const earned =
+      player.id === active.id ? Number(Boolean(game.named)) + Number(whoseResult(game) === 'right') : 0
     return {
       ...player,
       tokens: Math.min(maxTokens, player.tokens - paid + earned),
@@ -128,6 +193,7 @@ const clear = (game: Game): Game => ({
   ...game,
   card: undefined,
   slot: undefined,
+  whose: undefined,
   steal: undefined,
   named: undefined,
 })
@@ -146,7 +212,9 @@ export function play(game: Game, move: Move): Game {
       return game.stage === 'listen' ? { ...game, slot: move.slot } : game
     case 'lock':
       if (game.stage !== 'listen' || game.slot === undefined) return game
-      return { ...game, stage: canSteal(game).length ? 'steal' : 'reveal' }
+      return asksWhose(game) ? { ...game, stage: 'whose' } : toSteal(game)
+    case 'whose':
+      return game.stage === 'whose' ? toSteal({ ...game, whose: move.player }) : game
     case 'reveal':
       return game.stage === 'steal' ? { ...game, steal: move.steal, stage: 'reveal' } : game
     case 'named':

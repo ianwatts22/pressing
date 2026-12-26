@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { canSteal, current, outcome, play, type Game, type Move, type Player, type Song } from './game'
+import {
+  canSteal,
+  current,
+  outcome,
+  play,
+  whoseResult,
+  type Game,
+  type Move,
+  type Player,
+  type Song,
+} from './game'
 import { Needle } from './Needle'
 import { draw } from './deal'
 import { loadSong } from './sources'
@@ -78,7 +88,7 @@ export function Play({ game, update, leave }: Props) {
       <Timeline
         line={active.line}
         chosen={stealing ? stealSlot : slot}
-        blocked={stealing || stage === 'steal' ? slot : undefined}
+        blocked={stage === 'steal' ? slot : undefined}
         pick={stage === 'listen' || stealing ? pick : undefined}
       />
 
@@ -106,6 +116,22 @@ export function Play({ game, update, leave }: Props) {
                 Skip song for 1 token
               </button>
             )}
+          </>
+        )}
+        {stage === 'whose' && (
+          <>
+            <div className="thieves">
+              {game.players
+                .filter((player) => player !== active)
+                .map((player) => (
+                  <button key={player.id} onClick={() => move({ type: 'whose', player: player.id })}>
+                    {player.name}
+                  </button>
+                ))}
+            </div>
+            <button className="quiet" onClick={() => move({ type: 'whose' })}>
+              No guess
+            </button>
           </>
         )}
         {stage === 'steal' && !stealing && (
@@ -158,6 +184,7 @@ const nameOf = (game: Game, id?: string) => game.players.find((player) => player
 
 function promptFor(game: Game, stealing: boolean) {
   if (stealing) return 'Where does it really go?'
+  if (game.stage === 'whose') return 'Whose playlist is it from? Get it right for a token.'
   if (game.stage === 'steal') return 'Locked in. Anyone think it’s wrong?'
   if (game.stage === 'deal') return 'You’re up next.'
   return 'When did this come out? Name it out loud for a token.'
@@ -221,6 +248,14 @@ function Reveal({ game, card, move }: { game: Game; card: Song; move: (move: Mov
     stolen: `${nameOf(game, game.steal?.by)} stole it`,
     wrong: game.steal ? 'Both wrong' : 'Not quite',
   }[result]
+  const whose = whoseResult(game)
+  const guess =
+    whose &&
+    {
+      right: `${active.name} guessed ${nameOf(game, game.whose)}. +1 token`,
+      wrong: `${active.name} guessed ${nameOf(game, game.whose)}. No token`,
+      own: `It was on ${active.name}’s own list, so no token for the guess`,
+    }[whose]
   return (
     <div className="reveal" data-result={result}>
       <p className="verdict">{verdict}</p>
@@ -239,9 +274,11 @@ function Reveal({ game, card, move }: { game: Game; card: Song; move: (move: Mov
         </a>
       </h1>
       <p>
-        {card.artist}. From {card.by.map((id) => nameOf(game, id)).join(' and ')}
+        {card.artist}. From{' '}
+        {card.by.length ? card.by.map((id) => nameOf(game, id)).join(' and ') : 'the hits mix'}
         {card.unsure && `. Year may be ${card.unsure === 'upload' ? 'the upload' : 'a reissue'}`}
       </p>
+      {guess && <p className="guess">{guess}</p>}
       <label className="named">
         <input
           type="checkbox"

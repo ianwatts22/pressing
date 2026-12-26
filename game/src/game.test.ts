@@ -1,5 +1,16 @@
 import { expect, it } from 'vitest'
-import { buildDeck, current, fits, outcome, play, startGame, type Game, type Song, type Track } from './game'
+import {
+  buildDeck,
+  current,
+  fits,
+  outcome,
+  play,
+  startGame,
+  whoseResult,
+  type Game,
+  type Song,
+  type Track,
+} from './game'
 
 const track = (title: string, artist = 'A'): Track => ({
   id: title + artist,
@@ -24,8 +35,8 @@ it('deals evenly from long and short playlists', () => {
   const long = Array.from({ length: 50 }, (_, i) => track('Long ' + i, 'L'))
   const short = Array.from({ length: 5 }, (_, i) => track('Short ' + i, 'S'))
   const deck = buildDeck([
-    { player: 'a', tracks: long },
-    { player: 'b', tracks: short },
+    { player: 'a', sources: [{ name: 'L', tracks: long }] },
+    { player: 'b', sources: [{ name: 'S', tracks: short }] },
   ])
   expect(deck).toHaveLength(55)
   expect(deck.slice(0, 10).filter((t) => t.by[0] === 'b')).toHaveLength(5)
@@ -33,8 +44,8 @@ it('deals evenly from long and short playlists', () => {
 
 it('keeps one copy of a song two players share and credits both', () => {
   const deck = buildDeck([
-    { player: 'a', tracks: [track('Africa', 'Toto')] },
-    { player: 'b', tracks: [track('Africa (Remastered)', 'TOTO')] },
+    { player: 'a', sources: [{ name: 'P', tracks: [track('Africa', 'Toto')] }] },
+    { player: 'b', sources: [{ name: 'P', tracks: [track('Africa (Remastered)', 'TOTO')] }] },
   ])
   expect(deck).toHaveLength(1)
   expect(deck[0]!.by.sort()).toEqual(['a', 'b'])
@@ -91,4 +102,58 @@ it('ends when someone reaches the target or the deck runs out', () => {
   expect([game.stage, current(game).id]).toEqual(['over', 'a'])
   const empty = startGame(names, [song(1990), song(2000)], [], 10)
   expect(play(empty, { type: 'dealt', used: 0 }).stage).toBe('over')
+})
+
+it('leaves songs from the hits mix without an owner', () => {
+  const mix = { name: 'Hits', mix: true, tracks: [track('Africa', 'Toto'), track('Hello', 'Adele')] }
+  const deck = buildDeck([
+    { player: 'a', sources: [mix] },
+    { player: 'b', sources: [{ name: 'P', tracks: [track('Africa', 'Toto')] }] },
+  ])
+  expect(Object.fromEntries(deck.map((t) => [t.title, t.by]))).toEqual({ Africa: ['b'], Hello: [] })
+})
+
+it('alternates shared or popular songs with deep cuts', () => {
+  const list = (player: string) => [
+    ...Array.from({ length: 3 }, (_, i) => track('Shared ' + i)),
+    ...Array.from({ length: 10 }, (_, i) => ({ ...track(`Hit ${player}${i}`), plays: 1000 + i })),
+    ...Array.from({ length: 10 }, (_, i) => ({ ...track(`Deep ${player}${i}`), plays: i })),
+  ]
+  const deck = buildDeck(
+    ['a', 'b'].map((player) => ({ player, sources: [{ name: 'P', tracks: list(player) }] })),
+  )
+  const start = deck.slice(0, 16)
+  expect(start.filter((t) => t.by.length > 1)).toHaveLength(3)
+  expect(start.filter((t) => t.title.startsWith('Deep')).length).toBeGreaterThanOrEqual(6)
+  expect(deck).toHaveLength(43)
+})
+
+const three = [...names, { id: 'c', name: 'Cy' }]
+const guessing = (by: string[]) => {
+  const game = startGame(three, [song(1990), song(2000), song(1970)], [track('x')], 10)
+  const heard = play(game, { type: 'dealt', card: { ...song(1985), by }, used: 1 })
+  return play(play(heard, { type: 'place', slot: 1 }), { type: 'lock' })
+}
+const guess = (by: string[], player?: string) =>
+  play(play(guessing(by), { type: 'whose', player }), { type: 'reveal' })
+
+it('pays for naming anyone who has the song', () => {
+  for (const player of ['b', 'c']) {
+    const game = guess(['b', 'c'], player)
+    expect(whoseResult(game)).toBe('right')
+    expect(play(game, { type: 'next' }).players[0]!.tokens).toBe(3)
+  }
+  expect(play(guess(['b'], 'c'), { type: 'next' }).players[0]!.tokens).toBe(2)
+  expect(whoseResult(guess(['b']))).toBeUndefined()
+})
+
+it('asks about the active player’s own songs without paying', () => {
+  expect(guessing(['a', 'b']).stage).toBe('whose')
+  const game = guess(['a', 'b'], 'b')
+  expect(whoseResult(game)).toBe('own')
+  expect(play(game, { type: 'next' }).players[0]!.tokens).toBe(2)
+})
+
+it('skips the question for songs no one owns', () => {
+  expect(guessing([]).stage).toBe('steal')
 })

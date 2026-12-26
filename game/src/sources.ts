@@ -1,6 +1,5 @@
-import { sameTitle, type Song, type Track } from './game'
+import { sameTitle, type Song, type Source, type Track } from './game'
 
-export type Source = { name: string; tracks: Track[] }
 type DeezerTrack = {
   id: number
   title: string
@@ -8,6 +7,7 @@ type DeezerTrack = {
   preview?: string
   link?: string
   release_date?: string
+  rank?: number
   artist: { name: string }
   album?: { cover_medium?: string; cover_big?: string }
 }
@@ -49,6 +49,7 @@ const fromDeezer = (track: DeezerTrack): Track => ({
   title: track.title,
   artist: track.artist.name,
   by: [],
+  plays: track.rank,
   art: track.album?.cover_big ?? track.album?.cover_medium,
   link: track.link ?? 'https://www.deezer.com/track/' + track.id,
 })
@@ -67,7 +68,7 @@ async function deezerList(kind: string, id: string | number): Promise<Source> {
 
 export async function hitsMix(): Promise<Source> {
   const lists = await Promise.all(mixes.map((id) => deezerList('playlist', id)))
-  return { name: 'Hits, 1960s to now', tracks: lists.flatMap((list) => list.tracks) }
+  return { name: 'Hits, 1960s to now', mix: true, tracks: lists.flatMap((list) => list.tracks) }
 }
 
 type Sound = {
@@ -78,6 +79,7 @@ type Sound = {
   release_date?: string | null
   artwork_url?: string | null
   permalink_url?: string
+  playback_count?: number | null
   playable?: boolean
   user?: { username: string; avatar_url?: string }
   publisher_metadata?: { artist?: string } | null
@@ -126,6 +128,7 @@ function fromSoundcloud(sound: Sound): Track {
     by: [],
     year: released ?? yearOf(sound.created_at),
     uploaded: !released,
+    plays: sound.playback_count ?? undefined,
     art: (sound.artwork_url ?? sound.user?.avatar_url)?.replace('-large.', '-t500x500.'),
     link: sound.permalink_url,
   }
