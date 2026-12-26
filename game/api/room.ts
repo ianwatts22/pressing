@@ -2,7 +2,7 @@ import { neon } from '@neondatabase/serverless'
 import { z } from 'zod'
 
 const maxRooms = 500
-const maxSeats = 20
+const maxSeats = 12
 const maxBytes = 2_000_000
 
 const words = z
@@ -89,9 +89,12 @@ export async function PUT(request: Request) {
   const id = new URL(request.url).searchParams.get('room')
   const [room] = await sql`select id from rooms where id = ${id} and opened > now() - interval '12 hours'`
   if (!room) return closed()
+  // Locking the room makes saves commit in the order they are stamped, so a check can't skip one.
   const [saved] = await sql`
-    insert into seats (room, id, seat)
-    select ${id}, ${seat.id}, ${JSON.stringify(seat)}::jsonb
+    with locked as materialized (select id from rooms where id = ${id} for update)
+    insert into seats (room, id, seat, saved)
+    select id, ${seat.id}, ${JSON.stringify(seat)}::jsonb, (extract(epoch from clock_timestamp()) * 1000000)::bigint
+    from locked
     where (select count(*) from seats where room = ${id} and id <> ${seat.id}) < ${maxSeats}
     on conflict (room, id) do update set seat = excluded.seat, saved = excluded.saved
     returning id`

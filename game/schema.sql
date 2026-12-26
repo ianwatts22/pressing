@@ -8,6 +8,6 @@ create table seats (
   room text not null references rooms (id) on delete cascade,
   id text not null,
   seat jsonb not null,
-  saved bigint not null default (extract(epoch from clock_timestamp()) * 1000000)::bigint,
+  saved bigint not null,
   primary key (room, id)
 );

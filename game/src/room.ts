@@ -31,12 +31,12 @@ export const sendSeat = (room: string, seat: Seat) =>
 export const joinLink = (room: Room) => `${location.origin}/?join=${room.id}`
 
 /** Puts arriving players in their seats, replacing the songs of anyone already sitting. */
-export function seatAll(seats: Seat[], arriving: Seat[], most: number) {
+export function seatAll(seats: Seat[], arriving: Seat[]) {
   const next = [...seats]
   for (const seat of arriving) {
     const at = next.findIndex(({ id }) => id === seat.id)
     if (at >= 0) next[at] = seat
-    else if (next.length < most) next.push(seat)
+    else next.push(seat)
   }
   return next
 }

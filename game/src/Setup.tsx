@@ -21,6 +21,8 @@ export function Setup({ seats, room, change, start }: Props) {
   const [target, setTarget] = useState(7)
   const [dealing, setDealing] = useState(false)
   const [problem, setProblem] = useState('')
+  const latest = useRef(seats)
+  latest.current = seats
 
   useEffect(() => {
     if (!room) return
@@ -34,7 +36,7 @@ export function Setup({ seats, room, change, start }: Props) {
           if (!live) return
           next = { ...from, after }
           if (arriving.length) {
-            change((now) => ({ seats: seatAll(now.seats, arriving, maxSeats), room: next }))
+            change((now) => ({ seats: seatAll(now.seats, arriving), room: next }))
           }
         }
       } catch (error) {
@@ -67,11 +69,14 @@ export function Setup({ seats, room, change, start }: Props) {
     }
   }
 
-  async function deal() {
+  async function deal(): Promise<void> {
+    const seats = latest.current
     setDealing(true)
     setProblem('')
     const shuffled = buildDeck(seats.map((seat) => ({ player: seat.id, sources: seat.sources })))
     const dealt = await dealFirst(shuffled, seats.length, loadSong).catch(() => undefined)
+    // Someone joined or changed songs while these loaded.
+    if (latest.current !== seats && latest.current.length) return deal()
     setDealing(false)
     if (!dealt) return setProblem('Could not load songs. Check your connection and try again.')
     const { first, deck } = dealt
@@ -83,7 +88,7 @@ export function Setup({ seats, room, change, start }: Props) {
   }
 
   const save = (seat: Seat) => {
-    change((now) => ({ ...now, seats: seatAll(now.seats, [seat], maxSeats) }))
+    change((now) => ({ ...now, seats: seatAll(now.seats, [seat]) }))
     setEditing(undefined)
   }
   const known = editing && seats.some(({ id }) => id === editing.id)
