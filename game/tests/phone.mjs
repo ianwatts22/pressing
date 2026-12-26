@@ -33,6 +33,10 @@ async function fill(on, name, paste, done) {
 
 await page.goto(site)
 await shot('start')
+await button('How to play').tap()
+await shot('how-to-play')
+await button('Got it').tap()
+await page.locator('dialog').waitFor({ state: 'detached' })
 await button(/^Add yourself/).tap()
 await fill(page, 'Maya', 'https://soundcloud.com/forss/sets/soulhack?si=abc&utm_source=clipboard', 'Done')
 await page.locator('dialog').waitFor({ state: 'detached' })
@@ -90,6 +94,7 @@ for (let round = 0; round < 40; round++) {
     .locator('.timeline > li > .gap')
     .nth(wrong ? (slot + 1) % (line.length + 1) : slot)
     .tap()
+  if (round === 0) await shot('chosen')
   await button('Lock it in').tap()
   await page.locator('[data-stage=whose], [data-stage=steal]').waitFor()
   const active = players[turn % players.length]
@@ -101,9 +106,15 @@ for (let round = 0; round < 40; round++) {
     if (owner && !card.by.includes(active.id)) paid = `${active.name} guessed ${owner.name}. +1 token`
   }
   if (round === 0) await shot('steal')
-  await button('No one. Show the song').tap()
+  if (wrong) {
+    // Someone else takes the card by tapping the right gap twice.
+    await page.locator('.thieves button').first().tap()
+    await page.locator('.timeline > li > .gap').nth(slot).tap()
+    await shot('steal-chosen')
+    await button('Steal for 1 token').tap()
+  } else await button('No one. Show the song').tap()
   const result = await page.locator('.reveal').getAttribute('data-result')
-  if (!wrong) assert.equal(result, 'right')
+  assert.equal(result, wrong ? 'stolen' : 'right')
   if (paid) await page.getByText(paid).waitFor()
   wins += result === 'right'
   if (round < 3) {

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { dealFirst } from './deal'
 import { buildDeck, startGame, type Game } from './game'
+import { HowToPlay } from './HowToPlay'
 import { Invite } from './Invite'
 import { Closed, newSeats, openRoom, seatAll, type Room } from './room'
 import { newSeat, SeatForm, type Seat } from './SeatForm'
+import { Sheet } from './Sheet'
 import { loadSong } from './sources'
 
 type Lobby = { seats: Seat[]; room?: Room }
@@ -105,6 +107,7 @@ export function Setup({ seats, room, change, start }: Props) {
           drop
         </h1>
         <p>Hear a song from someone’s playlist. Put it in the right place in time.</p>
+        <HowToPlay />
       </header>
 
       <ul className="seats" aria-live="polite">
@@ -191,15 +194,5 @@ export function Setup({ seats, room, change, start }: Props) {
         </Sheet>
       )}
     </main>
-  )
-}
-
-function Sheet({ label, close, children }: { label: string; close: () => void; children: ReactNode }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => dialog.current?.showModal(), [])
-  return (
-    <dialog ref={dialog} className="sheet" onClose={close} aria-label={label}>
-      {children}
-    </dialog>
   )
 }

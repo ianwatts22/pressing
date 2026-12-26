@@ -7,7 +7,7 @@ It is separate from Pass the Set on purpose: it shares no code, accounts, API ke
 ## Rules
 
 1. Everyone starts with one card and two tokens.
-2. Play the song, tap the gap where it belongs, then lock it in.
+2. Play the song, tap the gap where it belongs, then tap it again to lock it in.
 3. Another player can spend a token to steal it with a different gap. A correct steal wins the card, but only if the first answer was wrong.
 4. With three or more players, guess whose playlist the song is from for a token. Anyone who has it counts. Your own songs earn nothing, and songs from the hits mix have no owner, so the game doesn't ask.
 5. Naming the artist and title out loud earns a token. Skipping a song costs one.

@@ -10,6 +10,7 @@ import {
   type Player,
   type Song,
 } from './game'
+import { HowToPlay } from './HowToPlay'
 import { Needle } from './Needle'
 import { draw } from './deal'
 import { loadSong } from './sources'
@@ -48,6 +49,8 @@ export function Play({ game, update, leave }: Props) {
 
   const stealing = stage === 'steal' && thief
   const revealed = stage === 'reveal'
+  const prompt = promptFor(game, Boolean(stealing))
+  const holder = game.players.find((player) => player.id === thief) ?? active
   const pick = stealing ? setStealSlot : (at: number) => move({ type: 'place', slot: at })
 
   return (
@@ -63,6 +66,7 @@ export function Play({ game, update, leave }: Props) {
             </li>
           ))}
         </ul>
+        <HowToPlay short />
         <button className="quiet" onClick={() => confirm('End this game?') && leave()}>
           End
         </button>
@@ -78,9 +82,9 @@ export function Play({ game, update, leave }: Props) {
           <Reveal game={game} card={card} move={move} />
         ) : (
           <div className="prompt">
-            <h1>{stealing ? nameOf(game, thief) : active.name}</h1>
-            <p>{promptFor(game, Boolean(stealing))}</p>
-            <Tokens count={active.tokens} />
+            <h1>{stealing ? holder.name : active.name}</h1>
+            {prompt && <p>{prompt}</p>}
+            <Tokens count={stealing ? holder.tokens : active.tokens} />
           </div>
         )}
       </section>
@@ -90,6 +94,10 @@ export function Play({ game, update, leave }: Props) {
         chosen={stealing ? stealSlot : slot}
         blocked={stage === 'steal' ? slot : undefined}
         pick={stage === 'listen' || stealing ? pick : undefined}
+        lockLabel={stealing ? 'Steal for 1 token' : 'Lock it in'}
+        lock={() =>
+          stealing ? move({ type: 'reveal', steal: { by: thief, slot: stealSlot! } }) : move({ type: 'lock' })
+        }
       />
 
       <footer className="bar">
@@ -100,20 +108,17 @@ export function Play({ game, update, leave }: Props) {
         )}
         {stage === 'listen' && card && (
           <>
-            <button className="primary" disabled={slot === undefined} onClick={() => move({ type: 'lock' })}>
-              {slot === undefined ? 'Tap a gap in the timeline' : 'Lock it in'}
-            </button>
             {failed === card.id ? (
               <button className="quiet" onClick={() => move({ type: 'skip', free: true })}>
                 This song won’t play. Get another
               </button>
             ) : (
               <button
-                className="quiet"
+                className="quiet skip"
                 disabled={active.tokens < 1}
                 onClick={() => move({ type: 'skip', free: false })}
               >
-                Skip song for 1 token
+                <i className="token" /> Skip song for 1 token
               </button>
             )}
           </>
@@ -151,13 +156,6 @@ export function Play({ game, update, leave }: Props) {
         {stealing && (
           <>
             <button
-              className="primary"
-              disabled={stealSlot === undefined}
-              onClick={() => move({ type: 'reveal', steal: { by: thief, slot: stealSlot! } })}
-            >
-              {stealSlot === undefined ? 'Tap a different gap' : 'Steal for 1 token'}
-            </button>
-            <button
               className="quiet"
               onClick={() => {
                 setThief(undefined)
@@ -187,25 +185,28 @@ function promptFor(game: Game, stealing: boolean) {
   if (game.stage === 'whose') return 'Whose playlist is it from? Get it right for a token.'
   if (game.stage === 'steal') return 'Locked in. Anyone think it’s wrong?'
   if (game.stage === 'deal') return 'You’re up next.'
-  return 'When did this come out? Name it out loud for a token.'
 }
 
 function Tokens({ count }: { count: number }) {
   return (
     <p className="tokens" aria-label={`${count} tokens`}>
-      {Array.from({ length: count }, (_, i) => (
-        <i key={i} />
-      ))}
-      <span>{count === 1 ? '1 token' : `${count} tokens`}</span>
+      <i className="token" /> {count}
     </p>
   )
 }
 
 const decade = (year: number) => Math.min(2020, Math.max(1950, Math.floor(year / 10) * 10))
 
-type TimelineProps = { line: Song[]; chosen?: number; blocked?: number; pick?: (slot: number) => void }
+type TimelineProps = {
+  line: Song[]
+  chosen?: number
+  blocked?: number
+  pick?: (slot: number) => void
+  lock?: () => void
+  lockLabel?: string
+}
 
-function Timeline({ line, chosen, blocked, pick }: TimelineProps) {
+function Timeline({ line, chosen, blocked, pick, lock, lockLabel }: TimelineProps) {
   const gap = (slot: number) => {
     const before = line[slot - 1]?.year
     const after = line[slot]?.year
@@ -213,8 +214,12 @@ function Timeline({ line, chosen, blocked, pick }: TimelineProps) {
     if (slot === blocked) return <div className="gap taken">Already guessed</div>
     if (!pick) return <div className="gap">{slot === chosen && 'Guessed here'}</div>
     return (
-      <button className="gap" aria-pressed={slot === chosen} onClick={() => pick(slot)}>
-        {place}
+      <button
+        className="gap"
+        aria-pressed={slot === chosen}
+        onClick={() => (slot === chosen ? lock?.() : pick(slot))}
+      >
+        {slot === chosen ? lockLabel : place}
       </button>
     )
   }
