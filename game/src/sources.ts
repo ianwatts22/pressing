@@ -280,21 +280,17 @@ async function load(track: Track): Promise<Song | undefined> {
 }
 
 const loading = new Map<string, Promise<Song | undefined>>()
-export function loadSong(track: Track) {
-  const known = loading.get(track.id)
-  if (known) return known
-  const song = load(track).catch(() => undefined)
-  loading.set(track.id, song)
-  return song
-}
-
-/** Draws from the top of the deck, passing over songs that no longer play. */
-export async function draw(deck: Track[]): Promise<{ card?: Song; used: number }> {
-  for (const [i, track] of deck.slice(0, 12).entries()) {
-    const card = await loadSong(track)
-    if (card) return { card, used: i + 1 }
+export async function loadSong(track: Track): Promise<Song | undefined> {
+  const pending = loading.get(track.id) ?? load(track)
+  loading.set(track.id, pending)
+  try {
+    const song = await pending
+    // The cache outlives a game, and the next game may have different owners.
+    return song && { ...song, by: track.by }
+  } catch (error) {
+    loading.delete(track.id)
+    throw error
   }
-  return { used: deck.length }
 }
 
 /** Preview addresses expire after about fifteen minutes. */

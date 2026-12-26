@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { canSteal, current, outcome, play, type Game, type Move, type Player, type Song } from './game'
 import { Needle } from './Needle'
-import { draw, loadSong } from './sources'
+import { draw } from './deal'
+import { loadSong } from './sources'
 
 type Props = { game: Game; update: (change: (game: Game) => Game) => void; leave: () => void }
 
 export function Play({ game, update, leave }: Props) {
   const [failed, setFailed] = useState('')
+  const [offline, setOffline] = useState(false)
   const [thief, setThief] = useState<string>()
   const [stealSlot, setStealSlot] = useState<number>()
   const move = (next: Move) => update((now) => play(now, next))
@@ -14,19 +16,22 @@ export function Play({ game, update, leave }: Props) {
   const { card, stage, slot } = game
 
   useEffect(() => {
-    if (stage !== 'deal') return
+    if (stage !== 'deal' || offline) return
     let live = true
     setThief(undefined)
     setStealSlot(undefined)
-    draw(game.deck).then(({ card, used }) => live && move({ type: 'dealt', card, used }))
+    draw(game.deck, loadSong).then(
+      ({ card, used }) => live && move({ type: 'dealt', card, used }),
+      () => live && setOffline(true),
+    )
     return () => {
       live = false
     }
-  }, [stage, game.turn])
+  }, [stage, game.turn, offline])
 
   // Look up the next song while this one plays, so the next turn starts straight away.
   useEffect(() => {
-    if (stage === 'listen' && game.deck[0]) loadSong(game.deck[0])
+    if (stage === 'listen' && game.deck[0]) loadSong(game.deck[0]).catch(() => {})
   }, [stage, game.turn])
 
   if (stage === 'over') return <Over game={game} leave={leave} />
@@ -79,8 +84,8 @@ export function Play({ game, update, leave }: Props) {
 
       <footer className="bar">
         {stage === 'deal' && (
-          <button className="primary" disabled>
-            Finding a song…
+          <button className="primary" disabled={!offline} onClick={() => setOffline(false)}>
+            {offline ? 'Could not load a song. Try again' : 'Finding a song…'}
           </button>
         )}
         {stage === 'listen' && card && (
@@ -192,7 +197,10 @@ function Timeline({ line, chosen, blocked, pick }: TimelineProps) {
         <li key={song.id}>
           {gap(i)}
           <article className="card" data-decade={decade(song.year)}>
-            <b>{song.year}</b>
+            <b>
+              {song.year}
+              {song.unsure && '?'}
+            </b>
             <span>
               <strong>{song.title}</strong>
               {song.artist}

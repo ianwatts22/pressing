@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { buildDeck, startGame, type Game, type Song } from './game'
-import { draw, hitsMix, readPaste, type Source } from './sources'
+import { dealFirst } from './deal'
+import { buildDeck, startGame, type Game } from './game'
+import { hitsMix, loadSong, readPaste, type Source } from './sources'
 
 export type Seat = { id: string; name: string; sources: Source[] }
 type Props = { seats: Seat[]; setSeats: (seats: Seat[]) => void; start: (game: Game) => void }
@@ -17,16 +18,13 @@ export function Setup({ seats, setSeats, start }: Props) {
   async function deal() {
     setDealing(true)
     setProblem('')
-    let deck = buildDeck(
+    const shuffled = buildDeck(
       seats.map((seat) => ({ player: seat.id, tracks: seat.sources.flatMap((source) => source.tracks) })),
     )
-    const first: Song[] = []
-    while (first.length < seats.length && deck.length) {
-      const { card, used } = await draw(deck)
-      if (card && !card.unsure) first.push(card)
-      deck = deck.slice(used)
-    }
+    const dealt = await dealFirst(shuffled, seats.length, loadSong).catch(() => undefined)
     setDealing(false)
+    if (!dealt) return setProblem('Could not load songs. Check your connection and try again.')
+    const { first, deck } = dealt
     if (first.length < seats.length || deck.length < seats.length) {
       setProblem('Not enough playable songs. Add another playlist.')
       return
